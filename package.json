@@ -1,0 +1,26 @@
+{
+    "name": "uno.build",
+    "version": "1.0.0",
+    "description": "Uno build CLI",
+    "license": "ISC",
+    "author": "",
+    "type": "module",
+    "homepage": "https://uno.build",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/uno-build/cli"
+    },
+    "bin": {
+        "uno": "bin/uno.js"
+    },
+    "files": [
+        "bin",
+        "commands"
+    ],
+    "engines": {
+        "node": ">=18"
+    },
+    "scripts": {
+        "install-local": "T=$(npm pack --silent) && npm install -g \"./$T\" && rm \"$T\""
+    }
+}
