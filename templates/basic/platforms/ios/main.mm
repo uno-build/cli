@@ -172,20 +172,8 @@ static bool loadAppConfig(std::string* outValue,
             return false;
         }
 
-        id hermesValue = [(NSDictionary*)nativeValue objectForKey:@"hermes"];
-        if (![hermesValue isKindOfClass:[NSNumber class]]) {
-            if (outError) {
-                *outError = "uno.config.json bundles.native.hermes must be a boolean";
-            }
-            return false;
-        }
-
         NSString* bundlePath = [(NSString*)distValue
             stringByAppendingPathComponent:(NSString*)outputValue];
-        if ([(NSNumber*)hermesValue boolValue]) {
-            bundlePath = [[bundlePath stringByDeletingPathExtension]
-                stringByAppendingPathExtension:@"hbc"];
-        }
 
         *outValue = [bundlePath UTF8String];
         *outOrientation = orientationValue;

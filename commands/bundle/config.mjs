@@ -1,0 +1,53 @@
+// Reads uno.config.json and turns it into the options of `uno bundle`.
+import path from "node:path";
+import { fail, loadJsonConfig } from "./shared.mjs";
+
+const BUNDLE_FORMATS = new Set(["cjs", "esm"]);
+const BUNDLE_COMPONENTS = new Set(["solid", "react", "vue"]);
+
+export function resolveBundleArgs(uno_config, target_platform) {
+  const bundle_config = uno_config.bundles?.[target_platform];
+  if (!bundle_config || typeof bundle_config !== "object" || Array.isArray(bundle_config)) {
+    fail(`\`uno.config.json\` must define a \`bundles.${target_platform}\` object.`);
+  }
+
+  const output = bundle_config.output;
+  if (typeof output !== "string" || output.length === 0) {
+    fail(`\`uno.config.json\` must define a non-empty string \`bundles.${target_platform}.output\`.`);
+  }
+
+  const { format = "esm" } = bundle_config;
+  if (!BUNDLE_FORMATS.has(format)) {
+    fail(`\`bundles.${target_platform}.format\` must be "cjs" or "esm" when specified in \`uno.config.json\`.`);
+  }
+
+  const minify = bundle_config.minify;
+  if (typeof minify !== "boolean") {
+    fail(`\`uno.config.json\` must define a boolean \`bundles.${target_platform}.minify\`.`);
+  }
+
+  return [
+    "--platform", target_platform,
+    "--entry", uno_config.entry,
+    "--output", path.join(uno_config.dist, output),
+    "--format", format,
+    "--minify", String(minify),
+    "--components", uno_config.components ?? "none",
+  ];
+}
+
+export function loadUnoConfig(cwd) {
+  const uno_config = loadJsonConfig(cwd, path.join(cwd, "uno.config.json"), "uno.config.json");
+
+  if (typeof uno_config.entry !== "string" || uno_config.entry.length === 0) {
+    fail('`uno.config.json` must define a non-empty string `entry`.');
+  }
+  if (uno_config.components !== undefined && !BUNDLE_COMPONENTS.has(uno_config.components)) {
+    fail('`uno.config.json` must define `components` as "solid", "react" or "vue".');
+  }
+  if (typeof uno_config.dist !== "string" || uno_config.dist.length === 0) {
+    fail('`uno.config.json` must define a non-empty string `dist`.');
+  }
+
+  return uno_config;
+}

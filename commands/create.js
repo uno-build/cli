@@ -1,13 +1,15 @@
 // Creates a new project: copies templates/basic and generates the files that depend on the name.
 //
 // Usage: uno create <name>
-import { cpSync, existsSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'basic')
 // Installed with npm install, which saves each one pinned to its current version (^x.y.z).
+// Template files with {{name}} and {{bundleId}} placeholders.
+const TEMPLATED_FILES = ['platforms/ios/Info.plist']
 const DEPENDENCIES = ['@uno.build/runtime', '@uno.build/ui']
 // const DEV_DEPENDENCIES = ['esbuild']
 
@@ -16,6 +18,11 @@ function npmInstall(dir, args) {
     if (result.error || result.status !== 0) {
         console.error(`✖ npm install failed. Run "npm install ${args.join(' ')}" when the problem is fixed.\n`)
     }
+}
+
+// Bundle identifiers allow only letters, digits, hyphens and periods.
+function bundleId(name) {
+    return `com.example.${name.toLowerCase().replaceAll('_', '-')}`
 }
 
 function generatedFiles(name) {
@@ -58,6 +65,13 @@ function main() {
     cpSync(TEMPLATE_DIR, dir, { recursive: true })
     // npm drops .gitignore when packing the CLI, so the template ships it as "gitignore".
     renameSync(join(dir, 'gitignore'), join(dir, '.gitignore'))
+    for (const file of TEMPLATED_FILES) {
+        const path = join(dir, file)
+        const content = readFileSync(path, 'utf8')
+            .replaceAll('{{name}}', name)
+            .replaceAll('{{bundleId}}', bundleId(name))
+        writeFileSync(path, content)
+    }
     for (const [file, content] of Object.entries(generatedFiles(name))) {
         writeFileSync(join(dir, file), content)
     }
