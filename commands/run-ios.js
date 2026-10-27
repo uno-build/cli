@@ -4,12 +4,14 @@
 // Usage: uno run ios [--device <name|udid>]
 //
 // Without --device it uses the booted simulator, or else boots the iPhone with the newest iOS.
+// When the native bundle is minified, stack positions in the console are mapped back to the sources.
 import path from "node:path";
 import process from "node:process";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { ansi, colorize, fail } from "./bundle/shared.mjs";
 import { loadUnoConfig } from "./bundle/config.mjs";
+import { runNativeConsole } from "./bundle/console.mjs";
 
 const cwd = process.cwd();
 const buildScript = path.join(path.dirname(fileURLToPath(import.meta.url)), "build-ios.js");
@@ -110,10 +112,9 @@ function main() {
   run("xcrun", ["simctl", "install", simulator.udid, app_path]);
 
   step(`Launching ${colorize(bundle_id, ansi.cyan)} ${colorize("(Ctrl+C closes the app)", ansi.dim)}\n`);
-  const launch = spawnSync("xcrun", [
+  runNativeConsole(cwd, uno_config, "xcrun", [
     "simctl", "launch", "--console-pty", "--terminate-running-process", simulator.udid, bundle_id,
-  ], { cwd, stdio: "inherit" });
-  process.exit(launch.status ?? 0);
+  ]);
 }
 
 main();
