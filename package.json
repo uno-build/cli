@@ -23,5 +23,9 @@
     },
     "scripts": {
         "install-local": "T=$(npm pack --silent) && npm install -g \"./$T\" && rm \"$T\""
+    },
+    "dependencies": {
+        "esbuild": "^0.27.7",
+        "typescript": "^5.9.3"
     }
 }

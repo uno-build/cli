@@ -1,0 +1,28 @@
+{
+    "compilerOptions": {
+        "target": "ES2022",
+        "module": "ESNext",
+        "moduleResolution": "bundler",
+        "moduleSuffixes": [".native", ""],
+        "paths": {
+            "uno": ["./node_modules/@uno.build/runtime"],
+            "uno/*": ["./node_modules/@uno.build/runtime/*"],
+            "uno/ui/*": ["./node_modules/@uno.build/ui/dist/public/*"]
+        },
+        "jsx": "preserve",
+        "lib": ["ES2022", "DOM"],
+
+        "strict": true,
+        "useUnknownInCatchVariables": true,
+        "noImplicitOverride": true,
+        "allowImportingTsExtensions": true,
+
+        "allowJs": false,
+        "checkJs": false,
+        "noEmit": true,
+        "skipLibCheck": true,
+
+        "forceConsistentCasingInFileNames": true,
+        "isolatedModules": true
+    }
+}

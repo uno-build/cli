@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'basic')
 // Installed with npm install, which saves each one pinned to its current version (^x.y.z).
 const DEPENDENCIES = ['@uno.build/runtime', '@uno.build/ui']
-const DEV_DEPENDENCIES = ['esbuild']
+// const DEV_DEPENDENCIES = ['esbuild']
 
 function npmInstall(dir, args) {
     const result = spawnSync('npm', ['install', ...args], { cwd: dir, stdio: 'inherit' })
@@ -24,12 +24,13 @@ function generatedFiles(name) {
         entry: 'src/main.ts',
         assets: 'assets/',
         dist: 'dist/',
-        components: 'react',
+        // engine: 'hermes',
+        // components: 'react',
         orientation: 'any',
         // window: { title: name, width: 1280, height: 720, fullscreen: false },
         bundles: {
-            native: { output: 'bundle/native.js', format: 'esm', minify: true, hermes: true },
-            web: { output: 'bundle/web.js', format: 'esm', minify: true, hermes: false },
+            native: { output: 'bundle/native.js', format: 'esm', minify: true },
+            web: { output: 'bundle/web.js', format: 'esm', minify: true },
         },
     }
     return {
@@ -62,7 +63,7 @@ function main() {
     }
 
     npmInstall(dir, DEPENDENCIES)
-    npmInstall(dir, ['--save-dev', ...DEV_DEPENDENCIES])
+    // npmInstall(dir, ['--save-dev', ...DEV_DEPENDENCIES])
 
     console.log(`✔ Project created in ${dir}\n\n  cd ${name}\n`)
 }

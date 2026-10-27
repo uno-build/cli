@@ -1,0 +1,416 @@
+// Bundles one entry for one platform. Every option is required.
+//
+// Usage: uno bundle --platform <web|native> --entry <file> --output <file> --format <esm|cjs>
+//                   --minify <true|false> --components <solid|react|vue|none>
+import path from "node:path";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+import process from "node:process";
+import { readFile, stat } from "node:fs/promises";
+import { gzipSync } from "node:zlib";
+import { build } from "esbuild";
+import ts from "typescript";
+import {
+  ansi,
+  colorize,
+  fail,
+  formatBytes,
+  loadJsonConfig,
+  loadTsOptions,
+  resolveEsbuildTarget,
+} from "./bundle/shared.mjs";
+import { createWgslMinifyPlugin, transformWgslTemplates } from "./bundle/wgsl.mjs";
+
+const cwd = process.cwd();
+const args = process.argv.slice(2);
+const tsconfigPath = path.join(cwd, "tsconfig.json");
+const USAGE = "Usage: uno bundle --platform <web|native> --entry <file> --output <file> --format <esm|cjs> --minify <true|false> --components <solid|react|vue|none>";
+// The compilers come with the project's own packages, not with the CLI.
+const projectRequire = createRequire(path.join(cwd, "package.json"));
+const SOURCE_EXTENSIONS = [".tsx", ".ts", ".jsx", ".js", ".vue"];
+const OPTIONS = {
+  platform: ["web", "native"],
+  entry: null,
+  output: null,
+  format: ["esm", "cjs"],
+  minify: ["true", "false"],
+  components: ["solid", "react", "vue", "none"],
+};
+const JSX_EXTENSIONS = /\.[jt]sx$/;
+// `@solidjs/vite-plugin` layers these on top of the renderer config; the compiler defaults differ.
+const SOLID_BUILT_INS = [
+  "For",
+  "Show",
+  "Switch",
+  "Match",
+  "Loading",
+  "Reveal",
+  "Portal",
+  "Repeat",
+  "Dynamic",
+  "Errored",
+];
+
+function importFromProject(specifier) {
+  return import(pathToFileURL(projectRequire.resolve(specifier)).href);
+}
+
+function formatBundleBytes(size) {
+  return formatBytes(size).toLowerCase();
+}
+
+function loader(file_path) {
+  if (file_path.endsWith(".tsx")) {
+    return "tsx";
+  }
+
+  if (file_path.endsWith(".ts")) {
+    return "ts";
+  }
+
+  if (file_path.endsWith(".jsx")) {
+    return "jsx";
+  }
+
+  return "js";
+}
+
+async function createSolidPlugin() {
+  const [{ transform: transformSolid }, { compilerConfig: compiler_config }] = await Promise.all([
+    importFromProject("@dom-expressions/compiler"),
+    importFromProject("@uno.build/ui/solid/config"),
+  ]);
+  const options = {
+    ...compiler_config.solid,
+    builtIns: SOLID_BUILT_INS,
+    contextToCustomElements: true,
+    wrapConditionals: true,
+  };
+
+  return {
+    name: "solid",
+    setup(esbuild) {
+      esbuild.onLoad({ filter: JSX_EXTENSIONS }, async (args) => {
+        const source = await readFile(args.path, "utf8");
+        const result = transformSolid(source, { ...options, filename: args.path });
+
+        return {
+          contents: transformWgslTemplates(result.code, args.path),
+          loader: loader(args.path),
+          resolveDir: path.dirname(args.path),
+        };
+      });
+    },
+  };
+}
+
+async function createVuePlugin() {
+  const [
+    { compilerConfig: compiler_config, compileStyles: compileVueStyles },
+    { compileScript, compileTemplate, parse: parseVue },
+  ] = await Promise.all([
+    importFromProject("@uno.build/ui/vue/config"),
+    importFromProject("vue/compiler-sfc"),
+  ]);
+
+  return {
+    name: "vue",
+    setup(esbuild) {
+      esbuild.onLoad({ filter: /\.vue$/ }, async (args) => {
+        const source = await readFile(args.path, "utf8");
+        const { descriptor, errors } = parseVue(source, { filename: args.path });
+        if (errors.length > 0) {
+          return { errors: errors.map((error) => ({ text: String(error) })) };
+        }
+
+        const id = path.relative(cwd, args.path);
+        const scope_id = `data-v-${id}`;
+        const scoped = descriptor.styles.some((style) => style.scoped);
+        const style_rules = await compileVueStyles(descriptor, scope_id);
+        const script = descriptor.script || descriptor.scriptSetup
+          ? compileScript(descriptor, { id, isProd: true, genDefaultAs: "__vue_component" })
+          : { content: "const __vue_component = {};", bindings: {} };
+        let contents = script.content;
+
+        if (scoped) {
+          contents += `\n__vue_component.__scopeId = ${JSON.stringify(scope_id)};`;
+        }
+        if (style_rules.length > 0) {
+          contents += `\nimport { registerStyleSheet as __unoRegisterStyleSheet } from "@uno.build/ui/vue";\n__unoRegisterStyleSheet(${JSON.stringify(args.path)}, ${JSON.stringify(style_rules)});`;
+        }
+
+        if (descriptor.template) {
+          const template = compileTemplate({
+            ...compiler_config.template,
+            source: descriptor.template.content,
+            filename: args.path,
+            id,
+            scoped,
+            isProd: true,
+            compilerOptions: {
+              ...compiler_config.template.compilerOptions,
+              bindingMetadata: script.bindings,
+              isTS: script.lang === "ts",
+            },
+          });
+          if (template.errors.length > 0) {
+            return { errors: template.errors.map((error) => ({ text: String(error) })) };
+          }
+
+          contents += `\n${template.code}\n__vue_component.render = render;`;
+        }
+
+        return {
+          contents: transformWgslTemplates(`${contents}\nexport default __vue_component;`, args.path),
+          loader: script.lang === "ts" ? "ts" : "js",
+          resolveDir: path.dirname(args.path),
+          watchFiles: script.deps,
+        };
+      });
+    },
+  };
+}
+
+// `--components none` only works while the entry imports no JSX or a Vue component.
+function createMissingComponentsPlugin() {
+  return {
+    name: "missing-components",
+    setup(esbuild) {
+      esbuild.onLoad({ filter: /\.(?:vue|[jt]sx)$/ }, (args) => ({
+        errors: [{
+          text: `\`--components\` must be "solid", "react" or "vue" to bundle ${path.relative(cwd, args.path)}.`,
+        }],
+      }));
+    },
+  };
+}
+
+function createComponentsPlugin(components) {
+  if (components === "solid") {
+    return createSolidPlugin();
+  }
+
+  if (components === "vue") {
+    return createVuePlugin();
+  }
+
+  return createMissingComponentsPlugin();
+}
+
+// esbuild leaves out the initialization of a lazily evaluated module, such as one a dynamic import()
+// also reaches, when a module without side effects re-exports it with `export *`, so its bindings stay
+// undefined. Babylon.js re-exports each `x.pure.js` from `x.js` that way. Keeping the side effects of the
+// modules with `export *` makes esbuild initialize what they re-export.
+function createReexportsPlugin() {
+  const reexports = new Map();
+
+  return {
+    name: "reexports",
+    setup(esbuild) {
+      esbuild.onResolve({ filter: /.*/ }, async (args) => {
+        if (args.pluginData === "reexports" || args.kind === "entry-point") {
+          return undefined;
+        }
+
+        const result = await esbuild.resolve(args.path, {
+          kind: args.kind,
+          importer: args.importer,
+          resolveDir: args.resolveDir,
+          pluginData: "reexports",
+        });
+        if (result.errors.length > 0 || result.external) {
+          return undefined;
+        }
+        if (!reexports.has(result.path)) {
+          reexports.set(result.path, /^export \* from /m.test(await readFile(result.path, "utf8")));
+        }
+
+        return reexports.get(result.path) ? { ...result, sideEffects: true } : result;
+      });
+    },
+  };
+}
+
+// Same mapping as `paths` in the template tsconfig.json, so a project builds without one.
+function createUnoAliasPlugin() {
+  return {
+    name: "uno-alias",
+    setup(esbuild) {
+      esbuild.onResolve({ filter: /^uno(?:\/|$)/ }, (args) => {
+        const target = args.path.startsWith("uno/ui/")
+          ? path.join(cwd, "node_modules/@uno.build/ui/dist/public", args.path.slice("uno/ui/".length))
+          : path.join(cwd, "node_modules/@uno.build/runtime", args.path.slice("uno".length));
+
+        return esbuild.resolve(target, { kind: args.kind, resolveDir: cwd });
+      });
+    },
+  };
+}
+
+function parseArgs() {
+  const options = {};
+
+  for (let index = 0; index < args.length; index += 2) {
+    const name = args[index].startsWith("--") ? args[index].slice(2) : undefined;
+    const value = args[index + 1];
+
+    if (!(name in OPTIONS) || name in options || value === undefined) {
+      fail(USAGE);
+    }
+    if (OPTIONS[name] && !OPTIONS[name].includes(value)) {
+      fail(`\`--${name}\` must be one of: ${OPTIONS[name].join(", ")}.\n${USAGE}`);
+    }
+
+    options[name] = value;
+  }
+
+  const missing = Object.keys(OPTIONS).filter((name) => !(name in options));
+  if (missing.length > 0) {
+    fail(`Missing ${missing.map((name) => `\`--${name}\``).join(", ")}.\n${USAGE}`);
+  }
+
+  const entryPath = path.resolve(cwd, options.entry);
+  if (!ts.sys.fileExists(entryPath)) {
+    fail(`Entry file not found: ${options.entry}`);
+  }
+
+  return {
+    platform: options.platform,
+    entryPath,
+    outputPath: path.resolve(cwd, options.output),
+    format: options.format,
+    minify: options.minify === "true",
+    components: options.components === "none" ? undefined : options.components,
+  };
+}
+
+async function runBundle(target_platform, components, entryPath, outputPath, format, minify, tsOptions) {
+  const buildStart = performance.now();
+  const target = resolveEsbuildTarget(tsOptions.target);
+  // The native runtime runs no modules, and the web page loads the bundle as a classic script, so the esm format runs the app in an
+  // async function, for its top-level await, and reports what it throws as uncaught, as browsers do for modules.
+  const wrap_async = format === "esm";
+
+  const result = await build({
+    entryPoints: [entryPath],
+    bundle: true,
+    platform: "browser",
+    format,
+    minify,
+    metafile: true,
+    sourcemap: true,
+    // PlayCanvas workers fall back to it under Node; their source is only stringified into a Worker.
+    external: ["node:worker_threads"],
+    resolveExtensions: [
+      ...SOURCE_EXTENSIONS.map((extension) => `.${target_platform}${extension}`),
+      ...SOURCE_EXTENSIONS,
+      ".css",
+      ".json",
+    ],
+    outfile: outputPath,
+    ...(ts.sys.fileExists(tsconfigPath) ? { tsconfig: tsconfigPath } : {}),
+    banner: {
+      js: wrap_async ? `(async () => {\n"use strict";` : "",
+    },
+    footer: {
+      js: wrap_async ? "})().catch(reportError);" : "",
+    },
+    define: {
+      "import.meta.url": "undefined",
+      __VUE_OPTIONS_API__: "true",
+      __VUE_PROD_DEVTOOLS__: "false",
+      __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: "false",
+    },
+    ...(target_platform === "native" ? { supported: { "dynamic-import": false } } : {}),
+    ...(components === "react" ? {
+      jsx: "automatic",
+      alias: {
+        react: path.join(cwd, "node_modules/react"),
+      },
+    } : {}),
+    plugins: [
+      createUnoAliasPlugin(),
+      createReexportsPlugin(),
+      ...(components === "react" ? [] : [await createComponentsPlugin(components)]),
+      createWgslMinifyPlugin(),
+    ],
+    ...(target ? { target } : {}),
+  });
+
+  return {
+    elapsedMs: performance.now() - buildStart,
+    metafile: result.metafile,
+  };
+}
+
+function resolveInputGroup(input_path) {
+  let directory = path.dirname(path.resolve(cwd, input_path));
+
+  while (directory !== cwd && directory !== path.dirname(directory)) {
+    const package_json_path = path.join(directory, "package.json");
+
+    if (ts.sys.fileExists(package_json_path)) {
+      const package_json = loadJsonConfig(cwd, package_json_path, package_json_path);
+      return package_json.name;
+    }
+
+    directory = path.dirname(directory);
+  }
+
+  return "app";
+}
+
+function logBundleAnalysis(output_path, metafile) {
+  const output_entry = Object.entries(metafile.outputs).find(([metafile_output_path]) =>
+    path.resolve(cwd, metafile_output_path) === output_path
+  );
+  const groups = new Map([["app", 0]]);
+
+  for (const [input_path, input] of Object.entries(output_entry[1].inputs)) {
+    const group = resolveInputGroup(input_path);
+    groups.set(group, (groups.get(group) ?? 0) + input.bytesInOutput);
+  }
+
+  console.log(`\n${colorize("=>", ansi.dim)} ${colorize("analysis", ansi.cyan)}`);
+  for (const [group, size] of [...groups].sort((left, right) => right[1] - left[1])) {
+    console.log(`- ${colorize(group, ansi.green)} ${colorize(`${(size / 1024).toFixed(1)} KB`, ansi.yellow)}`);
+  }
+}
+
+async function logBundleOutput(entryPath, outputPath, elapsedMs) {
+  const sourceMapPath = `${outputPath}.map`;
+  const [output, { size: sourceMapSize }] = await Promise.all([
+    readFile(outputPath),
+    stat(sourceMapPath),
+  ]);
+  const size = output.byteLength;
+  const gzipSize = gzipSync(output).byteLength;
+  const inputPath = path.relative(cwd, entryPath);
+  const relativeOutputPath = path.relative(cwd, outputPath);
+  const relativeSourceMapPath = path.relative(cwd, sourceMapPath);
+
+  console.log(`${colorize("=>", ansi.dim)} ${colorize(inputPath, ansi.cyan)}`);
+  console.log(`- ${colorize(relativeOutputPath, ansi.green)} ${colorize(formatBundleBytes(size), ansi.yellow)} ${colorize(`(${formatBundleBytes(gzipSize)} gzip)`, ansi.dim)}`);
+  console.log(`- ${colorize(relativeSourceMapPath, ansi.green)} ${colorize(formatBundleBytes(sourceMapSize), ansi.yellow)}`);
+  console.log(colorize(`${elapsedMs.toFixed(1)}ms`, ansi.dim));
+}
+
+async function main() {
+  const { platform, entryPath, outputPath, format, minify, components } = parseArgs();
+  // tsconfig.json is optional: without it esbuild uses its defaults.
+  const tsOptions = ts.sys.fileExists(tsconfigPath) ? loadTsOptions(cwd, tsconfigPath) : {};
+
+  const { elapsedMs, metafile } = await runBundle(
+    platform,
+    components,
+    entryPath,
+    outputPath,
+    format,
+    minify,
+    tsOptions,
+  );
+  await logBundleOutput(entryPath, outputPath, elapsedMs);
+  logBundleAnalysis(outputPath, metafile);
+}
+
+await main();
