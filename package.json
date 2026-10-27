@@ -15,7 +15,8 @@
     },
     "files": [
         "bin",
-        "commands"
+        "commands",
+        "templates"
     ],
     "engines": {
         "node": ">=18"
