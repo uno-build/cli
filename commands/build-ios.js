@@ -1,5 +1,5 @@
 // Builds the app for the iOS simulator from platforms/ios, with no Xcode project, into <dist>/build/ios.
-// The uno framework comes from the runtime release that matches @uno.build/runtime, cached in ~/.uno/cache.
+// The uno framework comes from the runtime release that matches @uno.build/runtime, cached in ~/.uno/runtime.
 //
 // Usage: uno build ios
 import { createHash } from "node:crypto";
@@ -57,7 +57,7 @@ function readRuntimeVersion() {
 // Downloads the framework of the release into a temporary directory and moves it into the cache at the end,
 // so that an interrupted download never leaves a cache that looks complete.
 async function ensureFramework(version) {
-  const cache_dir = path.join(homedir(), ".uno/cache", version, "ios");
+  const cache_dir = path.join(homedir(), ".uno/runtime", version, "ios");
   const framework_path = path.join(cache_dir, "uno.xcframework");
   if (existsSync(framework_path)) {
     step(`uno.xcframework ${version} ${colorize(`(cached in ${framework_path})`, ansi.dim)}`);

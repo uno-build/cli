@@ -231,17 +231,47 @@ function createReexportsPlugin() {
   };
 }
 
-// Same mapping as `paths` in the template tsconfig.json, so a project builds without one.
-function createUnoAliasPlugin() {
-  return {
-    name: "uno-alias",
-    setup(esbuild) {
-      esbuild.onResolve({ filter: /^uno(?:\/|$)/ }, (args) => {
-        const target = args.path.startsWith("uno/ui/")
-          ? path.join(cwd, "node_modules/@uno.build/ui/dist/public", args.path.slice("uno/ui/".length))
-          : path.join(cwd, "node_modules/@uno.build/runtime", args.path.slice("uno".length));
+// Applies the `paths` of tsconfig.json to every import, as the editor does. esbuild applies them itself only to the files
+// of the project, not to those in node_modules, such as three's addons, which import "three".
+function createPathsPlugin(tsOptions) {
+  const base = tsOptions.baseUrl ?? tsOptions.pathsBasePath ?? cwd;
+  // Exact patterns first, then the wildcard ones by longest prefix, as TypeScript matches them.
+  const patterns = Object.entries(tsOptions.paths ?? {})
+    .map(([pattern, targets]) => {
+      const [prefix, suffix = ""] = pattern.split("*");
+      return { exact: !pattern.includes("*"), prefix, suffix, targets };
+    })
+    .sort((left, right) => Number(right.exact) - Number(left.exact) || right.prefix.length - left.prefix.length);
 
-        return esbuild.resolve(target, { kind: args.kind, resolveDir: cwd });
+  return {
+    name: "paths",
+    setup(esbuild) {
+      if (patterns.length === 0) {
+        return;
+      }
+
+      esbuild.onResolve({ filter: /^[^./]/ }, async (args) => {
+        for (const { exact, prefix, suffix, targets } of patterns) {
+          const matches = exact
+            ? args.path === prefix
+            : args.path.startsWith(prefix) && args.path.endsWith(suffix) && args.path.length >= prefix.length + suffix.length;
+          if (!matches) {
+            continue;
+          }
+
+          const wildcard = args.path.slice(prefix.length, args.path.length - suffix.length);
+          for (const target of targets) {
+            const result = await esbuild.resolve(path.resolve(base, target.replace("*", wildcard)), {
+              kind: args.kind,
+              resolveDir: cwd,
+            });
+            if (result.errors.length === 0) {
+              return result;
+            }
+          }
+        }
+
+        return undefined;
       });
     },
   };
@@ -322,14 +352,14 @@ async function runBundle(target_platform, components, entryPath, outputPath, for
       __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: "false",
     },
     ...(target_platform === "native" ? { supported: { "dynamic-import": false } } : {}),
+    ...(components === "react" ? { jsx: "automatic" } : {}),
     ...(components === "react" ? {
-      jsx: "automatic",
       alias: {
         react: path.join(cwd, "node_modules/react"),
       },
     } : {}),
     plugins: [
-      createUnoAliasPlugin(),
+      createPathsPlugin(tsOptions),
       createReexportsPlugin(),
       ...(components === "react" ? [] : [await createComponentsPlugin(components)]),
       createWgslMinifyPlugin(),

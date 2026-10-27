@@ -7,7 +7,9 @@
         "paths": {
             "uno": ["./node_modules/@uno.build/runtime"],
             "uno/*": ["./node_modules/@uno.build/runtime/*"],
-            "uno/ui/*": ["./node_modules/@uno.build/ui/dist/public/*"]
+            "uno/ui/*": ["./node_modules/@uno.build/ui/dist/public/*"],
+            // three's addons import "three", its WebGL build; the uno runtime has no WebGL.
+            "three": ["./node_modules/three/build/three.webgpu.js"]
         },
         "jsx": "preserve",
         "lib": ["ES2022", "DOM"],
