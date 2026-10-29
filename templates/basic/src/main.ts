@@ -100,7 +100,6 @@ async function main() {
         passEncoder.end()
 
         device.queue.submit([commandEncoder.finish()])
-        context.present()
         requestAnimationFrame(frame)
     }
     requestAnimationFrame(frame)

@@ -8,10 +8,10 @@
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
-#include <iostream>
 #include <string>
 #include <string_view>
 #include <vector>
+#include <unistd.h>
 #include <uno/runtime.h>
 
 static UnoRuntime runtime;
@@ -24,18 +24,10 @@ static void AppLog(const char* format, ...) {
     va_end(args);
 }
 
-static void AppLogError(void*, const uno_error* error) {
-    AppLog("[JS][%s][%s][%s] %s", error->kind, error->severity, error->source, error->message);
-    for (size_t i = 0; i < error->stack_size; ++i) {
-        AppLog("%s", error->stack[i]);
-    }
-}
-
-static void AppLogConsoleMessage(void*, const char* level, const char* message) {
-    if (std::strcmp(level, "log") != 0) {
-        std::cout << "[" << level << "] ";
-    }
-    std::cout << message << std::endl;
+// Writes the output of the console and the errors to stdout as the runtime gives it, at once so that the output of other
+// threads does not split it.
+static void AppWrite(void*, const char* output) {
+    write(STDOUT_FILENO, output, std::strlen(output));
 }
 
 static bool readBundleBytes(NSString* filename,
@@ -43,7 +35,7 @@ static bool readBundleBytes(NSString* filename,
                             std::string* outError) {
     if (!filename || !outBytes) {
         if (outError) {
-            *outError = "Bundle asset read requires a filename and output buffer";
+            *outError = "bundle asset read requires a filename and output buffer";
         }
         return false;
     }
@@ -56,7 +48,7 @@ static bool readBundleBytes(NSString* filename,
         NSFileManager* fileManager = [NSFileManager defaultManager];
         if (![fileManager fileExistsAtPath:fullPath]) {
             if (outError) {
-                *outError = "Could not find asset in bundle: " + std::string([filename UTF8String]);
+                *outError = "could not find asset in bundle: " + std::string([filename UTF8String]);
             }
             return false;
         }
@@ -65,7 +57,7 @@ static bool readBundleBytes(NSString* filename,
         NSData* data = [NSData dataWithContentsOfFile:fullPath options:0 error:&readError];
         if (!data) {
             if (outError) {
-                NSString* message = readError.localizedDescription ?: @"Unknown asset read error";
+                NSString* message = readError.localizedDescription ?: @"unknown asset read error";
                 *outError = std::string([message UTF8String]);
             }
             return false;
@@ -93,7 +85,7 @@ static bool loadAppConfig(std::string* outValue,
                           std::string* outError) {
     if (!outValue) {
         if (outError) {
-            *outError = "Config load requires an output value";
+            *outError = "config load requires an output value";
         }
         return false;
     }
@@ -102,7 +94,7 @@ static bool loadAppConfig(std::string* outValue,
         NSString* configPath = [[NSBundle mainBundle] pathForResource:@"uno.config" ofType:@"json"];
         if (!configPath) {
             if (outError) {
-                *outError = "Could not find uno.config.json in app bundle";
+                *outError = "could not find uno.config.json in app bundle";
             }
             return false;
         }
@@ -111,7 +103,7 @@ static bool loadAppConfig(std::string* outValue,
         NSData* configData = [NSData dataWithContentsOfFile:configPath options:0 error:&readError];
         if (!configData) {
             if (outError) {
-                NSString* message = readError.localizedDescription ?: @"Unknown config read error";
+                NSString* message = readError.localizedDescription ?: @"unknown config read error";
                 *outError = std::string([message UTF8String]);
             }
             return false;
@@ -123,7 +115,7 @@ static bool loadAppConfig(std::string* outValue,
                                                          error:&parseError];
         if (!jsonObject || ![jsonObject isKindOfClass:[NSDictionary class]]) {
             if (outError) {
-                NSString* message = parseError.localizedDescription ?: @"Invalid JSON root";
+                NSString* message = parseError.localizedDescription ?: @"invalid JSON root";
                 *outError = std::string([message UTF8String]);
             }
             return false;
@@ -174,6 +166,10 @@ static bool loadAppConfig(std::string* outValue,
 
         NSString* bundlePath = [(NSString*)distValue
             stringByAppendingPathComponent:(NSString*)outputValue];
+        // With hermes, the build compiles the bundle to Hermes bytecode, next to it with the .hbc extension.
+        if ([[(NSDictionary*)nativeValue objectForKey:@"hermes"] boolValue]) {
+            bundlePath = [[bundlePath stringByDeletingPathExtension] stringByAppendingPathExtension:@"hbc"];
+        }
 
         *outValue = [bundlePath UTF8String];
         *outOrientation = orientationValue;
@@ -365,7 +361,7 @@ static bool loadAppConfig(std::string* outValue,
     UIWindowSceneGeometryPreferencesIOS* preferences =
         [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:orientation_mask];
     [windowScene requestGeometryUpdateWithPreferences:preferences errorHandler:^(NSError* error) {
-        NSLog(@"[iOS] Failed to apply orientation: %@", error.localizedDescription);
+        AppLog("[ios][error] failed to apply orientation: %s", error.localizedDescription.UTF8String);
     }];
 }
 
@@ -675,11 +671,11 @@ static void AppRuntimeReady(void* app_delegate) {
         bundleToEvaluate = configuredBundle_;
     }
 
-    AppLog("[iOS] Bundle: %s", bundleToEvaluate.c_str());
+    AppLog("[ios][debug] bundle '%s'", bundleToEvaluate.c_str());
 
     NSString* bundlePath = [NSString stringWithUTF8String:bundleToEvaluate.c_str()];
     if (!bundlePath) {
-        AppLog("[iOS] Invalid bundle path in config");
+        AppLog("[ios][error] invalid bundle path in config");
         @synchronized (self) {
             bundleEvaluationFailed_ = true;
         }
@@ -689,7 +685,7 @@ static void AppRuntimeReady(void* app_delegate) {
     std::vector<uint8_t> appBundleBytes;
     std::string bundleReadError;
     if (!readBundleBytes(bundlePath, &appBundleBytes, &bundleReadError)) {
-        AppLog("[iOS] Failed to load app bundle: %s",
+        AppLog("[ios][error] failed to load app bundle: %s",
                bundleReadError.empty() ? bundleToEvaluate.c_str() : bundleReadError.c_str());
         @synchronized (self) {
             bundleEvaluationFailed_ = true;
@@ -697,7 +693,7 @@ static void AppRuntimeReady(void* app_delegate) {
         return;
     }
     if (!runtime.evaluate(appBundleBytes.data(), appBundleBytes.size(), bundleToEvaluate.c_str())) {
-        AppLog("[iOS] Failed to evaluate app bundle: %s", bundleToEvaluate.c_str());
+        AppLog("[ios][error] failed to evaluate app bundle '%s'", bundleToEvaluate.c_str());
         @synchronized (self) {
             bundleEvaluationFailed_ = true;
         }
@@ -744,7 +740,7 @@ static void AppRuntimeReady(void* app_delegate) {
     self.window = window;
 
     if (runtime) {
-        AppLog("[iOS] Reusing a runtime with a new platform container is not supported");
+        AppLog("[ios][error] reusing a runtime with a new platform container is not supported");
         return NO;
     }
 
@@ -752,7 +748,7 @@ static void AppRuntimeReady(void* app_delegate) {
     NSString* orientation;
     std::string configError;
     if (!loadAppConfig(&configuredBundle, &orientation, &configError)) {
-        AppLog("[iOS] Failed to load app config: %s", configError.c_str());
+        AppLog("[ios][error] failed to load app config: %s", configError.c_str());
         return NO;
     }
 
@@ -772,11 +768,11 @@ static void AppRuntimeReady(void* app_delegate) {
         .data = appDataDirectory().fileSystemRepresentation,
     });
     if (!runtime) {
-        AppLog("[iOS] Failed to create Hermes runtime");
+        AppLog("[ios][error] failed to create runtime");
         return NO;
     }
-    runtime.onError(AppLogError, nullptr);
-    runtime.onConsole(AppLogConsoleMessage, nullptr);
+    runtime.onError(AppWrite, nullptr);
+    runtime.onConsole(AppWrite, nullptr);
     // The window keeps its root view controller, and the app delegate its keyboard, as long as the app lives.
     runtime.onOrientation(AppLockOrientation, (__bridge void*)rootViewController);
     self.keyboard = [[AppKeyboard alloc] initWithContainer:containerView];
@@ -791,6 +787,7 @@ static void AppRuntimeReady(void* app_delegate) {
     // The app delegate lives as long as the app, so the runtime can hold it without retaining it.
     runtime.onReady(AppRuntimeReady, (__bridge void*)self);
     if (!runtime.start()) {
+        AppLog("[ios][error] failed to start runtime");
         runtime = {};
         return NO;
     }

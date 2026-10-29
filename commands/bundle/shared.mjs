@@ -6,6 +6,7 @@ export const supportsColor = Boolean(process.stdout.isTTY && process.env.NO_COLO
 export const ansi = {
   reset: "\u001b[0m",
   dim: "\u001b[2m",
+  red: "\u001b[31m",
   cyan: "\u001b[36m",
   green: "\u001b[32m",
   yellow: "\u001b[33m",

@@ -6,13 +6,41 @@
 // Without --sourcemap it uses the map of the native bundle in uno.config.json.
 import path from "node:path";
 import process from "node:process";
-import { createReadStream, existsSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync } from "node:fs";
+import { SourceMap } from "node:module";
 import { fail } from "./bundle/shared.mjs";
 import { loadUnoConfig } from "./bundle/config.mjs";
-import { createStackTranslator, pipeLines } from "./bundle/console.mjs";
+import { pipeLines } from "./bundle/console.mjs";
 
 const cwd = process.cwd();
 const USAGE = "Usage: uno symbolicate [<file>] [--sourcemap <file>]";
+
+// Rewrites `<bundle>:<line>:<column>` with the original position from the bundle's source map. The bundle is the
+// map's file without `.map`, matched with any directory in front, since device logs show it under the app's path.
+// Throws when the source map can't be read.
+function createStackTranslator(cwd, map_path) {
+  let source_map;
+  try {
+    source_map = new SourceMap(JSON.parse(readFileSync(map_path, "utf8")));
+  } catch (error) {
+    throw new Error(`Source map not available (${error.message})`);
+  }
+
+  const map_dir = path.dirname(map_path);
+  const bundle_name = path.basename(map_path).replace(/\.map$/, "");
+  const escaped_name = bundle_name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const position = new RegExp(`(?:[^\\s()]*/)?${escaped_name}:(\\d+):(\\d+)`, "g");
+
+  return (line) => line.replace(position, (match, line_number, column) => {
+    const entry = source_map.findEntry(Number(line_number) - 1, Number(column) - 1);
+    if (!entry?.originalSource) {
+      return match;
+    }
+
+    const source = path.relative(cwd, path.resolve(map_dir, entry.originalSource));
+    return `${source}:${entry.originalLine + 1}:${entry.originalColumn + 1}`;
+  });
+}
 
 function parseArgs() {
   const args = process.argv.slice(2);

@@ -4,7 +4,8 @@
 // Usage: uno run ios [--device <name|udid>]
 //
 // Without --device it uses the booted simulator, or else boots the iPhone with the newest iOS.
-// When the native bundle is minified, stack positions in the console are mapped back to the sources.
+// The app sends its console and its errors as messages of the Chrome DevTools Protocol, which the console shows with
+// their positions in the bundle mapped back to the sources.
 import path from "node:path";
 import process from "node:process";
 import { spawnSync } from "node:child_process";
@@ -112,9 +113,10 @@ function main() {
   run("xcrun", ["simctl", "install", simulator.udid, app_path]);
 
   step(`Launching ${colorize(bundle_id, ansi.cyan)} ${colorize("(Ctrl+C closes the app)", ansi.dim)}\n`);
-  runNativeConsole(cwd, uno_config, "xcrun", [
+  // simctl passes the variables that start with SIMCTL_CHILD_ to the app, without the prefix.
+  runNativeConsole(cwd, "xcrun", [
     "simctl", "launch", "--console-pty", "--terminate-running-process", simulator.udid, bundle_id,
-  ]);
+  ], { ...process.env, SIMCTL_CHILD_UNO_CDP: "true" });
 }
 
 main();
