@@ -324,6 +324,7 @@ async function runBundle(target_platform, components, entryPath, outputPath, for
   const result = await build({
     entryPoints: [entryPath],
     bundle: true,
+    preserveSymlinks: true,
     platform: "browser",
     format,
     minify,
