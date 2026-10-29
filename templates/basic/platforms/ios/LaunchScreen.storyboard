@@ -14,16 +14,23 @@
                         <rect key="frame" x="0.0" y="0.0" width="375" height="667"/>
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                         <subviews>
-                            <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" image="Logo" translatesAutoresizingMaskIntoConstraints="NO" id="Lg0-gO-img">
-                                <rect key="frame" x="107.5" y="253.5" width="160" height="160"/>
+                            <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFill" image="LaunchScreenBackground" translatesAutoresizingMaskIntoConstraints="NO" id="Bg0-gO-img">
+                                <rect key="frame" x="0.0" y="0.0" width="375" height="667"/>
+                            </imageView>
+                            <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" image="LaunchScreenLogo" translatesAutoresizingMaskIntoConstraints="NO" id="Lg0-gO-img">
+                                <rect key="frame" x="129.5" y="254.5" width="116" height="158"/>
                                 <constraints>
-                                    <constraint firstAttribute="width" constant="160" id="Lg0-wd-cst"/>
-                                    <constraint firstAttribute="height" constant="160" id="Lg0-ht-cst"/>
+                                    <constraint firstAttribute="width" constant="116" id="Lg0-wd-cst"/>
+                                    <constraint firstAttribute="height" constant="158" id="Lg0-ht-cst"/>
                                 </constraints>
                             </imageView>
                         </subviews>
                         <color key="backgroundColor" red="0.070588235294117646" green="0.070588235294117646" blue="0.10980392156862745" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
                         <constraints>
+                            <constraint firstItem="Bg0-gO-img" firstAttribute="top" secondItem="Ze5-6b-2t3" secondAttribute="top" id="Bg0-tp-cst"/>
+                            <constraint firstItem="Bg0-gO-img" firstAttribute="bottom" secondItem="Ze5-6b-2t3" secondAttribute="bottom" id="Bg0-bt-cst"/>
+                            <constraint firstItem="Bg0-gO-img" firstAttribute="leading" secondItem="Ze5-6b-2t3" secondAttribute="leading" id="Bg0-ld-cst"/>
+                            <constraint firstItem="Bg0-gO-img" firstAttribute="trailing" secondItem="Ze5-6b-2t3" secondAttribute="trailing" id="Bg0-tr-cst"/>
                             <constraint firstItem="Lg0-gO-img" firstAttribute="centerX" secondItem="Ze5-6b-2t3" secondAttribute="centerX" id="Lg0-cx-cst"/>
                             <constraint firstItem="Lg0-gO-img" firstAttribute="centerY" secondItem="Ze5-6b-2t3" secondAttribute="centerY" id="Lg0-cy-cst"/>
                         </constraints>
@@ -36,6 +43,7 @@
         </scene>
     </scenes>
     <resources>
-        <image name="Logo" width="160" height="160"/>
+        <image name="LaunchScreenBackground" width="2000" height="930"/>
+        <image name="LaunchScreenLogo" width="116" height="158"/>
     </resources>
 </document>

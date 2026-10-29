@@ -1,7 +1,7 @@
 // Runs the command that shows a native app's console (`uno run ios`, macos, android…). The app, launched with
 // UNO_CDP=true, sends its console and its errors as messages of the Chrome DevTools Protocol, each a record of a JSON
 // text sequence (RFC 7464) after RS, anywhere in a line. They are shown as text, with the positions of the bundle mapped
-// back to the sources by its source map, and the rest of the output as it is.
+// back to the sources by its source map, and the rest of the output as it is, each line after its time.
 import path from "node:path";
 import process from "node:process";
 import { spawn } from "node:child_process";
@@ -17,10 +17,16 @@ export function runNativeConsole(cwd, command, args, env) {
   const transform = (line) => {
     const record_start = line.indexOf(RECORD_SEPARATOR);
     if (record_start === -1) {
-      return line;
+      return line === "" ? line : `${timeText(Date.now())} ${line}`;
     }
-    const text = render(JSON.parse(line.slice(record_start + 1)));
-    return text === undefined ? undefined : line.slice(0, record_start) + text;
+    const message = JSON.parse(line.slice(record_start + 1));
+    const text = render(message);
+    if (text === undefined) {
+      return undefined;
+    }
+    // The messages carry the time they happened in the app, which Log.entryAdded keeps in its entry.
+    const time = message.params.timestamp ?? message.params.entry.timestamp;
+    return `${timeText(time)} ${line.slice(0, record_start)}${text}`;
   };
   const child = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
   pipeLines(child.stdout, process.stdout, transform);
@@ -28,6 +34,16 @@ export function runNativeConsole(cwd, command, args, env) {
   // Ctrl+C also reaches the child, which closes the app; wait for it to exit instead of dying first.
   process.on("SIGINT", () => {});
   child.on("close", (status) => process.exit(status ?? 0));
+}
+
+// A time in milliseconds since the epoch as hh:mm:ss.mmm of the local time, dimmed.
+function timeText(time) {
+  const date = new Date(time);
+  const pad = (value, length = 2) => String(value).padStart(length, "0");
+  return colorize(
+    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`,
+    ansi.dim,
+  );
 }
 
 // The text of each message, as the runtime writes it without UNO_CDP, with the frames at their positions in the
@@ -80,7 +96,8 @@ function createMessageRenderer(cwd) {
       const name = params.type === "warning" ? "warn" : params.type;
       const words = params.args.map(valueText);
       const text = [`[js][console][${name}]`, ...words].join(" ");
-      return colorize(name === "trace" ? text + stackText(params.stackTrace) : text, COLORS[name]);
+      const output = name === "trace" ? text + stackText(params.stackTrace) : text;
+      return COLORS[name] ? colorize(output, COLORS[name]) : output;
     }
     if (method === "Runtime.exceptionThrown") {
       const { text, exception, stackTrace, exceptionMetaData } = params.exceptionDetails;

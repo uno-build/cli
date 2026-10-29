@@ -4,7 +4,7 @@
 // Usage: uno build ios
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rename, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -153,12 +153,6 @@ async function buildApp(uno_config, framework_path, bundle_path) {
   // The resources the runtime reads from the bundle.
   step("Copying resources");
   await cp(path.join(cwd, "uno.config.json"), path.join(app_path, "uno.config.json"));
-  // The images the launch screen shows, such as Logo@3x.png, which UIKit finds by name in the app.
-  for (const file of await readdir(SOURCES_DIR)) {
-    if (file.endsWith(".png")) {
-      await cp(path.join(SOURCES_DIR, file), path.join(app_path, file));
-    }
-  }
   if (typeof uno_config.assets === "string" && uno_config.assets.length > 0) {
     await cp(path.join(cwd, uno_config.assets), path.join(app_path, "assets"), { recursive: true });
   }
@@ -173,8 +167,19 @@ async function buildApp(uno_config, framework_path, bundle_path) {
   run("plutil", ["-replace", "UISupportedInterfaceOrientations", "-json", JSON.stringify(orientations), path.join(app_path, "Info.plist")]);
   run("xcrun", [
     "ibtool", "--compile", path.join(app_path, "LaunchScreen.storyboardc"),
-    path.join(SOURCES_DIR, "Base.lproj/LaunchScreen.storyboard"),
+    path.join(SOURCES_DIR, "LaunchScreen.storyboard"),
   ]);
+  // actool compiles the images the launch screen shows, such as LaunchScreenLogo, which UIKit finds by name in Assets.car.
+  // It also makes every icon size from the 1024 one and writes the keys that point to them into a partial Info.plist.
+  const icon_plist_path = path.join(build_dir, "Assets.plist");
+  run("xcrun", [
+    "actool", path.join(SOURCES_DIR, "Assets.xcassets"), "--compile", app_path,
+    "--platform", "iphonesimulator", "--minimum-deployment-target", minimum_os,
+    "--target-device", "iphone", "--target-device", "ipad",
+    "--app-icon", "AppIcon", "--output-partial-info-plist", icon_plist_path,
+  ]);
+  run("/usr/libexec/PlistBuddy", ["-c", `Merge ${icon_plist_path}`, path.join(app_path, "Info.plist")]);
+  await rm(icon_plist_path);
 
   // Keeps the debug symbols apart, in the dSYM that symbolicates crash reports, before stripping them from the app.
   step("Signing");

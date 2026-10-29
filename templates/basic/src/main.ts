@@ -170,6 +170,4 @@ fn fs_main(in: VSOut) -> @location(0) vec4f {
 }
 `
 
-main().catch((error) => {
-    console.error(error)
-})
+main()

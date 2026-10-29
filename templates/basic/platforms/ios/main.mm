@@ -704,6 +704,7 @@ static void AppRuntimeReady(void* app_delegate) {
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
     (void)application;
     (void)launchOptions;
+    AppLog("[ios][debug] uno runtime %s", uno_runtime_version());
 
 #if TARGET_OS_SIMULATOR
     // Dawn iOS simulator path requires Metal API validation disabled.
