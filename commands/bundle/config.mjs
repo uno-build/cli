@@ -26,6 +26,11 @@ export function resolveBundleArgs(uno_config, target_platform) {
     fail(`\`uno.config.json\` must define a boolean \`bundles.${target_platform}.minify\`.`);
   }
 
+  const { hermes = false } = bundle_config;
+  if (typeof hermes !== "boolean") {
+    fail(`\`bundles.${target_platform}.hermes\` must be a boolean when specified in \`uno.config.json\`.`);
+  }
+
   return [
     "--platform", target_platform,
     "--entry", uno_config.entry,
@@ -33,7 +38,13 @@ export function resolveBundleArgs(uno_config, target_platform) {
     "--format", format,
     "--minify", String(minify),
     "--components", uno_config.components ?? "none",
+    "--hermes", String(hermes),
   ];
+}
+
+// Hermes compiles the bundle to bytecode next to it with the .hbc extension, where main.mm loads it from.
+export function hermesBytecodePath(bundle_path) {
+  return `${bundle_path.slice(0, -path.extname(bundle_path).length)}.hbc`;
 }
 
 export function loadUnoConfig(cwd) {

@@ -671,7 +671,7 @@ static void AppRuntimeReady(void* app_delegate) {
         bundleToEvaluate = configuredBundle_;
     }
 
-    AppLog("[ios][debug] bundle '%s'", bundleToEvaluate.c_str());
+    AppLog("[ios][debug] bundle: '%s'", bundleToEvaluate.c_str());
 
     NSString* bundlePath = [NSString stringWithUTF8String:bundleToEvaluate.c_str()];
     if (!bundlePath) {
@@ -704,7 +704,7 @@ static void AppRuntimeReady(void* app_delegate) {
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
     (void)application;
     (void)launchOptions;
-    AppLog("[ios][debug] uno runtime %s", uno_runtime_version());
+    AppLog("[ios][debug] runtime version: %s", uno_runtime_version());
 
 #if TARGET_OS_SIMULATOR
     // Dawn iOS simulator path requires Metal API validation disabled.

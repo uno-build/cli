@@ -1,6 +1,6 @@
-// Bundles the app for web and native with the options in uno.config.json.
+// Bundles the app for web and native, or only for the platform given, with the options in uno.config.json.
 //
-// Usage: uno bundles
+// Usage: uno bundles [web|native]
 import path from "node:path";
 import process from "node:process";
 import { spawnSync } from "node:child_process";
@@ -13,14 +13,15 @@ const bundleScript = path.join(path.dirname(fileURLToPath(import.meta.url)), "bu
 const PLATFORMS = ["web", "native"];
 
 function main() {
-  if (process.argv.length > 2) {
-    fail("Usage: uno bundles");
+  const args = process.argv.slice(2);
+  if (args.length > 1 || (args.length === 1 && !PLATFORMS.includes(args[0]))) {
+    fail("Usage: uno bundles [web|native]");
   }
 
   const uno_config = loadUnoConfig(cwd);
 
-  // Both are validated before the first bundle runs.
-  const platform_args = PLATFORMS.map((target_platform) => resolveBundleArgs(uno_config, target_platform));
+  // All are validated before the first bundle runs.
+  const platform_args = (args.length === 1 ? args : PLATFORMS).map((target_platform) => resolveBundleArgs(uno_config, target_platform));
 
   for (const [index, bundle_args] of platform_args.entries()) {
     console.log(`${index > 0 ? "\n" : ""}${colorize(`$ uno bundle ${bundle_args.join(" ")}`, ansi.dim)}`);

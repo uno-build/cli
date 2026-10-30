@@ -11,7 +11,7 @@ import process from "node:process";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { ansi, colorize, fail } from "./bundle/shared.mjs";
-import { loadUnoConfig, resolveBundleArgs } from "./bundle/config.mjs";
+import { hermesBytecodePath, loadUnoConfig, resolveBundleArgs } from "./bundle/config.mjs";
 
 const cwd = process.cwd();
 const bundleScript = path.join(path.dirname(fileURLToPath(import.meta.url)), "bundle.js");
@@ -109,7 +109,8 @@ function bundleNative(uno_config) {
   }
   console.log();
 
-  return bundle_args[bundle_args.indexOf("--output") + 1];
+  const bundle_path = bundle_args[bundle_args.indexOf("--output") + 1];
+  return bundle_args[bundle_args.indexOf("--hermes") + 1] === "true" ? hermesBytecodePath(bundle_path) : bundle_path;
 }
 
 async function buildApp(uno_config, framework_path, bundle_path) {

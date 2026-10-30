@@ -31,12 +31,11 @@ function generatedFiles(name) {
         entry: 'src/main.ts',
         assets: 'assets/',
         dist: 'dist/',
-        // engine: 'hermes',
         // components: 'react',
         orientation: 'any',
         // window: { title: name, width: 1280, height: 720, fullscreen: false },
         bundles: {
-            native: { output: 'bundle/native.js', format: 'esm', minify: true },
+            native: { output: 'bundle/native.js', format: 'esm', minify: true, hermes: true },
             web: { output: 'bundle/web.js', format: 'esm', minify: true },
         },
     }

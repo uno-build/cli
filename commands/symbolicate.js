@@ -9,7 +9,7 @@ import process from "node:process";
 import { createReadStream, existsSync, readFileSync } from "node:fs";
 import { SourceMap } from "node:module";
 import { fail } from "./bundle/shared.mjs";
-import { loadUnoConfig } from "./bundle/config.mjs";
+import { hermesBytecodePath, loadUnoConfig } from "./bundle/config.mjs";
 import { pipeLines } from "./bundle/console.mjs";
 
 const cwd = process.cwd();
@@ -71,7 +71,8 @@ function nativeMapPath() {
     fail("`uno.config.json` must define `bundles.native.output`, or pass `--sourcemap <file>`.");
   }
 
-  return path.join(uno_config.dist, `${output}.map`);
+  const bundle_path = uno_config.bundles.native.hermes ? hermesBytecodePath(output) : output;
+  return path.join(uno_config.dist, `${bundle_path}.map`);
 }
 
 function main() {

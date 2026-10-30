@@ -159,8 +159,6 @@ async function signApp({ key_id, issuer_id, key_path }, build_number) {
   const profile_uuid = await createProfile(token, bundle_id, certificate_id);
   await writeExportOptions(profile_uuid);
 
-  run("npm", ["run", "bundle:native"], "inherit");
-
   const closeKeychain = openKeychain();
   try {
     run("xcodebuild", [

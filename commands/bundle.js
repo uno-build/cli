@@ -1,14 +1,15 @@
 // Bundles one entry for one platform. Every option is required.
 //
 // Usage: uno bundle --platform <web|native> --entry <file> --output <file> --format <esm|cjs>
-//                   --minify <true|false> --components <solid|react|vue|none>
+//                   --minify <true|false> --components <solid|react|vue|none> --hermes <true|false>
 import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import process from "node:process";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
+import sourceMap from "source-map";
 import ts from "typescript";
 import {
   ansi,
@@ -18,13 +19,16 @@ import {
   loadJsonConfig,
   loadTsOptions,
   resolveEsbuildTarget,
+  runCommand,
 } from "./bundle/shared.mjs";
+import { hermesBytecodePath } from "./bundle/config.mjs";
 import { createWgslMinifyPlugin, transformWgslTemplates } from "./bundle/wgsl.mjs";
 
+const { SourceMapConsumer, SourceMapGenerator } = sourceMap;
 const cwd = process.cwd();
 const args = process.argv.slice(2);
 const tsconfigPath = path.join(cwd, "tsconfig.json");
-const USAGE = "Usage: uno bundle --platform <web|native> --entry <file> --output <file> --format <esm|cjs> --minify <true|false> --components <solid|react|vue|none>";
+const USAGE = "Usage: uno bundle --platform <web|native> --entry <file> --output <file> --format <esm|cjs> --minify <true|false> --components <solid|react|vue|none> --hermes <true|false>";
 // The compilers come with the project's own packages, not with the CLI.
 const projectRequire = createRequire(path.join(cwd, "package.json"));
 const SOURCE_EXTENSIONS = [".tsx", ".ts", ".jsx", ".js", ".vue"];
@@ -35,6 +39,13 @@ const OPTIONS = {
   format: ["esm", "cjs"],
   minify: ["true", "false"],
   components: ["solid", "react", "vue", "none"],
+  hermes: ["true", "false"],
+};
+// The hermesc of each host in the hermes-compiler package.
+const HERMES_COMPILERS = {
+  darwin: "osx-bin/hermesc",
+  linux: "linux64-bin/hermesc",
+  win32: "win64-bin/hermesc.exe",
 };
 const JSX_EXTENSIONS = /\.[jt]sx$/;
 // `@solidjs/vite-plugin` layers these on top of the renderer config; the compiler defaults differ.
@@ -303,6 +314,9 @@ function parseArgs() {
   if (!ts.sys.fileExists(entryPath)) {
     fail(`Entry file not found: ${options.entry}`);
   }
+  if (options.hermes === "true" && options.platform !== "native") {
+    fail("`--hermes true` only applies to `--platform native`.");
+  }
 
   return {
     platform: options.platform,
@@ -311,6 +325,7 @@ function parseArgs() {
     format: options.format,
     minify: options.minify === "true",
     components: options.components === "none" ? undefined : options.components,
+    hermes: options.hermes === "true",
   };
 }
 
@@ -425,8 +440,75 @@ async function logBundleOutput(entryPath, outputPath, elapsedMs) {
   console.log(colorize(`${elapsedMs.toFixed(1)}ms`, ansi.dim));
 }
 
+// hermesc comes from the hermes-compiler version that @uno.build/runtime pins, so the bytecode matches the Hermes of its release.
+function resolveHermesCompiler() {
+  const compiler = HERMES_COMPILERS[process.platform];
+  if (!compiler) {
+    fail(`Hermes has no compiler for ${process.platform}.`);
+  }
+
+  const runtimeRequire = createRequire(projectRequire.resolve("@uno.build/runtime"));
+  return path.join(path.dirname(runtimeRequire.resolve("hermes-compiler/package.json")), "hermesc", compiler);
+}
+
+async function composeHermesSourceMap(output_path, hermes_source_map_path) {
+  const source_map_path = `${output_path}.map`;
+  const [source_map_text, hermes_source_map_text] = await Promise.all([
+    readFile(source_map_path, "utf8"),
+    readFile(hermes_source_map_path, "utf8"),
+  ]);
+  const source_map_consumer = new SourceMapConsumer(JSON.parse(source_map_text));
+  const hermes_source_map = JSON.parse(hermes_source_map_text);
+  const hermes_source_map_consumer = new SourceMapConsumer(hermes_source_map);
+  const composed_source_map = SourceMapGenerator.fromSourceMap(hermes_source_map_consumer);
+
+  composed_source_map.applySourceMap(
+    source_map_consumer,
+    output_path,
+    path.dirname(source_map_path),
+  );
+
+  const composed_source_map_json = composed_source_map.toJSON();
+  composed_source_map_json.sources = composed_source_map_json.sources.map((source) =>
+    path.isAbsolute(source)
+      ? path.relative(path.dirname(hermes_source_map_path), source)
+      : source
+  );
+  composed_source_map_json.x_hermes_function_offsets =
+    hermes_source_map.x_hermes_function_offsets;
+
+  await writeFile(
+    hermes_source_map_path,
+    `${JSON.stringify(composed_source_map_json)}\n`,
+    "utf8",
+  );
+}
+
+async function runHermes(outputPath) {
+  const hermesOutputPath = hermesBytecodePath(outputPath);
+  const hermesArgs = [
+    "-O",
+    "-Xes6-block-scoping",
+    "-Wno-undefined-variable",
+    "-emit-binary",
+    "-output-source-map",
+    "-out",
+    hermesOutputPath,
+    outputPath,
+  ];
+  const hermesStart = performance.now();
+
+  await runCommand(cwd, resolveHermesCompiler(), hermesArgs);
+
+  const hermesSourceMapPath = `${hermesOutputPath}.map`;
+  await composeHermesSourceMap(outputPath, hermesSourceMapPath);
+
+  console.log();
+  await logBundleOutput(outputPath, hermesOutputPath, performance.now() - hermesStart);
+}
+
 async function main() {
-  const { platform, entryPath, outputPath, format, minify, components } = parseArgs();
+  const { platform, entryPath, outputPath, format, minify, components, hermes } = parseArgs();
   // tsconfig.json is optional: without it esbuild uses its defaults.
   const tsOptions = ts.sys.fileExists(tsconfigPath) ? loadTsOptions(cwd, tsconfigPath) : {};
 
@@ -441,6 +523,10 @@ async function main() {
   );
   await logBundleOutput(entryPath, outputPath, elapsedMs);
   logBundleAnalysis(outputPath, metafile);
+
+  if (hermes) {
+    await runHermes(outputPath);
+  }
 }
 
 await main();
