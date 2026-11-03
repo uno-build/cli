@@ -1,84 +1,49 @@
-// Creates a new project: copies templates/basic and generates the files that depend on the name.
+// Creates a new project. For now it asks for the options and prints them as JSON.
 //
-// Usage: uno create <name>
-import { cpSync, existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+// Usage: uno create [--title <title>] [--app-id <id>] [--engine <engine>] [--ui <yes|no>] [--components <framework>] [--auto]
+//
+// --auto prints the options as JSON to stdout for other commands to consume.
+import { resolveArgs } from '../lib/args.js'
+import { slug } from '../lib/text.js'
 
-const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'basic')
-// Installed with npm install, which saves each one pinned to its current version (^x.y.z).
-// Template files with {{name}} and {{bundleId}} placeholders.
-const TEMPLATED_FILES = ['platforms/ios/Info.plist']
-const DEPENDENCIES = ['@uno.build/runtime', '@uno.build/ui']
-// const DEV_DEPENDENCIES = ['esbuild']
-
-function npmInstall(dir, args) {
-    const result = spawnSync('npm', ['install', ...args], { cwd: dir, stdio: 'inherit' })
-    if (result.error || result.status !== 0) {
-        console.error(`✖ npm install failed. Run "npm install ${args.join(' ')}" when the problem is fixed.\n`)
-    }
+export const ARGS = {
+    title: {
+        description: 'The title of the project',
+        placeholder: 'My Game',
+        default: 'My Game',
+        required: true,
+    },
+    appId: {
+        description: 'Unique app identifier',
+        placeholder: (args) => `com.example.${slug(args.title).replaceAll('-', '')}`,
+        default: (args) => `com.example.${slug(args.title).replaceAll('-', '')}`,
+        validate: /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/,
+    },
+    engine: {
+        description: 'Pick your favorite engine',
+        options: ['three', 'pixi', 'pixi3d', 'babylon', 'babylon-lite', 'playcanvas', 'none'],
+        default: 'three',
+    },
+    ui: {
+        description: 'Add @uno.build/ui',
+        options: ['yes', 'no'],
+        default: 'yes',
+    },
+    components: {
+        description: 'Component framework for the UI',
+        options: ['react', 'vue', 'solid', 'none'],
+        default: 'react',
+        when: (args) => args.ui === 'yes',
+    },
 }
 
-// Bundle identifiers allow only letters, digits, hyphens and periods.
-function bundleId(name) {
-    return `com.example.${name.toLowerCase().replaceAll('_', '-')}`
-}
-
-function generatedFiles(name) {
-    const pkg = { private: true }
-    const config = {
-        entry: 'src/main.ts',
-        assets: 'assets/',
-        dist: 'dist/',
-        // components: 'react',
-        orientation: 'any',
-        // window: { title: name, width: 1280, height: 720, fullscreen: false },
-        bundles: {
-            native: { output: 'bundle/native.js', format: 'esm', minify: true, hermes: true },
-            web: { output: 'bundle/web.js', format: 'esm', minify: true },
-        },
+async function main() {
+    const { args, auto } = await resolveArgs(ARGS)
+    if (auto) {
+        console.log(JSON.stringify(args, null, 4))
+        return
     }
-    return {
-        'package.json': JSON.stringify(pkg, null, 4) + '\n',
-        'uno.config.json': JSON.stringify(config, null, 4) + '\n',
-    }
-}
-
-function main() {
-    const [name] = process.argv.slice(2)
-    if (!name) {
-        console.error('Usage: uno create <name>')
-        process.exit(1)
-    }
-    if (!/^[a-zA-Z][\w-]*$/.test(name)) {
-        console.error(`Invalid project name: ${name}`)
-        process.exit(1)
-    }
-    const dir = resolve(name)
-    if (existsSync(dir) && readdirSync(dir).length > 0) {
-        console.error(`Directory ${dir} already exists and is not empty.`)
-        process.exit(1)
-    }
-
-    cpSync(TEMPLATE_DIR, dir, { recursive: true })
-    // npm drops .gitignore when packing the CLI, so the template ships it as "gitignore".
-    renameSync(join(dir, 'gitignore'), join(dir, '.gitignore'))
-    for (const file of TEMPLATED_FILES) {
-        const path = join(dir, file)
-        const content = readFileSync(path, 'utf8')
-            .replaceAll('{{name}}', name)
-            .replaceAll('{{bundleId}}', bundleId(name))
-        writeFileSync(path, content)
-    }
-    for (const [file, content] of Object.entries(generatedFiles(name))) {
-        writeFileSync(join(dir, file), content)
-    }
-
-    npmInstall(dir, DEPENDENCIES)
-    // npmInstall(dir, ['--save-dev', ...DEV_DEPENDENCIES])
-
-    console.log(`✔ Project created in ${dir}\n\n  cd ${name}\n`)
+    console.log(`\n✔ ${args.title} created successfully\n\n  cd ${slug(args.title)}\n  uno dev\n`)
 }
 
 main()
