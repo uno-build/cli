@@ -1,14 +1,10 @@
 // Creates a new project: copies templates/basic, fills in the files that depend on the options
-// and installs the dependencies.
-//
-// Usage: uno create [--title <title>] [--app-id <id>] [--engine <engine>] [--ui <yes|no>] [--components <framework>] [--auto]
-//
-// --auto prints the options and the project directory as JSON to stdout for other commands to consume.
+// and installs the dependencies. "uno create --help" lists the options, generated from ARGS.
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { fail, resolveArgs } from '../lib/args.js'
+import { fail, resolveArgs, run } from '../lib/args.js'
 import { spinner } from '../lib/spinner.js'
 import { slug } from '../lib/text.js'
 import { ansi, colorize } from './bundle/shared.mjs'
@@ -133,4 +129,4 @@ async function main() {
     console.log(`\n${colorize('✔', ansi.green)} ${args.title} created successfully\n\n  cd ${name}\n  uno dev\n`)
 }
 
-main()
+run(main)

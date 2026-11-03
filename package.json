@@ -23,6 +23,7 @@
         "node": ">=18"
     },
     "scripts": {
+        "test": "node --test",
         "install-local": "T=$(npm pack --silent) && npm install -g \"./$T\" && rm \"$T\""
     },
     "dependencies": {
