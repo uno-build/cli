@@ -1,11 +1,13 @@
-// Builds the app for the iOS simulator from platforms/ios, with no Xcode project, into <dist>/build/ios.
+// Builds the app for the iOS simulator or a device from platforms/ios, with no Xcode project, into
+// <dist>/build/ios/<target>. A device build is signed with --identity and --profile.
 // The uno framework comes from the runtime release that matches @uno.build/runtime, cached in ~/.uno/runtime.
 // "uno build ios" runs it through commands/build.js, which passes its gutter in UNO_GUTTER.
 //
-// Usage: node commands/build/ios.mjs [--config <file>]
+// Usage: node commands/build/ios.mjs [--target simulator|device] [--identity <name> --profile <file>]
+//                                    [--config <file>]
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
-import { cp, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -18,7 +20,8 @@ import { badge, colorize, colors, row, success } from '../../lib/style.js'
 import { hermesBytecodePath, loadUnoConfig, resolveBundleArgs } from '../bundle/config.mjs'
 
 const cwd = process.cwd()
-const USAGE = 'Usage: node commands/build/ios.mjs [--config <file>]'
+const USAGE =
+    'Usage: node commands/build/ios.mjs [--target simulator|device] [--identity <name> --profile <file>] [--config <file>]'
 const bundleScript = path.join(
     path.dirname(fileURLToPath(import.meta.url)),
     '..',
@@ -28,6 +31,23 @@ const bundleScript = path.join(
 const RELEASE_REPOSITORY = 'uno-build/runtime'
 const FRAMEWORK_ASSET = 'uno-ios.xcframework.zip'
 const SOURCES_DIR = path.join(cwd, 'platforms/ios')
+// What changes between the simulator and a device: the SDK, which actool also takes as its
+// platform, the slice of uno.xcframework, the platform in Info.plist and the clang target.
+const TARGETS = {
+    simulator: {
+        sdk: 'iphonesimulator',
+        slice: 'ios-arm64_x86_64-simulator',
+        platform: 'iPhoneSimulator',
+        triple: (minimum_os) =>
+            `${process.arch === 'arm64' ? 'arm64' : 'x86_64'}-apple-ios${minimum_os}-simulator`,
+    },
+    device: {
+        sdk: 'iphoneos',
+        slice: 'ios-arm64',
+        platform: 'iPhoneOS',
+        triple: (minimum_os) => `arm64-apple-ios${minimum_os}`,
+    },
+}
 // The orientations iOS may launch in, the same ones main.mm allows before it applies the config.
 const LAUNCH_ORIENTATIONS = {
     any: [
@@ -160,8 +180,65 @@ function bundleNative(uno_config) {
         : bundle_path
 }
 
-async function buildApp(uno_config, config_path, framework_path, bundle_path) {
-    const build_dir = path.join(cwd, uno_config.dist, 'build/ios')
+// Reads a provisioning profile, a plist signed with CMS, and checks that it can sign this app:
+// not expired, and with an app id that is the bundle id or a wildcard that covers it. Writes the
+// entitlements to sign with into the build directory, with the app id of this app in place of a
+// wildcard, and returns their path. The profile has dates and data, which JSON cannot hold, so
+// its keys are read one by one.
+async function readProfile(profile_path, bundle_id, build_dir) {
+    const profile_plist_path = path.join(build_dir, 'profile.plist')
+    const entitlements_path = path.join(build_dir, 'entitlements.plist')
+    await exec('security', ['cms', '-D', '-i', profile_path, '-o', profile_plist_path])
+    const extract = (key, format) =>
+        exec('plutil', ['-extract', key, format, '-o', '-', profile_plist_path])
+    const expiration = await extract('ExpirationDate', 'raw')
+    const app_id = await extract('Entitlements.application-identifier', 'raw')
+    await writeFile(entitlements_path, await extract('Entitlements', 'xml1'))
+    await rm(profile_plist_path)
+
+    const label = homePath(profile_path)
+    if (new Date(expiration) < new Date()) {
+        fail(`The provisioning profile ${label} expired on ${expiration}.`)
+    }
+    const team = app_id.split('.')[0]
+    const pattern = app_id.slice(team.length + 1)
+    const covers = pattern.endsWith('*')
+        ? bundle_id.startsWith(pattern.slice(0, -1))
+        : pattern === bundle_id
+    if (!covers) {
+        fail(`The provisioning profile ${label} is for ${app_id}, not for ${team}.${bundle_id}.`)
+    }
+
+    await exec('plutil', [
+        '-replace',
+        'application-identifier',
+        '-string',
+        `${team}.${bundle_id}`,
+        entitlements_path,
+    ])
+    return entitlements_path
+}
+
+// Signs the framework and then the app, which seals the framework in. The simulator runs apps
+// signed ad hoc; a device needs the identity, the profile embedded and its entitlements.
+async function signApp(app_path, options, entitlements_path) {
+    const framework_path = path.join(app_path, 'Frameworks/uno.framework')
+    if (options.target === 'simulator') {
+        await exec('codesign', ['-s', '-', framework_path])
+        await exec('codesign', ['-s', '-', app_path])
+        return
+    }
+
+    await cp(path.resolve(cwd, options.profile), path.join(app_path, 'embedded.mobileprovision'))
+    const sign = ['-f', '-s', options.identity, '--timestamp=none']
+    await exec('codesign', [...sign, framework_path])
+    await exec('codesign', [...sign, '--entitlements', entitlements_path, app_path])
+    await rm(entitlements_path)
+}
+
+async function buildApp(uno_config, options, framework_path, bundle_path) {
+    const target_options = TARGETS[options.target]
+    const build_dir = path.join(cwd, uno_config.dist, 'build/ios', options.target)
     const info_plist_path = path.join(SOURCES_DIR, 'Info.plist')
     const name = await exec('plutil', ['-extract', 'CFBundleExecutable', 'raw', info_plist_path])
     const minimum_os = await exec('plutil', [
@@ -172,8 +249,8 @@ async function buildApp(uno_config, config_path, framework_path, bundle_path) {
     ])
     const app_path = path.join(build_dir, `${name}.app`)
     const object_path = path.join(build_dir, 'main.o')
-    const sdk_framework_dir = path.join(framework_path, 'ios-arm64_x86_64-simulator')
-    const target = `${process.arch === 'arm64' ? 'arm64' : 'x86_64'}-apple-ios${minimum_os}-simulator`
+    const sdk_framework_dir = path.join(framework_path, target_options.slice)
+    const target = target_options.triple(minimum_os)
     // iOS lays out the launch screen before any code runs, so the orientations it may launch in go in Info.plist.
     const orientations = LAUNCH_ORIENTATIONS[uno_config.orientation ?? 'any']
     if (!orientations) {
@@ -186,12 +263,29 @@ async function buildApp(uno_config, config_path, framework_path, bundle_path) {
     await rm(app_path, { recursive: true, force: true })
     await mkdir(app_path, { recursive: true })
     await cp(info_plist_path, path.join(app_path, 'Info.plist'))
+    await exec('plutil', [
+        '-replace',
+        'CFBundleSupportedPlatforms',
+        '-json',
+        JSON.stringify([target_options.platform]),
+        path.join(app_path, 'Info.plist'),
+    ])
+
+    // The profile is checked before compiling, so a wrong one fails right away.
+    const entitlements_path =
+        options.target === 'device'
+            ? await readProfile(
+                  path.resolve(cwd, options.profile),
+                  await exec('plutil', ['-extract', 'CFBundleIdentifier', 'raw', info_plist_path]),
+                  build_dir,
+              )
+            : undefined
 
     await spinner(`Compiling main.mm ${colorize(`(${target})`, colors.dim)}`, async () => {
         // Compiles and links apart, because dsymutil reads the debug info from the object file.
         await exec('xcrun', [
             '--sdk',
-            'iphonesimulator',
+            target_options.sdk,
             'clang',
             '-fobjc-arc',
             '-std=gnu++20',
@@ -208,7 +302,7 @@ async function buildApp(uno_config, config_path, framework_path, bundle_path) {
         ])
         await exec('xcrun', [
             '--sdk',
-            'iphonesimulator',
+            target_options.sdk,
             'clang',
             '-Os',
             '-target',
@@ -252,7 +346,7 @@ async function buildApp(uno_config, config_path, framework_path, bundle_path) {
     // The resources the runtime reads from the bundle.
     await spinner('Copying resources', async () => {
         // The runtime reads it as uno.config.json, whatever the name of the file given with --config.
-        await cp(path.resolve(cwd, config_path), path.join(app_path, 'uno.config.json'))
+        await cp(path.resolve(cwd, options.config), path.join(app_path, 'uno.config.json'))
         // A project without its assets folder yet builds without one.
         const assets_path =
             typeof uno_config.assets === 'string' && uno_config.assets.length > 0
@@ -288,7 +382,7 @@ async function buildApp(uno_config, config_path, framework_path, bundle_path) {
             '--compile',
             app_path,
             '--platform',
-            'iphonesimulator',
+            target_options.sdk,
             '--minimum-deployment-target',
             minimum_os,
             '--target-device',
@@ -308,31 +402,50 @@ async function buildApp(uno_config, config_path, framework_path, bundle_path) {
         await rm(icon_plist_path)
     })
 
-    await spinner('Signing', async () => {
+    const signer =
+        options.target === 'device' ? ` ${colorize(`(${options.identity})`, colors.dim)}` : ''
+    await spinner(`Signing${signer}`, async () => {
         // Keeps the debug symbols apart, in the dSYM that symbolicates crash reports, before stripping them from the app.
         const app_dsym_path = path.join(build_dir, `${name}.app.dSYM`)
         await rm(app_dsym_path, { recursive: true, force: true })
         await exec('xcrun', ['dsymutil', path.join(app_path, name), '-o', app_dsym_path])
         await rm(object_path)
         await exec('xcrun', ['strip', '-Sx', path.join(app_path, name)])
-        await exec('codesign', ['-s', '-', path.join(app_path, 'Frameworks/uno.framework')])
-        await exec('codesign', ['-s', '-', app_path])
+        await signApp(app_path, options, entitlements_path)
     })
 
     return app_path
 }
 
-async function main() {
-    let config_path
+function parseOptions() {
+    let options
     try {
-        const { values } = parseArgs({
+        options = parseArgs({
             args: process.argv.slice(2),
-            options: { config: { type: 'string', default: 'uno.config.json' } },
-        })
-        config_path = values.config
+            options: {
+                config: { type: 'string', default: 'uno.config.json' },
+                target: { type: 'string', default: 'simulator' },
+                identity: { type: 'string' },
+                profile: { type: 'string' },
+            },
+        }).values
     } catch (error) {
         fail(`${error.message}\n${USAGE}`)
     }
+    if (!(options.target in TARGETS)) {
+        fail(`Invalid target: ${options.target} (options: ${Object.keys(TARGETS).join(', ')})`)
+    }
+    if (options.target === 'device' && (!options.identity || !options.profile)) {
+        fail(`A device build needs --identity and --profile.\n${USAGE}`)
+    }
+    if (options.target === 'simulator' && (options.identity || options.profile)) {
+        fail('--identity and --profile only apply with --target device.')
+    }
+    return options
+}
+
+async function main() {
+    const options = parseOptions()
     if (process.platform !== 'darwin') {
         fail('Building for iOS requires macOS with Xcode.')
     }
@@ -341,12 +454,12 @@ async function main() {
     }
 
     const start = performance.now()
-    const uno_config = loadUnoConfig(cwd, config_path)
+    const uno_config = loadUnoConfig(cwd, options.config)
     // The bundle goes first: it is quick and finds the errors in the code before a download.
     const runtime_version = readRuntimeVersion()
     const bundle_path = bundleNative(uno_config)
     const framework_path = await ensureFramework(runtime_version)
-    const app_path = await buildApp(uno_config, config_path, framework_path, bundle_path)
+    const app_path = await buildApp(uno_config, options, framework_path, bundle_path)
 
     console.log(success(path.relative(cwd, app_path)))
     console.log(`\n${success(`Completed in ${Math.round(performance.now() - start)} ms`)}\n`)
