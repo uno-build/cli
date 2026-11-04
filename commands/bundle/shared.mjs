@@ -108,8 +108,8 @@ export function runCommand(cwd, command, args) {
     })
 }
 
-// The badges of the bundles, one per platform and hbc for the Hermes bytecode of native. Every
-// process that prints bundles fits the gutter to them, so their lines align across processes.
+// The badges of the bundles, one per platform and hbc for the Hermes bytecode of native. The
+// bundler fits the gutter to them; a command that runs it can widen it with UNO_GUTTER.
 export const BUNDLE_BADGES = ['web', 'native', 'hbc']
 
 export function formatBytes(size) {

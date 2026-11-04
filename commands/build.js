@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineArgs, fail, parseFlags, resolveQuestions, run } from '../lib/args.js'
-import { section } from '../lib/style.js'
+import { gutterEnv, section } from '../lib/style.js'
 
 const BUILDERS = join(dirname(fileURLToPath(import.meta.url)), 'build')
 
@@ -41,6 +41,13 @@ function platformAsFlag(argv) {
     return first !== undefined && !first.startsWith('-') ? ['--platform', first, ...rest] : argv
 }
 
+// Whether resolveQuestions asked something, and so printed questions.
+function askedAny({ given, auto }) {
+    return (
+        !auto && Object.entries(ARGS).some(([name, arg]) => !(name in given) && arg.ask !== false)
+    )
+}
+
 async function main() {
     const flags = parseFlags(ARGS, {
         description: 'Builds the app for the platform given, with the options in uno.config.json.',
@@ -48,11 +55,15 @@ async function main() {
     })
     // Above the questions, in the gutter defineArgs fitted to their badges.
     console.log(`${section('Building...')}\n`)
-    const args = await resolveQuestions(ARGS, flags)
+    const args = await resolveQuestions(ARGS, flags, { printCommand: false })
+    // The steps of the build go apart from the questions.
+    if (askedAny(flags)) console.log()
 
+    // The builder prints its steps in this gutter, so they line up with the questions.
     const builder = join(BUILDERS, `${args.platform}.mjs`)
     const result = spawnSync(process.execPath, [builder, '--config', args.config], {
         stdio: 'inherit',
+        env: gutterEnv(),
     })
     if (result.status !== 0) fail(`The ${args.platform} build failed.`)
 }

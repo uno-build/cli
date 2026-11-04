@@ -136,6 +136,40 @@ describe('fitGutter', () => {
     })
 })
 
+describe('UNO_GUTTER', () => {
+    // The gutter is read when style.js loads, so each case runs in its own process.
+    function textColumn(script, gutter) {
+        const { UNO_GUTTER, ...env } = process.env
+        return execFileSync(
+            process.execPath,
+            [
+                '--input-type=module',
+                '-e',
+                `import * as style from './lib/style.js'; ${script}; process.stdout.write(String(style.textIndent().length))`,
+            ],
+            { encoding: 'utf8', env: gutter === undefined ? env : { ...env, UNO_GUTTER: gutter } },
+        )
+    }
+
+    test('is the narrowest gutter fitGutter leaves', () => {
+        assert.equal(textColumn("style.fitGutter(['hbc'])", '10'), '12')
+    })
+
+    test('a wider badge still widens it', () => {
+        assert.equal(textColumn("style.fitGutter(['platforms'])", '8'), '13')
+    })
+
+    test('is passed on by gutterEnv', () => {
+        const script =
+            "style.fitGutter(['platform']); process.stdout.write(style.gutterEnv().UNO_GUTTER + ' ')"
+        assert.equal(textColumn(script), '10 12')
+    })
+
+    test('an invalid value is left out', () => {
+        assert.equal(textColumn('', 'wide'), '7')
+    })
+})
+
 describe('section', () => {
     test('is a blank line, an empty badge in the gutter and the title at the text column', () => {
         assert.equal(section('Spinners'), '\n       Spinners')

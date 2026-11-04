@@ -488,6 +488,20 @@ describe('ask: false', () => {
         assert.equal(args.config, 'uno.config.json')
     })
 
+    test('is left out of the printed command line unless given', async () => {
+        const stdout = fakeStdout()
+        await resolve([], { args: NEVER_ASKED, stdin: keys('\r'), stdout })
+        assert.equal(printedCommand(stdout), '$ uno test --engine three')
+
+        const given = fakeStdout()
+        await resolve(['--config', 'other.json'], {
+            args: NEVER_ASKED,
+            stdin: keys('\r'),
+            stdout: given,
+        })
+        assert.equal(printedCommand(given), '$ uno test --engine three --config other.json')
+    })
+
     test('the command line is not printed when only it was left out', async () => {
         const stdout = fakeStdout()
         await resolve(['--engine', 'pixi'], { args: NEVER_ASKED, stdout })
@@ -514,6 +528,17 @@ describe('printed command line', () => {
             { stdout },
         )
         assert.equal(stdout.output, '')
+    })
+
+    test('is not printed with printCommand: false', async () => {
+        const stdin = keys(`${DOWN}\r`, `${DOWN}\r`)
+        const stdout = fakeStdout()
+        const flags = parseFlags(ARGS, {
+            command: 'test',
+            argv: ['--title', 'A', '--app-id', 'com.acme.a'],
+        })
+        await resolveQuestions(ARGS, flags, { stdin, stdout, printCommand: false })
+        assert.equal(printedCommand(stdout), undefined)
     })
 
     test('is not printed with --auto', async () => {

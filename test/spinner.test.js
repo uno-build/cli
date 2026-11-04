@@ -47,6 +47,16 @@ describe('spinner', () => {
         assert.equal(stream.output, '       Working…\n    ✔  Working\n')
     })
 
+    test('done replaces the ✔ line', async () => {
+        const plain = fakeStream(false)
+        await spinner('Working', async () => {}, { done: 'Finished', stream: plain })
+        assert.equal(plain.output, '       Working…\nFinished\n')
+
+        const terminal = fakeStream(true)
+        await spinner('Working', async () => {}, { done: 'Finished', stream: terminal })
+        assert.ok(terminal.output.endsWith('\r\x1b[2KFinished\n'))
+    })
+
     test('without a terminal, a failure ends with ✖', async () => {
         const stream = fakeStream(false)
         await assert.rejects(
