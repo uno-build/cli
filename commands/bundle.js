@@ -6,8 +6,9 @@ import { spawnSync } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineArgs, fail, parseFlags, resolveQuestions, run } from '../lib/args.js'
-import { colorize, colors } from '../lib/style.js'
+import { fitGutter, section, success } from '../lib/style.js'
 import { hermesBytecodePath, loadUnoConfig, resolveBundleArgs } from './bundle/config.mjs'
+import { BUNDLE_BADGES } from './bundle/shared.mjs'
 
 const BUNDLER = join(dirname(fileURLToPath(import.meta.url)), 'bundle', 'bundler.mjs')
 const PLATFORMS = ['web', 'native']
@@ -27,12 +28,15 @@ export const ARGS = defineArgs({
             { value: 'native', label: 'Native' },
         ],
         default: 'all',
+        ask: false,
     },
     config: {
         badge: 'config',
         description: 'Config file with the bundle options',
         default: 'uno.config.json',
         validate: checkConfig,
+        // Never asked: the project's own uno.config.json, unless --config names another.
+        ask: false,
     },
 })
 
@@ -71,16 +75,23 @@ async function main() {
     // All are validated before the first bundle runs.
     const platform_args = platforms.map((platform) => resolveBundleArgs(uno_config, platform))
 
+    // Each bundle runs in its own process and prints its rows; the section goes above them, in
+    // the gutter of their badges.
+    if (!auto) {
+        fitGutter(BUNDLE_BADGES)
+        console.log(`${section('Bundling...')}\n`)
+    }
+    const start = performance.now()
     for (const [index, bundle_args] of platform_args.entries()) {
-        if (!auto) {
-            const line = `$ bundler ${bundle_args.join(' ')}`
-            console.log(`${index > 0 ? '\n' : ''}${colorize(line, colors.dim)}`)
-        }
         // The bundler's report goes to stdout, left out with --auto; its errors always show.
         const result = spawnSync(process.execPath, [BUNDLER, ...bundle_args], {
             stdio: ['inherit', auto ? 'ignore' : 'inherit', 'inherit'],
         })
         if (result.status !== 0) fail(`The ${platforms[index]} bundle failed.`)
+    }
+    if (!auto) {
+        console.log(success(`Completed in ${Math.round(performance.now() - start)} ms`))
+        console.log()
     }
 
     if (auto) {

@@ -450,6 +450,51 @@ describe('commandLine', () => {
     })
 })
 
+describe('ask: false', () => {
+    const NEVER_ASKED = {
+        engine: { description: 'The engine', options: ['three', 'pixi'], default: 'three' },
+        config: {
+            description: 'Config file',
+            default: 'uno.config.json',
+            validate: (value) => value.endsWith('.json') || `uno.config.json: ${value}`,
+            ask: false,
+        },
+    }
+
+    test('is not asked: it takes its default', async () => {
+        // Only engine is asked.
+        const stdout = fakeStdout()
+        const { args } = await resolve([], { args: NEVER_ASKED, stdin: keys('\r'), stdout })
+        assert.deepEqual(args, { engine: 'three', config: 'uno.config.json' })
+        assert.doesNotMatch(plain(stdout.output), /Config file/)
+    })
+
+    test('takes the flag when given', async () => {
+        const { args } = await resolve(['--engine', 'pixi', '--config', 'other.json'], {
+            args: NEVER_ASKED,
+        })
+        assert.equal(args.config, 'other.json')
+    })
+
+    test('an invalid default fails instead of asking', async () => {
+        const args = { ...NEVER_ASKED, config: { ...NEVER_ASKED.config, default: 'missing' } }
+        await rejects(resolve(['--engine', 'pixi'], { args }), /uno.config.json: missing/)
+    })
+
+    test('without a terminal, it is not a missing flag', async () => {
+        const stdin = keys()
+        stdin.isTTY = false
+        const { args } = await resolve(['--engine', 'pixi'], { args: NEVER_ASKED, stdin })
+        assert.equal(args.config, 'uno.config.json')
+    })
+
+    test('the command line is not printed when only it was left out', async () => {
+        const stdout = fakeStdout()
+        await resolve(['--engine', 'pixi'], { args: NEVER_ASKED, stdout })
+        assert.equal(stdout.output, '')
+    })
+})
+
 describe('printed command line', () => {
     test('is printed after asking', async () => {
         const stdin = keys(`${DOWN}\r`, `${DOWN}\r`)

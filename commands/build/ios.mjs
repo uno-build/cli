@@ -1,7 +1,8 @@
 // Builds the app for the iOS simulator from platforms/ios, with no Xcode project, into <dist>/build/ios.
 // The uno framework comes from the runtime release that matches @uno.build/runtime, cached in ~/.uno/runtime.
+// "uno build ios" runs it through commands/build.js.
 //
-// Usage: uno build ios
+// Usage: node commands/build/ios.mjs [--config <file>]
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { cp, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises'
@@ -10,12 +11,15 @@ import path from 'node:path'
 import process from 'node:process'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { ansi, colorize, fail } from './bundle/shared.mjs'
-import { hermesBytecodePath, loadUnoConfig, resolveBundleArgs } from './bundle/config.mjs'
+import { parseArgs } from 'node:util'
+import { ansi, colorize, fail } from '../bundle/shared.mjs'
+import { hermesBytecodePath, loadUnoConfig, resolveBundleArgs } from '../bundle/config.mjs'
 
 const cwd = process.cwd()
+const USAGE = 'Usage: node commands/build/ios.mjs [--config <file>]'
 const bundleScript = path.join(
     path.dirname(fileURLToPath(import.meta.url)),
+    '..',
     'bundle',
     'bundler.mjs',
 )
@@ -140,7 +144,7 @@ function bundleNative(uno_config) {
         : bundle_path
 }
 
-async function buildApp(uno_config, framework_path, bundle_path) {
+async function buildApp(uno_config, config_path, framework_path, bundle_path) {
     const build_dir = path.join(cwd, uno_config.dist, 'build/ios')
     const info_plist_path = path.join(SOURCES_DIR, 'Info.plist')
     const name = run('plutil', ['-extract', 'CFBundleExecutable', 'raw', info_plist_path])
@@ -219,9 +223,15 @@ async function buildApp(uno_config, framework_path, bundle_path) {
 
     // The resources the runtime reads from the bundle.
     step('Copying resources')
-    await cp(path.join(cwd, 'uno.config.json'), path.join(app_path, 'uno.config.json'))
-    if (typeof uno_config.assets === 'string' && uno_config.assets.length > 0) {
-        await cp(path.join(cwd, uno_config.assets), path.join(app_path, 'assets'), {
+    // The runtime reads it as uno.config.json, whatever the name of the file given with --config.
+    await cp(path.resolve(cwd, config_path), path.join(app_path, 'uno.config.json'))
+    // A project without its assets folder yet builds without one.
+    const assets_path =
+        typeof uno_config.assets === 'string' && uno_config.assets.length > 0
+            ? path.join(cwd, uno_config.assets)
+            : undefined
+    if (assets_path && existsSync(assets_path)) {
+        await cp(assets_path, path.join(app_path, 'assets'), {
             recursive: true,
         })
     }
@@ -293,8 +303,15 @@ async function buildApp(uno_config, framework_path, bundle_path) {
 }
 
 async function main() {
-    if (process.argv.length > 2) {
-        fail('Usage: uno build ios')
+    let config_path
+    try {
+        const { values } = parseArgs({
+            args: process.argv.slice(2),
+            options: { config: { type: 'string', default: 'uno.config.json' } },
+        })
+        config_path = values.config
+    } catch (error) {
+        fail(`${error.message}\n${USAGE}`)
     }
     if (process.platform !== 'darwin') {
         fail('Building for iOS requires macOS with Xcode.')
@@ -303,10 +320,10 @@ async function main() {
         fail(`iOS sources not found: ${path.relative(cwd, SOURCES_DIR)}`)
     }
 
-    const uno_config = loadUnoConfig(cwd)
+    const uno_config = loadUnoConfig(cwd, config_path)
     const framework_path = await ensureFramework(readRuntimeVersion())
     const bundle_path = bundleNative(uno_config)
-    await buildApp(uno_config, framework_path, bundle_path)
+    await buildApp(uno_config, config_path, framework_path, bundle_path)
 }
 
 await main()
