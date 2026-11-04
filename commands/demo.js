@@ -2,7 +2,7 @@
 // questions (text, select, validation, a conditional one), the command line, spinners and
 // the success and error lines. "uno demo --help" shows the help, "uno demo --auto" skips the
 // questions.
-import { defineArgs, resolveArgs, run } from '../lib/args.js'
+import { defineArgs, parseFlags, resolveQuestions, run } from '../lib/args.js'
 import { spinner } from '../lib/spinner.js'
 import { command, error, indented, section, success } from '../lib/style.js'
 
@@ -37,11 +37,12 @@ const ARGS = defineArgs({
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 async function main() {
-    console.log(section('    Let\'s create a game!   ', { background: 'lilac' }))
-    console.log('')
-    const { args } = await resolveArgs(ARGS, {
+    const flags = parseFlags(ARGS, {
         description: 'Shows every output primitive of the CLI.',
     })
+    console.log(section('    Let\'s create a game!   ', { background: 'lilac' }))
+    console.log('')
+    const args = await resolveQuestions(ARGS, flags)
 
     console.log(section('Spinners'))
     console.log('')

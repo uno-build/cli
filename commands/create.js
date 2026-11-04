@@ -4,10 +4,10 @@ import { cpSync, existsSync, readFileSync, readdirSync, renameSync, writeFileSyn
 import { spawn } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { defineArgs, fail, resolveArgs, run } from '../lib/args.js'
+import { defineArgs, fail, parseFlags, resolveQuestions, run } from '../lib/args.js'
 import { spinner } from '../lib/spinner.js'
 import { slug } from '../lib/text.js'
-import { error, indented, success } from '../lib/style.js'
+import { error, indented, section, success } from '../lib/style.js'
 
 export const ARGS = defineArgs({
     title: {
@@ -108,9 +108,15 @@ function copyTemplate(dir, name, args) {
 }
 
 async function main() {
-    const { args, auto } = await resolveArgs(ARGS, {
+    const flags = parseFlags(ARGS, {
         description: 'Creates a new project. With --auto, prints the options and the project directory as JSON.',
     })
+    // With --auto, stdout carries only the JSON.
+    const { auto } = flags
+    if (!auto) {
+        console.log(`${section("    Let's create a game!   ", { background: 'lilac' })}\n`)
+    }
+    const args = await resolveQuestions(ARGS, flags)
 
     // The directory and the iOS executable are named after the title.
     const name = slug(args.title)
@@ -118,6 +124,7 @@ async function main() {
     const dir = resolve(name)
     if (existsSync(dir) && readdirSync(dir).length > 0) fail(`Directory ${dir} already exists and is not empty.`)
 
+    if (!auto) console.log(`${section('Creating the project')}\n`)
     await spinner('Copying template', async () => copyTemplate(dir, name, args), { silent: auto })
 
     const packages = dependencies(args)
@@ -131,7 +138,8 @@ async function main() {
         console.log(JSON.stringify({ ...args, dir }, null, 4))
         return
     }
-    console.log(`\n${success(`${args.title} created successfully`)}\n\n${indented(`cd ${name}\nuno dev`)}\n`)
+    console.log(`${section('Next steps')}\n`)
+    console.log(`${success(`${args.title} created successfully`)}\n\n${indented(`cd ${name}\nuno dev`)}\n`)
 }
 
 run(main)

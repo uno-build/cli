@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CommandError, commandLine, defineArgs, fail, resolveArgs } from '../lib/args.js'
+import { CommandError, commandLine, defineArgs, fail, parseFlags, resolveQuestions } from '../lib/args.js'
 import { fitGutter, textIndent } from '../lib/style.js'
 import { BACKSPACE, CTRL_C, DOWN, fakeStdout, keys, plain } from './helpers.js'
 
@@ -18,8 +18,11 @@ const ARGS = {
 }
 
 // Without stdin, any question is cancelled with Ctrl+C.
-function resolve(argv, options = {}) {
-    return resolveArgs(ARGS, { command: 'test', argv, stdin: keys(), stdout: fakeStdout(), ...options })
+// Both steps, as a command runs them: reads the flags in argv, then resolves the arguments.
+// Returns { args, auto }; an error in either step rejects.
+async function resolve(argv, { args = ARGS, description, stdin = keys(), stdout = fakeStdout() } = {}) {
+    const flags = parseFlags(args, { command: 'test', argv, description })
+    return { args: await resolveQuestions(args, flags, { stdin, stdout }), auto: flags.auto }
 }
 
 // The command line is printed last, on its own line.
@@ -55,6 +58,21 @@ describe('defineArgs', () => {
 describe('fail', () => {
     test('throws a CommandError with code 1', () => {
         assert.throws(() => fail('boom'), (error) => error instanceof CommandError && error.code === 1 && error.message === 'boom')
+    })
+})
+
+describe('parseFlags', () => {
+    test('returns the given flags, --auto and the command, without asking', () => {
+        const flags = parseFlags(ARGS, { command: 'test', argv: ['--engine', 'pixi', '--auto'] })
+        assert.deepEqual(flags, { given: { engine: 'pixi' }, auto: true, command: 'test' })
+    })
+
+    test('--auto is false when not given', () => {
+        assert.equal(parseFlags(ARGS, { command: 'test', argv: [] }).auto, false)
+    })
+
+    test('stops on --help before anything else', () => {
+        assert.throws(() => parseFlags(ARGS, { command: 'test', argv: ['--help'] }), (error) => error.code === 0)
     })
 })
 
@@ -121,7 +139,7 @@ describe('--auto', () => {
 
     test('a required argument without default or flag fails', async () => {
         const args = { name: { description: 'The name', required: true } }
-        await rejects(resolveArgs(args, { command: 'test', argv: ['--auto'] }), /--name is required/)
+        await rejects(resolve(['--auto'], { args }), /--name is required/)
     })
 
     test('a given argument that its when skips fails', async () => {
@@ -153,7 +171,7 @@ describe('interactive', () => {
     test('a select starts on its default', async () => {
         const args = { ...ARGS, engine: { ...ARGS.engine, default: 'pixi' } }
         const stdin = keys('\r')
-        const result = await resolveArgs(args, { command: 'test', argv: ['--title', 'A', '--app-id', 'com.acme.a', '--ui', 'no'], stdin, stdout: fakeStdout() })
+        const result = await resolve(['--title', 'A', '--app-id', 'com.acme.a', '--ui', 'no'], { args, stdin })
         assert.equal(result.args.engine, 'pixi')
     })
 
