@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { defineArgs, fail, parseFlags, resolveQuestions, run } from '../lib/args.js'
 import { spinner } from '../lib/spinner.js'
 import { slug } from '../lib/text.js'
-import { command, error, indented, section, success } from '../lib/style.js'
+import { colorize, colors, command, indented, section, success } from '../lib/style.js'
 
 // The project goes in a new directory or an empty one, such as "." for the current directory.
 function checkDir(dir) {
@@ -20,7 +20,7 @@ function checkDir(dir) {
 export const ARGS = defineArgs({
     name: {
         badge: 'name',
-        description: 'The name of your game',
+        description: 'The name of the project',
         placeholder: 'My Game',
         default: 'My Game',
         required: true,
@@ -158,7 +158,9 @@ async function main() {
     try {
         await spinner('Installing dependencies', () => npmInstall(dir, packages), { silent: auto })
     } catch (installError) {
-        console.error(`\n${indented(installError.message)}\n\n${error(`npm install failed. Run "npm install ${packages.join(' ')}" in ${dir} when the problem is fixed.`)}\n`)
+        // npm's own output says what went wrong; the project is not usable without its dependencies.
+        console.error(`\n${indented(colorize(installError.message, colors.red))}\n`)
+        fail(`npm install failed. Run "npm install ${packages.join(' ')}" in ${dir} when the problem is fixed.`)
     }
 
     if (auto) {

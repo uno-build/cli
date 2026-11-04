@@ -45,6 +45,32 @@ describe('text', () => {
         await assert.rejects(ask(text, {}, `abc${CTRL_C}`).result, Cancelled)
     })
 
+    // Clack redraws only the lines that change and gets wrong a line that appears or disappears,
+    // so the error line is always there and the frame never changes height.
+    test('Tab after an error does not crash', async () => {
+        const validate = (value) => (value === 'ok' ? true : 'Not ok')
+        assert.equal(await ask(text, { validate }, `bad\r\t\t${BACKSPACE.repeat(3)}ok\r`).result, 'ok')
+    })
+
+    test('the error shows below the input, which stays', async () => {
+        const validate = (value) => (value === 'ok' ? true : 'Not ok')
+        const output = fakeStdout()
+        const input = keys('bad\r')
+        const result = text({ message: 'The question', badge, validate, input, output })
+        // After an error the same question keeps listening, so the screen is checked while it waits.
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        assert.equal(screen(output.output), ' 2/5   The question\n       bad█\n       Not ok')
+        input.write(CTRL_C)
+        await assert.rejects(result, Cancelled)
+    })
+
+    test('once the error is fixed, the answer takes the same lines as without it', async () => {
+        const validate = (value) => (value === 'ok' ? true : 'Not ok')
+        const { output, result } = ask(text, { validate }, `bad\r\t${BACKSPACE.repeat(3)}ok\r`)
+        await result
+        assert.equal(screen(output.output), ' 2/5   The question\n       ok\n\n')
+    })
+
     test('while asking, shows the badge, the question and initial below', async () => {
         const { output, result } = ask(text, { initial: 'My Game' }, '\r')
         await result
