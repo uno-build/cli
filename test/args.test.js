@@ -1,7 +1,8 @@
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import prompts from 'prompts'
-import { CommandError, commandLine, fail, resolveArgs } from '../lib/args.js'
+import { CommandError, commandLine, defineArgs, fail, resolveArgs } from '../lib/args.js'
+import { fitGutter, textIndent } from '../lib/style.js'
+import { BACKSPACE, CTRL_C, DOWN, fakeStdout, keys, plain } from './helpers.js'
 
 // Covers each argument property; independent from any real command.
 const ARGS = {
@@ -16,18 +17,17 @@ const ARGS = {
     components: { description: 'Components', options: ['react', 'vue'], default: 'react', when: (args) => args.ui === 'yes' },
 }
 
-// Collects what resolveArgs prints, so tests stay quiet and can check it.
-function fakeStdout() {
-    return {
-        output: '',
-        write(text) {
-            this.output += text
-        },
-    }
+// Without stdin, any question is cancelled with Ctrl+C.
+function resolve(argv, options = {}) {
+    return resolveArgs(ARGS, { command: 'test', argv, stdin: keys(), stdout: fakeStdout(), ...options })
 }
 
-function resolve(argv, options = {}) {
-    return resolveArgs(ARGS, { command: 'test', argv, stdout: fakeStdout(), ...options })
+// The command line is printed last, on its own line.
+function printedCommand(stdout) {
+    return plain(stdout.output)
+        .split('\n')
+        .map((line) => line.trim())
+        .findLast((line) => line.startsWith('$ '))
 }
 
 // Asserts that the promise rejects with a CommandError whose message matches.
@@ -39,6 +39,18 @@ async function rejects(promise, message, code = 1) {
         return true
     })
 }
+
+describe('defineArgs', () => {
+    test('returns the same ARGS and widens the gutter to fit their badges', () => {
+        try {
+            const args = { title: { badge: 'title' }, engine: { badge: 'id' }, ui: {} }
+            assert.equal(defineArgs(args), args)
+            assert.equal(textIndent(), ' '.repeat(' title '.length + 2))
+        } finally {
+            fitGutter([])
+        }
+    })
+})
 
 describe('fail', () => {
     test('throws a CommandError with code 1', () => {
@@ -120,26 +132,77 @@ describe('--auto', () => {
 describe('interactive', () => {
     test('asks only the arguments not given, in ARGS order', async () => {
         // title, appId and ui are asked; engine comes from the flag.
-        prompts.inject(['Space Race', 'com.acme.space', 'no'])
-        const { args, auto } = await resolve(['--engine', 'pixi'])
+        const stdin = keys('Space Race\r', 'com.acme.space\r', `${DOWN}\r`)
+        const { args, auto } = await resolve(['--engine', 'pixi'], { stdin })
         assert.equal(auto, false)
         assert.deepEqual(args, { title: 'Space Race', appId: 'com.acme.space', engine: 'pixi', ui: 'no' })
     })
 
     test('asks the argument when its when is true', async () => {
-        prompts.inject(['vue'])
-        const { args } = await resolve(['--title', 'A', '--app-id', 'com.acme.a', '--engine', 'three', '--ui', 'yes'])
+        const stdin = keys(`${DOWN}\r`)
+        const { args } = await resolve(['--title', 'A', '--app-id', 'com.acme.a', '--engine', 'three', '--ui', 'yes'], { stdin })
         assert.equal(args.components, 'vue')
     })
 
-    test('a given argument that its when skips fails', async () => {
-        prompts.inject(['My Game', 'com.acme.game', 'three', 'no'])
-        await rejects(resolve(['--components', 'vue']), /--components does not apply/)
+    test('Enter takes the defaults, computed ones included', async () => {
+        const stdin = keys('Space Race\r', '\r', '\r', '\r', '\r')
+        const { args } = await resolve([], { stdin })
+        assert.deepEqual(args, { title: 'Space Race', appId: 'com.example.spacerace', engine: 'three', ui: 'yes', components: 'react' })
     })
 
-    test('cancelling fails with Cancelled', async () => {
-        prompts.inject([new Error('cancel')])
-        await rejects(resolve([]), /Cancelled/)
+    test('a select starts on its default', async () => {
+        const args = { ...ARGS, engine: { ...ARGS.engine, default: 'pixi' } }
+        const stdin = keys('\r')
+        const result = await resolveArgs(args, { command: 'test', argv: ['--title', 'A', '--app-id', 'com.acme.a', '--ui', 'no'], stdin, stdout: fakeStdout() })
+        assert.equal(result.args.engine, 'pixi')
+    })
+
+    test('an invalid answer is asked again', async () => {
+        // The error keeps the question open with the text typed, so the fix goes in the same keys.
+        const stdin = keys('My Game\r', `Bad Id\r${BACKSPACE.repeat(6)}com.acme.game\r`, '\r', `${DOWN}\r`)
+        const { args } = await resolve([], { stdin })
+        assert.equal(args.appId, 'com.acme.game')
+    })
+
+    test('a given argument that its when skips fails', async () => {
+        const stdin = keys('\r', '\r', '\r', `${DOWN}\r`)
+        await rejects(resolve(['--components', 'vue'], { stdin }), /--components does not apply/)
+    })
+
+    test('Ctrl+C fails with Cancelled', async () => {
+        await rejects(resolve([], { stdin: keys(`My${CTRL_C}`) }), /Cancelled/)
+    })
+
+    test('without a terminal, a missing argument fails and names the flags to pass', async () => {
+        const stdin = keys()
+        stdin.isTTY = false
+        await rejects(resolve(['--title', 'A', '--app-id', 'com.acme.a'], { stdin }), /no terminal to ask --engine, --ui, --components\. Pass them as flags, or --auto/)
+    })
+
+    test('without a terminal on stdout, a missing argument fails too', async () => {
+        const stdout = fakeStdout()
+        stdout.isTTY = false
+        await rejects(resolve([], { stdout }), /no terminal to ask --title/)
+    })
+
+    test('without a terminal, everything given as flags works', async () => {
+        const stdin = keys()
+        stdin.isTTY = false
+        const { args } = await resolve(['--title', 'A', '--app-id', 'com.acme.a', '--engine', 'three', '--ui', 'no'], { stdin })
+        assert.equal(args.engine, 'three')
+    })
+
+    test('without a terminal, --auto works', async () => {
+        const stdin = keys()
+        stdin.isTTY = false
+        const { args } = await resolve(['--auto'], { stdin })
+        assert.equal(args.title, 'My Game')
+    })
+
+    test('nothing is drawn when everything came from flags', async () => {
+        const stdout = fakeStdout()
+        await resolve(['--title', 'A', '--app-id', 'com.acme.a', '--engine', 'three', '--ui', 'no'], { stdout })
+        assert.equal(stdout.output, '')
     })
 })
 
@@ -206,11 +269,11 @@ describe('commandLine', () => {
     })
 
     test('the printed command resolves to the same args', async () => {
-        prompts.inject(['My Game', 'com.acme.game', 'pixi', 'yes', 'vue'])
+        const stdin = keys('\r', 'com.acme.game\r', `${DOWN}\r`, '\r', `${DOWN}\r`)
         const stdout = fakeStdout()
-        const { args } = await resolve([], { stdout })
+        const { args } = await resolve([], { stdin, stdout })
         // Split the printed line like a shell would, without the leading "$ uno test".
-        const words = [...stdout.output.matchAll(/'([^']*)'|(\S+)/g)].map((match) => match[1] ?? match[2]).slice(3)
+        const words = [...printedCommand(stdout).matchAll(/'([^']*)'|(\S+)/g)].map((match) => match[1] ?? match[2]).slice(3)
         const again = await resolve(['--auto', ...words])
         assert.deepEqual(again.args, args)
     })
@@ -218,10 +281,10 @@ describe('commandLine', () => {
 
 describe('printed command line', () => {
     test('is printed after asking', async () => {
-        prompts.inject(['pixi', 'no'])
+        const stdin = keys(`${DOWN}\r`, `${DOWN}\r`)
         const stdout = fakeStdout()
-        await resolve(['--title', 'My Game', '--app-id', 'com.acme.game'], { stdout })
-        assert.equal(stdout.output, "$ uno test --title 'My Game' --app-id com.acme.game --engine pixi --ui no\n")
+        await resolve(['--title', 'My Game', '--app-id', 'com.acme.game'], { stdin, stdout })
+        assert.ok(plain(stdout.output).endsWith("\n       $ uno test --title 'My Game' --app-id com.acme.game --engine pixi --ui no\n"))
     })
 
     test('is not printed when everything came from flags', async () => {

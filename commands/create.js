@@ -4,41 +4,46 @@ import { cpSync, existsSync, readFileSync, readdirSync, renameSync, writeFileSyn
 import { spawn } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { fail, resolveArgs, run } from '../lib/args.js'
+import { defineArgs, fail, resolveArgs, run } from '../lib/args.js'
 import { spinner } from '../lib/spinner.js'
 import { slug } from '../lib/text.js'
-import { ansi, colorize } from './bundle/shared.mjs'
+import { error, indented, success } from '../lib/style.js'
 
-export const ARGS = {
+export const ARGS = defineArgs({
     title: {
+        badge: 'name',
         description: 'The title of the project',
         placeholder: 'My Game',
         default: 'My Game',
         required: true,
     },
     appId: {
+        badge: 'id',
         description: 'Unique app identifier',
         placeholder: (args) => `com.example.${slug(args.title).replaceAll('-', '')}`,
         default: (args) => `com.example.${slug(args.title).replaceAll('-', '')}`,
         validate: /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/,
     },
     engine: {
+        badge: 'engine',
         description: 'Pick your favorite engine',
         options: ['three', 'pixi', 'pixi3d', 'babylon', 'babylon-lite', 'playcanvas', 'none'],
         default: 'three',
     },
     ui: {
+        badge: 'ui',
         description: 'Add @uno.build/ui',
         options: ['yes', 'no'],
         default: 'yes',
     },
     components: {
+        badge: 'comp',
         description: 'Component framework for the UI',
         options: ['react', 'vue', 'solid', 'none'],
         default: 'react',
         when: (args) => args.ui === 'yes',
     },
-}
+})
 
 const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'basic')
 // Template files with {{name}}, {{title}} and {{appId}} placeholders.
@@ -118,15 +123,15 @@ async function main() {
     const packages = dependencies(args)
     try {
         await spinner('Installing dependencies', () => npmInstall(dir, packages), { silent: auto })
-    } catch (error) {
-        console.error(`\n${error.message}\n\n${colorize('✖', ansi.red)} npm install failed. Run "npm install ${packages.join(' ')}" in ${dir} when the problem is fixed.\n`)
+    } catch (installError) {
+        console.error(`\n${indented(installError.message)}\n\n${error(`npm install failed. Run "npm install ${packages.join(' ')}" in ${dir} when the problem is fixed.`)}\n`)
     }
 
     if (auto) {
         console.log(JSON.stringify({ ...args, dir }, null, 4))
         return
     }
-    console.log(`\n${colorize('✔', ansi.green)} ${args.title} created successfully\n\n  cd ${name}\n  uno dev\n`)
+    console.log(`\n${success(`${args.title} created successfully`)}\n\n${indented(`cd ${name}\nuno dev`)}\n`)
 }
 
 run(main)

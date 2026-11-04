@@ -35,13 +35,13 @@ describe('spinner', () => {
     test('without a terminal, writes plain lines', async () => {
         const stream = fakeStream(false)
         await spinner('Working', async () => {}, { stream })
-        assert.equal(stream.output, 'Working…\n✔ Working\n')
+        assert.equal(stream.output, '       Working…\n   ✔   Working\n')
     })
 
     test('without a terminal, a failure ends with ✖', async () => {
         const stream = fakeStream(false)
         await assert.rejects(spinner('Working', async () => { throw new Error('boom') }, { stream }))
-        assert.equal(stream.output, 'Working…\n✖ Working\n')
+        assert.equal(stream.output, '       Working…\n   ✖   Working\n')
     })
 
     test('with a terminal, animates on one line and ends with ✔', async () => {
@@ -49,14 +49,14 @@ describe('spinner', () => {
         await spinner('Working', () => wait(200), { stream })
         const frames = stream.output.split('\r\x1b[2K').filter(Boolean)
         assert.ok(frames.length > 2, `only ${frames.length} frames`)
-        assert.ok(frames.slice(0, -1).every((frame) => frame.endsWith(' Working…')))
-        assert.equal(frames.at(-1), '✔ Working\n')
+        assert.ok(frames.slice(0, -1).every((frame) => frame.endsWith('   Working…')))
+        assert.equal(frames.at(-1), '   ✔   Working\n')
     })
 
     test('with a terminal, a failure ends with ✖', async () => {
         const stream = fakeStream(true)
         await assert.rejects(spinner('Working', async () => { throw new Error('boom') }, { stream }))
-        assert.ok(stream.output.endsWith('✖ Working\n'))
+        assert.ok(stream.output.endsWith('   ✖   Working\n'))
     })
 
     test('stops animating after the task ends', async () => {
