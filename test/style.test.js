@@ -29,13 +29,17 @@ describe('row', () => {
         assert.equal(row('Text'), '       Text')
     })
 
-    test('right-aligns the badge in the gutter, with a space after it', () => {
-        assert.equal(row('Text', { badge: '1/4' }), ' 1/4   Text')
-        assert.equal(row('Text', { badge: '✔' }), '   ✔   Text')
+    test('right-aligns a badge with a background, with a space on each side', () => {
+        assert.equal(row('Text', { badge: '1/4', label: 'gray' }), ' 1/4   Text')
+    })
+
+    test('right-aligns a badge without a background with no spaces, where the backgrounds end', () => {
+        assert.equal(row('Text', { badge: '✔' }), '    ✔  Text')
+        assert.equal(row('Text', { badge: '✔' }).indexOf('✔'), row('Text', { badge: '1/4', label: 'gray' }).indexOf('4') + 1)
     })
 
     test('a badge wider than the gutter pushes the text', () => {
-        assert.equal(row('Text', { badge: '10/12' }), ' 10/12   Text')
+        assert.equal(row('Text', { badge: '10/12', label: 'gray' }), ' 10/12   Text')
     })
 
     test('with a background, pads the text with a space on each side', () => {
@@ -43,7 +47,7 @@ describe('row', () => {
     })
 
     test('indents further lines of the text to the text column', () => {
-        assert.equal(row('One\nTwo', { badge: '✖' }), '   ✖   One\n       Two')
+        assert.equal(row('One\nTwo', { badge: '✖' }), '    ✖  One\n       Two')
     })
 
     test('an unknown color fails', () => {
@@ -95,7 +99,7 @@ describe('fitGutter', () => {
         try {
             fitGutter(['id', 'engine'])
             assert.equal(badge('id', 'asking', 'Question'), '     id   Question')
-            assert.equal(row('Text', { badge: '✔' }), '      ✔   Text')
+            assert.equal(row('Text', { badge: '✔' }), '       ✔  Text')
             assert.equal(textIndent(), '          ')
         } finally {
             fitGutter([])

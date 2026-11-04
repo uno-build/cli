@@ -19,6 +19,18 @@ describe('text', () => {
         assert.equal(await ask(text, { initial: 'My Game' }, '\r').result, 'My Game')
     })
 
+    test('Tab writes initial into the input to edit it', async () => {
+        assert.equal(await ask(text, { initial: 'My Game' }, `\t 2${LEFT}${LEFT}${BACKSPACE}\r`).result, 'My Gam 2')
+    })
+
+    test('Tab does nothing once something is typed', async () => {
+        assert.equal(await ask(text, { initial: 'My Game' }, 'Other\t\r').result, 'Other')
+    })
+
+    test('Tab does nothing without initial', async () => {
+        assert.equal(await ask(text, {}, '\tA\r').result, 'A')
+    })
+
     test('typing replaces initial', async () => {
         assert.equal(await ask(text, { initial: 'My Game' }, 'Other\r').result, 'Other')
     })
