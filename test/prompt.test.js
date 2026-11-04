@@ -96,3 +96,31 @@ describe('select', () => {
         assert.ok(screen(output.output).endsWith(' 2/5   The question\n       pixi\n\n'))
     })
 })
+
+describe('select with labels and hints', () => {
+    const options = [{ value: 'three', label: 'Three.js', hint: '(recommended)' }, { value: 'pixi', label: 'PixiJS' }, 'babylon']
+
+    test('returns the value, not the label', async () => {
+        assert.equal(await ask(select, { options }, '\r').result, 'three')
+    })
+
+    test('shows labels, and the hint only next to the option under the cursor', async () => {
+        const { output, result } = ask(select, { options }, '\r')
+        await result
+        // The first frame is written whole, before any key.
+        assert.ok(plain(output.output).startsWith(' 2/5   The question ↑↓ enter\n       ● Three.js (recommended)\n       ○ PixiJS\n       ○ babylon'))
+    })
+
+    test('moving the cursor moves the hint', async () => {
+        const { output, result } = ask(select, { options, initial: 'pixi' }, '\r')
+        await result
+        assert.ok(plain(output.output).includes('● PixiJS\n       ○ babylon'))
+        assert.ok(plain(output.output).includes('○ Three.js\n'))
+    })
+
+    test('once answered, leaves the label below the question', async () => {
+        const { output, result } = ask(select, { options }, '\r')
+        await result
+        assert.ok(screen(output.output).endsWith(' 2/5   The question\n       Three.js\n\n'))
+    })
+})

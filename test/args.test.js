@@ -108,6 +108,20 @@ describe('validation', () => {
         await rejects(resolve(['--auto', '--title', '3D Game']), /Invalid appId: com.example.3dgame/)
     })
 
+    test('validate can be a function that returns an error message', async () => {
+        const args = { name: { description: 'The name', default: 'ok', validate: (value) => (value === 'taken' ? 'taken is taken' : true) } }
+        await rejects(resolve(['--auto', '--name', 'taken'], { args }), /taken is taken/)
+        assert.equal((await resolve(['--auto'], { args })).args.name, 'ok')
+    })
+
+    test('a validate function keeps the question open until it passes', async () => {
+        const args = { name: { description: 'The name', validate: (value) => (value === 'taken' ? 'taken is taken' : true) } }
+        const stdout = fakeStdout()
+        const result = await resolve([], { args, stdout, stdin: keys(`taken\r${BACKSPACE.repeat(5)}free\r`) })
+        assert.equal(result.args.name, 'free')
+        assert.match(stdout.output, /taken is taken/)
+    })
+
     test('flags are validated before anything is asked', async () => {
         await rejects(resolve(['--engine', 'unity']), /Invalid engine/)
     })
@@ -221,6 +235,28 @@ describe('interactive', () => {
         const stdout = fakeStdout()
         await resolve(['--title', 'A', '--app-id', 'com.acme.a', '--engine', 'three', '--ui', 'no'], { stdout })
         assert.equal(stdout.output, '')
+    })
+})
+
+describe('options with labels', () => {
+    const args = { engine: { description: 'The engine', options: [{ value: 'three', label: 'Three.js', hint: '(recommended)' }, 'pixi'], default: 'three' } }
+
+    test('flags take the value', async () => {
+        const result = await resolve(['--auto', '--engine', 'pixi'], { args })
+        assert.equal(result.args.engine, 'pixi')
+    })
+
+    test('a label is not a valid value, and the error lists the values', async () => {
+        await rejects(resolve(['--auto', '--engine', 'Three.js'], { args }), /Invalid engine: Three.js \(options: three, pixi\)/)
+    })
+
+    test('answering returns the value', async () => {
+        const result = await resolve([], { args, stdin: keys('\r') })
+        assert.equal(result.args.engine, 'three')
+    })
+
+    test('--help lists the values', async () => {
+        await rejects(resolve(['--help'], { args }), /\n +three, pixi/, 0)
     })
 })
 

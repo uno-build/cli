@@ -3,8 +3,8 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key><string>{{appId}}</string>
-  <key>CFBundleName</key><string>{{title}}</string>
-  <key>CFBundleExecutable</key><string>{{name}}</string>
+  <key>CFBundleName</key><string>{{name}}</string>
+  <key>CFBundleExecutable</key><string>{{executable}}</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1</string>
   <key>CFBundleVersion</key><string>1</string>

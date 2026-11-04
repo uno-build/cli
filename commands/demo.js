@@ -21,8 +21,8 @@ const ARGS = defineArgs({
     },
     engine: {
         badge: 'pick',
-        description: 'A select',
-        options: ['three', 'pixi', 'babylon', 'none'],
+        description: 'A select: a label and hint, a label, and plain values',
+        options: [{ value: 'three', label: 'Three.js', hint: '(recommended)' }, { value: 'pixi', label: 'PixiJS' }, 'babylon', 'none'],
         default: 'three',
     },
     extra: {

@@ -1,57 +1,83 @@
 // Creates a new project: copies templates/basic, fills in the files that depend on the options
 // and installs the dependencies. "uno create --help" lists the options, generated from ARGS.
-import { cpSync, existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineArgs, fail, parseFlags, resolveQuestions, run } from '../lib/args.js'
 import { spinner } from '../lib/spinner.js'
 import { slug } from '../lib/text.js'
-import { error, indented, section, success } from '../lib/style.js'
+import { command, error, indented, section, success } from '../lib/style.js'
+
+// The project goes in a new directory or an empty one, such as "." for the current directory.
+function checkDir(dir) {
+    const path = resolve(dir)
+    if (!existsSync(path)) return true
+    if (!statSync(path).isDirectory()) return `${dir} already exists and is not a directory`
+    return readdirSync(path).length === 0 ? true : `${dir} already exists and is not empty`
+}
 
 export const ARGS = defineArgs({
-    title: {
+    name: {
         badge: 'name',
-        description: 'The title of the project',
+        description: 'The name of your game',
         placeholder: 'My Game',
         default: 'My Game',
         required: true,
     },
+    dir: {
+        badge: 'dir',
+        description: 'Where should we create your project?',
+        default: (args) => `./${slug(args.name)}`,
+        validate: checkDir,
+    },
     appId: {
-        badge: 'id',
+        badge: 'app id',
         description: 'Unique app identifier',
-        placeholder: (args) => `com.example.${slug(args.title).replaceAll('-', '')}`,
-        default: (args) => `com.example.${slug(args.title).replaceAll('-', '')}`,
+        placeholder: (args) => `com.example.${slug(args.name).replaceAll('-', '')}`,
+        default: (args) => `com.example.${slug(args.name).replaceAll('-', '')}`,
         validate: /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/,
     },
     engine: {
         badge: 'engine',
         description: 'Pick your favorite engine',
-        options: ['three', 'pixi', 'pixi3d', 'babylon', 'babylon-lite', 'playcanvas', 'none'],
+        options: [
+            { value: 'three', label: 'Three.js', hint: '(recommended)' },
+            { value: 'pixi', label: 'PixiJS' },
+            { value: 'pixi3d', label: 'Pixi3D' },
+            { value: 'babylon', label: 'Babylon.js' },
+            'babylon-lite',
+            { value: 'playcanvas', label: 'PlayCanvas' },
+            { value: 'none', hint: '(no engine)' },
+        ],
         default: 'three',
     },
+    // A framework adds @uno.build/ui with its components, plain adds it without a framework, and
+    // none leaves it out.
     ui: {
         badge: 'ui',
-        description: 'Add @uno.build/ui',
-        options: ['yes', 'no'],
-        default: 'yes',
-    },
-    components: {
-        badge: 'comp',
-        description: 'Component framework for the UI',
-        options: ['react', 'vue', 'solid', 'none'],
+        description: 'UI framework for @uno.build/ui',
+        options: [
+            { value: 'react', label: 'React' },
+            { value: 'vue', label: 'Vue' },
+            { value: 'solid', label: 'Solid' },
+            { value: 'plain', hint: '(@uno.build/ui without a framework)' },
+            { value: 'none', hint: '(no UI)' },
+        ],
         default: 'react',
-        when: (args) => args.ui === 'yes',
     },
 })
 
+// The ui options that are a component framework, written to uno.config.json as components.
+const UI_FRAMEWORKS = ['react', 'vue', 'solid']
+
 const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'basic')
-// Template files with {{name}}, {{title}} and {{appId}} placeholders.
+// Template files with {{name}}, {{executable}} and {{appId}} placeholders.
 const TEMPLATED_FILES = ['platforms/ios/Info.plist']
 
 // Installed with npm install, which saves each one pinned to its current version (^x.y.z).
 function dependencies(args) {
-    return ['@uno.build/runtime', ...(args.ui === 'yes' ? ['@uno.build/ui'] : [])]
+    return ['@uno.build/runtime', ...(args.ui !== 'none' ? ['@uno.build/ui'] : [])]
 }
 
 function escapeXml(text) {
@@ -64,7 +90,7 @@ function generatedFiles(args) {
         entry: 'src/main.ts',
         assets: 'assets/',
         dist: 'dist/',
-        ...(args.ui === 'yes' && args.components !== 'none' ? { components: args.components } : {}),
+        ...(UI_FRAMEWORKS.includes(args.ui) ? { components: args.ui } : {}),
         orientation: 'any',
         bundles: {
             native: { output: 'bundle/native.js', format: 'esm', minify: true, hermes: true },
@@ -90,15 +116,15 @@ function npmInstall(dir, packages) {
     })
 }
 
-function copyTemplate(dir, name, args) {
+function copyTemplate(dir, executable, args) {
     cpSync(TEMPLATE_DIR, dir, { recursive: true })
     // npm drops .gitignore when packing the CLI, so the template ships it as "gitignore".
     renameSync(join(dir, 'gitignore'), join(dir, '.gitignore'))
     for (const file of TEMPLATED_FILES) {
         const path = join(dir, file)
         const content = readFileSync(path, 'utf8')
-            .replaceAll('{{name}}', name)
-            .replaceAll('{{title}}', escapeXml(args.title))
+            .replaceAll('{{name}}', escapeXml(args.name))
+            .replaceAll('{{executable}}', executable)
             .replaceAll('{{appId}}', args.appId)
         writeFileSync(path, content)
     }
@@ -114,18 +140,19 @@ async function main() {
     // With --auto, stdout carries only the JSON.
     const { auto } = flags
     if (!auto) {
-        console.log(`${section("    Let's create a game!   ", { background: 'lilac' })}\n`)
+        console.log('')
+        console.log(`${section("    Let's create a game!    ", { background: 'lilac' })}\n`)
+        console.log('')
     }
     const args = await resolveQuestions(ARGS, flags)
 
-    // The directory and the iOS executable are named after the title.
-    const name = slug(args.title)
-    if (!name) fail(`The title needs at least one letter or digit: ${args.title}`)
-    const dir = resolve(name)
-    if (existsSync(dir) && readdirSync(dir).length > 0) fail(`Directory ${dir} already exists and is not empty.`)
+    // The iOS executable is named after the game, whatever the directory is called.
+    const executable = slug(args.name)
+    if (!executable) fail(`The name needs at least one letter or digit: ${args.name}`)
+    const dir = resolve(args.dir)
 
     if (!auto) console.log(`${section('Creating the project')}\n`)
-    await spinner('Copying template', async () => copyTemplate(dir, name, args), { silent: auto })
+    await spinner('Copying template', async () => copyTemplate(dir, executable, args), { silent: auto })
 
     const packages = dependencies(args)
     try {
@@ -138,8 +165,15 @@ async function main() {
         console.log(JSON.stringify({ ...args, dir }, null, 4))
         return
     }
+    console.log(success(`${args.name} created successfully`))
+
     console.log(`${section('Next steps')}\n`)
-    console.log(`${success(`${args.title} created successfully`)}\n\n${indented(`cd ${name}\nuno dev`)}\n`)
+    // In the current directory there is nothing to cd into.
+    const path = relative(process.cwd(), dir)
+    const cd = /[\s'"]/.test(path) ? `'${path.replaceAll("'", `'\\''`)}'` : path
+    if (cd) console.log(command(`cd ${cd}`))
+    console.log(command('uno dev'))
+    console.log('')
 }
 
 run(main)
