@@ -2,136 +2,156 @@
 // UNO_CDP=true, sends its console and its errors as messages of the Chrome DevTools Protocol, each a record of a JSON
 // text sequence (RFC 7464) after RS, anywhere in a line. They are shown as text, with the positions of the bundle mapped
 // back to the sources by its source map, and the rest of the output as it is, each line after its time.
-import path from "node:path";
-import process from "node:process";
-import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { SourceMap } from "node:module";
-import { ansi, colorize } from "./shared.mjs";
+import path from 'node:path'
+import process from 'node:process'
+import { spawn } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { SourceMap } from 'node:module'
+import { ansi, colorize } from './shared.mjs'
 
-const RECORD_SEPARATOR = "\x1e";
-const COLORS = { warn: ansi.yellow, error: ansi.red };
+const RECORD_SEPARATOR = '\x1e'
+const COLORS = { warn: ansi.yellow, error: ansi.red }
 
 export function runNativeConsole(cwd, command, args, env) {
-  const render = createMessageRenderer(cwd);
-  const transform = (line) => {
-    const record_start = line.indexOf(RECORD_SEPARATOR);
-    if (record_start === -1) {
-      return line === "" ? line : `${timeText(Date.now())} ${line}`;
+    const render = createMessageRenderer(cwd)
+    const transform = (line) => {
+        const record_start = line.indexOf(RECORD_SEPARATOR)
+        if (record_start === -1) {
+            return line === '' ? line : `${timeText(Date.now())} ${line}`
+        }
+        const message = JSON.parse(line.slice(record_start + 1))
+        const text = render(message)
+        if (text === undefined) {
+            return undefined
+        }
+        // The messages carry the time they happened in the app, which Log.entryAdded keeps in its entry.
+        const time = message.params.timestamp ?? message.params.entry.timestamp
+        return `${timeText(time)} ${line.slice(0, record_start)}${text}`
     }
-    const message = JSON.parse(line.slice(record_start + 1));
-    const text = render(message);
-    if (text === undefined) {
-      return undefined;
-    }
-    // The messages carry the time they happened in the app, which Log.entryAdded keeps in its entry.
-    const time = message.params.timestamp ?? message.params.entry.timestamp;
-    return `${timeText(time)} ${line.slice(0, record_start)}${text}`;
-  };
-  const child = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
-  pipeLines(child.stdout, process.stdout, transform);
-  pipeLines(child.stderr, process.stderr, transform);
-  // Ctrl+C also reaches the child, which closes the app; wait for it to exit instead of dying first.
-  process.on("SIGINT", () => {});
-  child.on("close", (status) => process.exit(status ?? 0));
+    const child = spawn(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    pipeLines(child.stdout, process.stdout, transform)
+    pipeLines(child.stderr, process.stderr, transform)
+    // Ctrl+C also reaches the child, which closes the app; wait for it to exit instead of dying first.
+    process.on('SIGINT', () => {})
+    child.on('close', (status) => process.exit(status ?? 0))
 }
 
 // A time in milliseconds since the epoch as hh:mm:ss.mmm of the local time, dimmed.
 function timeText(time) {
-  const date = new Date(time);
-  const pad = (value, length = 2) => String(value).padStart(length, "0");
-  return colorize(
-    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`,
-    ansi.dim,
-  );
+    const date = new Date(time)
+    const pad = (value, length = 2) => String(value).padStart(length, '0')
+    return colorize(
+        `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`,
+        ansi.dim,
+    )
 }
 
 // The text of each message, as the runtime writes it without UNO_CDP, with the frames at their positions in the
 // sources. The frames of the bundle have the scriptId "1" and the name the app evaluates it with as their url, relative
 // to the project, like dist/bundle/app.js, whose source map is next to it.
 function createMessageRenderer(cwd) {
-  const source_maps = new Map();
+    const source_maps = new Map()
 
-  function sourceMap(url) {
-    if (!source_maps.has(url)) {
-      try {
-        source_maps.set(url, new SourceMap(JSON.parse(readFileSync(path.resolve(cwd, `${url}.map`), "utf8"))));
-      } catch (error) {
-        console.error(colorize(`Source map of ${url} not available (${error.message}); showing its positions.`, ansi.dim));
-        source_maps.set(url, undefined);
-      }
+    function sourceMap(url) {
+        if (!source_maps.has(url)) {
+            try {
+                source_maps.set(
+                    url,
+                    new SourceMap(
+                        JSON.parse(readFileSync(path.resolve(cwd, `${url}.map`), 'utf8')),
+                    ),
+                )
+            } catch (error) {
+                console.error(
+                    colorize(
+                        `Source map of ${url} not available (${error.message}); showing its positions.`,
+                        ansi.dim,
+                    ),
+                )
+                source_maps.set(url, undefined)
+            }
+        }
+        return source_maps.get(url)
     }
-    return source_maps.get(url);
-  }
 
-  // A frame as engines write it, with its line and column counted from 1.
-  function frameText({ functionName, scriptId, url, lineNumber, columnNumber }) {
-    if (lineNumber < 0) {
-      return `\n    at ${functionName} (native)`;
+    // A frame as engines write it, with its line and column counted from 1.
+    function frameText({ functionName, scriptId, url, lineNumber, columnNumber }) {
+        if (lineNumber < 0) {
+            return `\n    at ${functionName} (native)`
+        }
+        const entry =
+            scriptId === '1' ? sourceMap(url)?.findEntry(lineNumber, columnNumber) : undefined
+        if (!entry?.originalSource) {
+            return `\n    at ${functionName} (${url}:${lineNumber + 1}:${columnNumber + 1})`
+        }
+        const source = path.relative(
+            cwd,
+            path.resolve(cwd, path.dirname(url), entry.originalSource),
+        )
+        return `\n    at ${functionName} (${source}:${entry.originalLine + 1}:${entry.originalColumn + 1})`
     }
-    const entry = scriptId === "1" ? sourceMap(url)?.findEntry(lineNumber, columnNumber) : undefined;
-    if (!entry?.originalSource) {
-      return `\n    at ${functionName} (${url}:${lineNumber + 1}:${columnNumber + 1})`;
-    }
-    const source = path.relative(cwd, path.resolve(cwd, path.dirname(url), entry.originalSource));
-    return `\n    at ${functionName} (${source}:${entry.originalLine + 1}:${entry.originalColumn + 1})`;
-  }
 
-  function stackText(stack_trace) {
-    return stack_trace ? stack_trace.callFrames.map(frameText).join("") : "";
-  }
-
-  // A value as consoles write it: a string as it is, and the other values by their description.
-  function valueText(object) {
-    return object.description ?? ("value" in object ? String(object.value) : object.type);
-  }
-
-  function errorText(name, message) {
-    return name === null ? message : `${name}: ${message}`;
-  }
-
-  // Runtime.exceptionRevoked has no text, since a line already written cannot be taken back.
-  return ({ method, params }) => {
-    if (method === "Runtime.consoleAPICalled") {
-      const name = params.type === "warning" ? "warn" : params.type;
-      const words = params.args.map(valueText);
-      const text = [`[js][console][${name}]`, ...words].join(" ");
-      const output = name === "trace" ? text + stackText(params.stackTrace) : text;
-      return COLORS[name] ? colorize(output, COLORS[name]) : output;
+    function stackText(stack_trace) {
+        return stack_trace ? stack_trace.callFrames.map(frameText).join('') : ''
     }
-    if (method === "Runtime.exceptionThrown") {
-      const { text, exception, stackTrace, exceptionMetaData } = params.exceptionDetails;
-      const { name, message, causes = [] } = exceptionMetaData;
-      // The description of an Error is its stack with the positions of the bundle, so it takes its frames instead.
-      const thrown = name === null ? valueText(exception) : errorText(name, message) + stackText(stackTrace);
-      const caused_by = causes.map((cause) => `\nCaused by: ${errorText(cause.name, cause.message)}${stackText(cause.stackTrace)}`);
-      return colorize(`[js][error] ${text} ${thrown}${caused_by.join("")}`, ansi.red);
+
+    // A value as consoles write it: a string as it is, and the other values by their description.
+    function valueText(object) {
+        return object.description ?? ('value' in object ? String(object.value) : object.type)
     }
-    if (method === "Log.entryAdded") {
-      return colorize(`[uno][error] ${params.entry.text}`, ansi.red);
+
+    function errorText(name, message) {
+        return name === null ? message : `${name}: ${message}`
     }
-    return undefined;
-  };
+
+    // Runtime.exceptionRevoked has no text, since a line already written cannot be taken back.
+    return ({ method, params }) => {
+        if (method === 'Runtime.consoleAPICalled') {
+            const name = params.type === 'warning' ? 'warn' : params.type
+            const words = params.args.map(valueText)
+            const text = [`[js][console][${name}]`, ...words].join(' ')
+            const output = name === 'trace' ? text + stackText(params.stackTrace) : text
+            return COLORS[name] ? colorize(output, COLORS[name]) : output
+        }
+        if (method === 'Runtime.exceptionThrown') {
+            const { text, exception, stackTrace, exceptionMetaData } = params.exceptionDetails
+            const { name, message, causes = [] } = exceptionMetaData
+            // The description of an Error is its stack with the positions of the bundle, so it takes its frames instead.
+            const thrown =
+                name === null
+                    ? valueText(exception)
+                    : errorText(name, message) + stackText(stackTrace)
+            const caused_by = causes.map(
+                (cause) =>
+                    `\nCaused by: ${errorText(cause.name, cause.message)}${stackText(cause.stackTrace)}`,
+            )
+            return colorize(`[js][error] ${text} ${thrown}${caused_by.join('')}`, ansi.red)
+        }
+        if (method === 'Log.entryAdded') {
+            return colorize(`[uno][error] ${params.entry.text}`, ansi.red)
+        }
+        return undefined
+    }
 }
 
 // Writes each line of the input after `transform`, which leaves out the lines it returns undefined for.
 export function pipeLines(input, output, transform) {
-  let pending = "";
-  input.setEncoding("utf8");
-  input.on("data", (chunk) => {
-    const lines = (pending + chunk).split("\n");
-    pending = lines.pop();
-    for (const line of lines) {
-      const text = transform(line);
-      if (text !== undefined) {
-        output.write(`${text}\n`);
-      }
-    }
-  });
-  input.on("end", () => {
-    const text = pending && transform(pending);
-    if (text) {
-      output.write(text);
-    }
-  });
+    let pending = ''
+    input.setEncoding('utf8')
+    input.on('data', (chunk) => {
+        const lines = (pending + chunk).split('\n')
+        pending = lines.pop()
+        for (const line of lines) {
+            const text = transform(line)
+            if (text !== undefined) {
+                output.write(`${text}\n`)
+            }
+        }
+    })
+    input.on('end', () => {
+        const text = pending && transform(pending)
+        if (text) {
+            output.write(text)
+        }
+    })
 }

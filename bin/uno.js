@@ -15,7 +15,9 @@ function printHelp() {
     const commands = readdirSync(COMMANDS_DIR)
         .filter((file) => file.endsWith('.js'))
         .map((file) => file.slice(0, -3).replace('-', ' '))
-    console.log(`Usage: uno <command> [args...]\n\nCommands:\n${commands.map((c) => `  ${c}`).join('\n')}`)
+    console.log(
+        `Usage: uno <command> [args...]\n\nCommands:\n${commands.map((c) => `  ${c}`).join('\n')}`,
+    )
 }
 
 function resolveCommand([command, subcommand, ...rest]) {

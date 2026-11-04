@@ -22,7 +22,12 @@ const ARGS = defineArgs({
     engine: {
         badge: 'pick',
         description: 'A select: a label and hint, a label, and plain values',
-        options: [{ value: 'three', label: 'Three.js', hint: '(recommended)' }, { value: 'pixi', label: 'PixiJS' }, 'babylon', 'none'],
+        options: [
+            { value: 'three', label: 'Three.js', hint: '(recommended)' },
+            { value: 'pixi', label: 'PixiJS' },
+            'babylon',
+            'none',
+        ],
         default: 'three',
     },
     extra: {
@@ -40,14 +45,16 @@ async function main() {
     const flags = parseFlags(ARGS, {
         description: 'Shows every output primitive of the CLI.',
     })
-    console.log(section('    Let\'s create a game!   ', { background: 'lilac' }))
+    console.log(section("    Let's create a game!   ", { background: 'lilac' }))
     console.log('')
     const args = await resolveQuestions(ARGS, flags)
 
     console.log(section('Spinners'))
     console.log('')
     await spinner('A step that works', () => wait(1500))
-    await spinner('A step that fails', () => wait(1000).then(() => Promise.reject(new Error('boom')))).catch(() => { })
+    await spinner('A step that fails', () =>
+        wait(1000).then(() => Promise.reject(new Error('boom'))),
+    ).catch(() => {})
 
     console.log(section('Lines'))
     console.log('')
@@ -58,7 +65,9 @@ async function main() {
 
     console.log(section('Result'))
     console.log('')
-    console.log(`${success(`${args.name} created successfully`)}\n\n${indented('cd my-game\nuno dev')}\n`)
+    console.log(
+        `${success(`${args.name} created successfully`)}\n\n${indented('cd my-game\nuno dev')}\n`,
+    )
 }
 
 run(main)

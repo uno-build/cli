@@ -1,7 +1,17 @@
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { badge, badgeIndent, bg, fg, fitGutter, mark, row, section, textIndent } from '../lib/style.js'
+import {
+    badge,
+    badgeIndent,
+    bg,
+    fg,
+    fitGutter,
+    mark,
+    row,
+    section,
+    textIndent,
+} from '../lib/style.js'
 
 // Tests run without a terminal, so colorize leaves colors out and only the layout is checked.
 describe('fg and bg', () => {
@@ -35,7 +45,10 @@ describe('row', () => {
 
     test('right-aligns a badge without a background with no spaces, where the backgrounds end', () => {
         assert.equal(row('Text', { badge: '✔' }), '    ✔  Text')
-        assert.equal(row('Text', { badge: '✔' }).indexOf('✔'), row('Text', { badge: '1/4', label: 'gray' }).indexOf('4') + 1)
+        assert.equal(
+            row('Text', { badge: '✔' }).indexOf('✔'),
+            row('Text', { badge: '1/4', label: 'gray' }).indexOf('4') + 1,
+        )
     })
 
     test('a badge wider than the gutter pushes the text', () => {
@@ -80,16 +93,23 @@ describe('badge colors', () => {
     function colored(code) {
         const script = `process.stdout.isTTY = true; const style = await import(${JSON.stringify(new URL('../lib/style.js', import.meta.url).href)}); ${code}`
         const { NO_COLOR, ...env } = process.env
-        return execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', env })
+        return execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+            encoding: 'utf8',
+            env,
+        })
     }
 
     test('only the badge and a space on each side take the colors, not the padding', () => {
-        const line = colored("style.fitGutter(['check']); process.stdout.write(style.badge('id', 'done', 'Question'))")
+        const line = colored(
+            "style.fitGutter(['check']); process.stdout.write(style.badge('id', 'done', 'Question'))",
+        )
         assert.equal(line, '   \u001b[42m\u001b[30m id \u001b[0m  Question')
     })
 
     test('an empty badge colors the whole gutter', () => {
-        const line = colored("style.fitGutter(['check']); process.stdout.write(style.section('Spinners', { bold: false }))")
+        const line = colored(
+            "style.fitGutter(['check']); process.stdout.write(style.section('Spinners', { bold: false }))",
+        )
         assert.equal(line, '\n\u001b[48;5;135m       \u001b[0m  Spinners')
     })
 })

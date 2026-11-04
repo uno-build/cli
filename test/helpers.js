@@ -54,7 +54,9 @@ export function screen(output) {
     const lines = ['']
     let row = 0
     let col = 0
-    for (const [token, params, command] of output.matchAll(/\u001b\[([0-9;?]*)([A-Za-z])|\r|\n|[^\u001b\r\n]/gu)) {
+    for (const [token, params, command] of output.matchAll(
+        /\u001b\[([0-9;?]*)([A-Za-z])|\r|\n|[^\u001b\r\n]/gu,
+    )) {
         if (command) {
             const n = Number.parseInt(params, 10)
             if (command === 'A') row = Math.max(0, row - (n || 1))

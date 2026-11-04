@@ -23,7 +23,16 @@ describe('spinner', () => {
 
     test('rethrows the error of the task', async () => {
         const stream = fakeStream(false)
-        await assert.rejects(spinner('Working', async () => { throw new Error('boom') }, { stream }), /boom/)
+        await assert.rejects(
+            spinner(
+                'Working',
+                async () => {
+                    throw new Error('boom')
+                },
+                { stream },
+            ),
+            /boom/,
+        )
     })
 
     test('silent writes nothing', async () => {
@@ -40,7 +49,15 @@ describe('spinner', () => {
 
     test('without a terminal, a failure ends with ✖', async () => {
         const stream = fakeStream(false)
-        await assert.rejects(spinner('Working', async () => { throw new Error('boom') }, { stream }))
+        await assert.rejects(
+            spinner(
+                'Working',
+                async () => {
+                    throw new Error('boom')
+                },
+                { stream },
+            ),
+        )
         assert.equal(stream.output, '       Working…\n    ✖  Working\n')
     })
 
@@ -55,7 +72,15 @@ describe('spinner', () => {
 
     test('with a terminal, a failure ends with ✖', async () => {
         const stream = fakeStream(true)
-        await assert.rejects(spinner('Working', async () => { throw new Error('boom') }, { stream }))
+        await assert.rejects(
+            spinner(
+                'Working',
+                async () => {
+                    throw new Error('boom')
+                },
+                { stream },
+            ),
+        )
         assert.ok(stream.output.endsWith('    ✖  Working\n'))
     })
 

@@ -1,6 +1,13 @@
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CommandError, commandLine, defineArgs, fail, parseFlags, resolveQuestions } from '../lib/args.js'
+import {
+    CommandError,
+    commandLine,
+    defineArgs,
+    fail,
+    parseFlags,
+    resolveQuestions,
+} from '../lib/args.js'
 import { fitGutter, textIndent } from '../lib/style.js'
 import { BACKSPACE, CTRL_C, DOWN, fakeStdout, keys, plain } from './helpers.js'
 
@@ -14,13 +21,21 @@ const ARGS = {
     },
     engine: { description: 'The engine', options: ['three', 'pixi'], default: 'three' },
     ui: { description: 'Add UI', options: ['yes', 'no'], default: 'yes' },
-    components: { description: 'Components', options: ['react', 'vue'], default: 'react', when: (args) => args.ui === 'yes' },
+    components: {
+        description: 'Components',
+        options: ['react', 'vue'],
+        default: 'react',
+        when: (args) => args.ui === 'yes',
+    },
 }
 
 // Without stdin, any question is cancelled with Ctrl+C.
 // Both steps, as a command runs them: reads the flags in argv, then resolves the arguments.
 // Returns { args, auto }; an error in either step rejects.
-async function resolve(argv, { args = ARGS, description, stdin = keys(), stdout = fakeStdout() } = {}) {
+async function resolve(
+    argv,
+    { args = ARGS, description, stdin = keys(), stdout = fakeStdout() } = {},
+) {
     const flags = parseFlags(args, { command: 'test', argv, description })
     return { args: await resolveQuestions(args, flags, { stdin, stdout }), auto: flags.auto }
 }
@@ -57,7 +72,11 @@ describe('defineArgs', () => {
 
 describe('fail', () => {
     test('throws a CommandError with code 1', () => {
-        assert.throws(() => fail('boom'), (error) => error instanceof CommandError && error.code === 1 && error.message === 'boom')
+        assert.throws(
+            () => fail('boom'),
+            (error) =>
+                error instanceof CommandError && error.code === 1 && error.message === 'boom',
+        )
     })
 })
 
@@ -72,7 +91,10 @@ describe('parseFlags', () => {
     })
 
     test('stops on --help before anything else', () => {
-        assert.throws(() => parseFlags(ARGS, { command: 'test', argv: ['--help'] }), (error) => error.code === 0)
+        assert.throws(
+            () => parseFlags(ARGS, { command: 'test', argv: ['--help'] }),
+            (error) => error.code === 0,
+        )
     })
 })
 
@@ -83,7 +105,10 @@ describe('flags', () => {
     })
 
     test('unknown flags fail and point to --help', async () => {
-        await rejects(resolve(['--colour', 'red']), /Unknown option '--colour'[\s\S]*uno test --help/)
+        await rejects(
+            resolve(['--colour', 'red']),
+            /Unknown option '--colour'[\s\S]*uno test --help/,
+        )
     })
 
     test('positional arguments fail', async () => {
@@ -93,7 +118,10 @@ describe('flags', () => {
 
 describe('validation', () => {
     test('a value outside options fails and lists them', async () => {
-        await rejects(resolve(['--auto', '--engine', 'unity']), /Invalid engine: unity \(options: three, pixi\)/)
+        await rejects(
+            resolve(['--auto', '--engine', 'unity']),
+            /Invalid engine: unity \(options: three, pixi\)/,
+        )
     })
 
     test('a value that does not match validate fails', async () => {
@@ -105,19 +133,37 @@ describe('validation', () => {
     })
 
     test('a computed default is validated too', async () => {
-        await rejects(resolve(['--auto', '--title', '3D Game']), /Invalid app-id: com.example.3dgame/)
+        await rejects(
+            resolve(['--auto', '--title', '3D Game']),
+            /Invalid app-id: com.example.3dgame/,
+        )
     })
 
     test('validate can be a function that returns an error message', async () => {
-        const args = { name: { description: 'The name', default: 'ok', validate: (value) => (value === 'taken' ? 'taken is taken' : true) } }
+        const args = {
+            name: {
+                description: 'The name',
+                default: 'ok',
+                validate: (value) => (value === 'taken' ? 'taken is taken' : true),
+            },
+        }
         await rejects(resolve(['--auto', '--name', 'taken'], { args }), /taken is taken/)
         assert.equal((await resolve(['--auto'], { args })).args.name, 'ok')
     })
 
     test('a validate function keeps the question open until it passes', async () => {
-        const args = { name: { description: 'The name', validate: (value) => (value === 'taken' ? 'taken is taken' : true) } }
+        const args = {
+            name: {
+                description: 'The name',
+                validate: (value) => (value === 'taken' ? 'taken is taken' : true),
+            },
+        }
         const stdout = fakeStdout()
-        const result = await resolve([], { args, stdout, stdin: keys(`taken\r${BACKSPACE.repeat(5)}free\r`) })
+        const result = await resolve([], {
+            args,
+            stdout,
+            stdin: keys(`taken\r${BACKSPACE.repeat(5)}free\r`),
+        })
         assert.equal(result.args.name, 'free')
         assert.match(stdout.output, /taken is taken/)
     })
@@ -131,7 +177,13 @@ describe('--auto', () => {
     test('missing arguments take their defaults', async () => {
         const { args, auto } = await resolve(['--auto'])
         assert.equal(auto, true)
-        assert.deepEqual(args, { title: 'My Game', 'app-id': 'com.example.mygame', engine: 'three', ui: 'yes', components: 'react' })
+        assert.deepEqual(args, {
+            title: 'My Game',
+            'app-id': 'com.example.mygame',
+            engine: 'three',
+            ui: 'yes',
+            components: 'react',
+        })
     })
 
     test('computed defaults see the arguments above them', async () => {
@@ -157,7 +209,10 @@ describe('--auto', () => {
     })
 
     test('a given argument that its when skips fails', async () => {
-        await rejects(resolve(['--auto', '--ui', 'no', '--components', 'vue']), /--components does not apply/)
+        await rejects(
+            resolve(['--auto', '--ui', 'no', '--components', 'vue']),
+            /--components does not apply/,
+        )
     })
 })
 
@@ -167,31 +222,53 @@ describe('interactive', () => {
         const stdin = keys('Space Race\r', 'com.acme.space\r', `${DOWN}\r`)
         const { args, auto } = await resolve(['--engine', 'pixi'], { stdin })
         assert.equal(auto, false)
-        assert.deepEqual(args, { title: 'Space Race', 'app-id': 'com.acme.space', engine: 'pixi', ui: 'no' })
+        assert.deepEqual(args, {
+            title: 'Space Race',
+            'app-id': 'com.acme.space',
+            engine: 'pixi',
+            ui: 'no',
+        })
     })
 
     test('asks the argument when its when is true', async () => {
         const stdin = keys(`${DOWN}\r`)
-        const { args } = await resolve(['--title', 'A', '--app-id', 'com.acme.a', '--engine', 'three', '--ui', 'yes'], { stdin })
+        const { args } = await resolve(
+            ['--title', 'A', '--app-id', 'com.acme.a', '--engine', 'three', '--ui', 'yes'],
+            { stdin },
+        )
         assert.equal(args.components, 'vue')
     })
 
     test('Enter takes the defaults, computed ones included', async () => {
         const stdin = keys('Space Race\r', '\r', '\r', '\r', '\r')
         const { args } = await resolve([], { stdin })
-        assert.deepEqual(args, { title: 'Space Race', 'app-id': 'com.example.spacerace', engine: 'three', ui: 'yes', components: 'react' })
+        assert.deepEqual(args, {
+            title: 'Space Race',
+            'app-id': 'com.example.spacerace',
+            engine: 'three',
+            ui: 'yes',
+            components: 'react',
+        })
     })
 
     test('a select starts on its default', async () => {
         const args = { ...ARGS, engine: { ...ARGS.engine, default: 'pixi' } }
         const stdin = keys('\r')
-        const result = await resolve(['--title', 'A', '--app-id', 'com.acme.a', '--ui', 'no'], { args, stdin })
+        const result = await resolve(['--title', 'A', '--app-id', 'com.acme.a', '--ui', 'no'], {
+            args,
+            stdin,
+        })
         assert.equal(result.args.engine, 'pixi')
     })
 
     test('an invalid answer is asked again', async () => {
         // The error keeps the question open with the text typed, so the fix goes in the same keys.
-        const stdin = keys('My Game\r', `Bad Id\r${BACKSPACE.repeat(6)}com.acme.game\r`, '\r', `${DOWN}\r`)
+        const stdin = keys(
+            'My Game\r',
+            `Bad Id\r${BACKSPACE.repeat(6)}com.acme.game\r`,
+            '\r',
+            `${DOWN}\r`,
+        )
         const { args } = await resolve([], { stdin })
         assert.equal(args['app-id'], 'com.acme.game')
     })
@@ -208,7 +285,10 @@ describe('interactive', () => {
     test('without a terminal, a missing argument fails and names the flags to pass', async () => {
         const stdin = keys()
         stdin.isTTY = false
-        await rejects(resolve(['--title', 'A', '--app-id', 'com.acme.a'], { stdin }), /no terminal to ask --engine, --ui, --components\. Pass them as flags, or --auto/)
+        await rejects(
+            resolve(['--title', 'A', '--app-id', 'com.acme.a'], { stdin }),
+            /no terminal to ask --engine, --ui, --components\. Pass them as flags, or --auto/,
+        )
     })
 
     test('without a terminal on stdout, a missing argument fails too', async () => {
@@ -220,7 +300,10 @@ describe('interactive', () => {
     test('without a terminal, everything given as flags works', async () => {
         const stdin = keys()
         stdin.isTTY = false
-        const { args } = await resolve(['--title', 'A', '--app-id', 'com.acme.a', '--engine', 'three', '--ui', 'no'], { stdin })
+        const { args } = await resolve(
+            ['--title', 'A', '--app-id', 'com.acme.a', '--engine', 'three', '--ui', 'no'],
+            { stdin },
+        )
         assert.equal(args.engine, 'three')
     })
 
@@ -233,13 +316,22 @@ describe('interactive', () => {
 
     test('nothing is drawn when everything came from flags', async () => {
         const stdout = fakeStdout()
-        await resolve(['--title', 'A', '--app-id', 'com.acme.a', '--engine', 'three', '--ui', 'no'], { stdout })
+        await resolve(
+            ['--title', 'A', '--app-id', 'com.acme.a', '--engine', 'three', '--ui', 'no'],
+            { stdout },
+        )
         assert.equal(stdout.output, '')
     })
 })
 
 describe('options with labels', () => {
-    const args = { engine: { description: 'The engine', options: [{ value: 'three', label: 'Three.js', hint: '(recommended)' }, 'pixi'], default: 'three' } }
+    const args = {
+        engine: {
+            description: 'The engine',
+            options: [{ value: 'three', label: 'Three.js', hint: '(recommended)' }, 'pixi'],
+            default: 'three',
+        },
+    }
 
     test('flags take the value', async () => {
         const result = await resolve(['--auto', '--engine', 'pixi'], { args })
@@ -247,7 +339,10 @@ describe('options with labels', () => {
     })
 
     test('a label is not a valid value, and the error lists the values', async () => {
-        await rejects(resolve(['--auto', '--engine', 'Three.js'], { args }), /Invalid engine: Three.js \(options: three, pixi\)/)
+        await rejects(
+            resolve(['--auto', '--engine', 'Three.js'], { args }),
+            /Invalid engine: Three.js \(options: three, pixi\)/,
+        )
     })
 
     test('answering returns the value', async () => {
@@ -283,7 +378,15 @@ describe('--help', () => {
     test('shows usage, description and every flag', async () => {
         const text = await help({ description: 'Does test things.' })
         assert.match(text, /^Usage: uno test \[options\]\n\nDoes test things.\n\nOptions:\n/)
-        for (const flag of ['--title <value>', '--app-id <value>', '--engine <value>', '--ui <value>', '--components <value>', '--auto', '-h, --help']) {
+        for (const flag of [
+            '--title <value>',
+            '--app-id <value>',
+            '--engine <value>',
+            '--ui <value>',
+            '--components <value>',
+            '--auto',
+            '-h, --help',
+        ]) {
             assert.ok(text.includes(flag), `missing ${flag}`)
         }
     })
@@ -305,13 +408,25 @@ describe('--help', () => {
 
 describe('commandLine', () => {
     test('lists every argument as a flag, in ARGS order', () => {
-        const args = { ui: 'yes', title: 'Game', engine: 'pixi', 'app-id': 'com.acme.game', components: 'vue' }
-        assert.equal(commandLine(ARGS, args, 'test'), 'uno test --title Game --app-id com.acme.game --engine pixi --ui yes --components vue')
+        const args = {
+            ui: 'yes',
+            title: 'Game',
+            engine: 'pixi',
+            'app-id': 'com.acme.game',
+            components: 'vue',
+        }
+        assert.equal(
+            commandLine(ARGS, args, 'test'),
+            'uno test --title Game --app-id com.acme.game --engine pixi --ui yes --components vue',
+        )
     })
 
     test('leaves out arguments that are not in args', () => {
         const args = { title: 'Game', 'app-id': 'com.acme.game', engine: 'pixi', ui: 'no' }
-        assert.equal(commandLine(ARGS, args, 'test'), 'uno test --title Game --app-id com.acme.game --engine pixi --ui no')
+        assert.equal(
+            commandLine(ARGS, args, 'test'),
+            'uno test --title Game --app-id com.acme.game --engine pixi --ui no',
+        )
     })
 
     test('quotes values for the shell only when needed', () => {
@@ -327,7 +442,9 @@ describe('commandLine', () => {
         const stdout = fakeStdout()
         const { args } = await resolve([], { stdin, stdout })
         // Split the printed line like a shell would, without the leading "$ uno test".
-        const words = [...printedCommand(stdout).matchAll(/'([^']*)'|(\S+)/g)].map((match) => match[1] ?? match[2]).slice(3)
+        const words = [...printedCommand(stdout).matchAll(/'([^']*)'|(\S+)/g)]
+            .map((match) => match[1] ?? match[2])
+            .slice(3)
         const again = await resolve(['--auto', ...words])
         assert.deepEqual(again.args, args)
     })
@@ -338,12 +455,19 @@ describe('printed command line', () => {
         const stdin = keys(`${DOWN}\r`, `${DOWN}\r`)
         const stdout = fakeStdout()
         await resolve(['--title', 'My Game', '--app-id', 'com.acme.game'], { stdin, stdout })
-        assert.ok(plain(stdout.output).endsWith("\n       $ uno test --title 'My Game' --app-id com.acme.game --engine pixi --ui no\n"))
+        assert.ok(
+            plain(stdout.output).endsWith(
+                "\n       $ uno test --title 'My Game' --app-id com.acme.game --engine pixi --ui no\n",
+            ),
+        )
     })
 
     test('is not printed when everything came from flags', async () => {
         const stdout = fakeStdout()
-        await resolve(['--title', 'A', '--app-id', 'com.acme.a', '--engine', 'three', '--ui', 'no'], { stdout })
+        await resolve(
+            ['--title', 'A', '--app-id', 'com.acme.a', '--engine', 'three', '--ui', 'no'],
+            { stdout },
+        )
         assert.equal(stdout.output, '')
     })
 

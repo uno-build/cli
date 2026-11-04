@@ -1,6 +1,14 @@
 // Creates a new project: copies templates/basic, fills in the files that depend on the options
 // and installs the dependencies. "uno create --help" lists the options, generated from ARGS.
-import { cpSync, existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import {
+    cpSync,
+    existsSync,
+    readFileSync,
+    readdirSync,
+    renameSync,
+    statSync,
+    writeFileSync,
+} from 'node:fs'
 import { spawn } from 'node:child_process'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -97,9 +105,14 @@ function unoPackages(args) {
 async function choiceDependencies(dir, args) {
     const names = [...(ENGINE_PACKAGES[args.engine] ?? []), ...(UI_PACKAGES[args.ui] ?? [])]
     if (names.length === 0) return {}
-    const peers = JSON.parse(await npm(dir, ['view', '@uno.build/ui', 'peerDependencies', '--json']))
+    const peers = JSON.parse(
+        await npm(dir, ['view', '@uno.build/ui', 'peerDependencies', '--json']),
+    )
     const missing = names.filter((name) => !(name in peers))
-    if (missing.length > 0) fail(`@uno.build/ui has no version for ${missing.join(', ')}. Add it to its peerDependencies.`)
+    if (missing.length > 0)
+        fail(
+            `@uno.build/ui has no version for ${missing.join(', ')}. Add it to its peerDependencies.`,
+        )
     return Object.fromEntries(names.map((name) => [name, peers[name]]))
 }
 
@@ -107,8 +120,12 @@ async function choiceDependencies(dir, args) {
 // devDependencies, then npm install adds the uno packages next to them and installs everything.
 async function installDependencies(dir, args) {
     const versions = Object.entries(await choiceDependencies(dir, args))
-    const dependencies = Object.fromEntries(versions.filter(([name]) => !name.startsWith('@types/')))
-    const devDependencies = Object.fromEntries(versions.filter(([name]) => name.startsWith('@types/')))
+    const dependencies = Object.fromEntries(
+        versions.filter(([name]) => !name.startsWith('@types/')),
+    )
+    const devDependencies = Object.fromEntries(
+        versions.filter(([name]) => name.startsWith('@types/')),
+    )
     if (versions.length > 0) {
         const path = join(dir, 'package.json')
         const pkg = JSON.parse(readFileSync(path, 'utf8'))
@@ -155,7 +172,9 @@ function npm(dir, args) {
         })
         child.stderr.on('data', (data) => (output += data))
         child.on('error', reject)
-        child.on('close', (code) => (code === 0 ? resolvePromise(stdout) : reject(new Error(output.trim()))))
+        child.on('close', (code) =>
+            code === 0 ? resolvePromise(stdout) : reject(new Error(output.trim())),
+        )
     })
 }
 
@@ -178,7 +197,8 @@ function copyTemplate(dir, executable, args) {
 
 async function main() {
     const flags = parseFlags(ARGS, {
-        description: 'Creates a new project. With --auto, prints the options and the project directory as JSON.',
+        description:
+            'Creates a new project. With --auto, prints the options and the project directory as JSON.',
     })
     // With --auto, stdout carries only the JSON.
     const { auto } = flags
@@ -195,17 +215,23 @@ async function main() {
     const dir = resolve(args.dir)
 
     if (!auto) console.log(`${section('Creating the project')}\n`)
-    await spinner('Copying template', async () => copyTemplate(dir, executable, args), { silent: auto })
+    await spinner('Copying template', async () => copyTemplate(dir, executable, args), {
+        silent: auto,
+    })
 
     const packages = unoPackages(args)
     try {
-        await spinner('Installing dependencies', () => installDependencies(dir, args), { silent: auto })
+        await spinner('Installing dependencies', () => installDependencies(dir, args), {
+            silent: auto,
+        })
     } catch (installError) {
         // A missing version is our own error, already worded; anything else comes from npm.
         if (installError instanceof CommandError) throw installError
         // npm's own output says what went wrong; the project is not usable without its dependencies.
         console.error(`\n${indented(colorize(installError.message, colors.red))}\n`)
-        fail(`npm install failed. Run "npm install ${packages.join(' ')}" in ${dir} when the problem is fixed.`)
+        fail(
+            `npm install failed. Run "npm install ${packages.join(' ')}" in ${dir} when the problem is fixed.`,
+        )
     }
 
     if (auto) {

@@ -1,18 +1,18 @@
 {
-  "images" : [
-    {
-      "filename" : "LaunchScreenLogo@2x.png",
-      "idiom" : "universal",
-      "scale" : "2x"
-    },
-    {
-      "filename" : "LaunchScreenLogo@3x.png",
-      "idiom" : "universal",
-      "scale" : "3x"
+    "images": [
+        {
+            "filename": "LaunchScreenLogo@2x.png",
+            "idiom": "universal",
+            "scale": "2x"
+        },
+        {
+            "filename": "LaunchScreenLogo@3x.png",
+            "idiom": "universal",
+            "scale": "3x"
+        }
+    ],
+    "info": {
+        "author": "xcode",
+        "version": 1
     }
-  ],
-  "info" : {
-    "author" : "xcode",
-    "version" : 1
-  }
 }

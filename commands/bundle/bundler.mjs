@@ -2,207 +2,218 @@
 //
 // Usage: node commands/bundle/bundler.mjs --platform <web|native> --entry <file> --output <file> --format <esm|cjs>
 //                                        --minify <true|false> --components <solid|react|vue|none> --hermes <true|false>
-import path from "node:path";
-import { createRequire } from "node:module";
-import { pathToFileURL } from "node:url";
-import process from "node:process";
-import { readFile, stat, writeFile } from "node:fs/promises";
-import { gzipSync } from "node:zlib";
-import { build } from "esbuild";
-import sourceMap from "source-map";
-import ts from "typescript";
-import { badge, colorize, colors, fitGutter, row } from "../../lib/style.js";
+import path from 'node:path'
+import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
+import process from 'node:process'
+import { readFile, stat, writeFile } from 'node:fs/promises'
+import { gzipSync } from 'node:zlib'
+import { build } from 'esbuild'
+import sourceMap from 'source-map'
+import ts from 'typescript'
+import { badge, colorize, colors, fitGutter, row } from '../../lib/style.js'
 import {
-  BUNDLE_BADGES,
-  fail,
-  formatBytes,
-  loadJsonConfig,
-  loadTsOptions,
-  resolveEsbuildTarget,
-  runCommand,
-} from "./shared.mjs";
-import { hermesBytecodePath } from "./config.mjs";
-import { createWgslMinifyPlugin, transformWgslTemplates } from "./wgsl.mjs";
+    BUNDLE_BADGES,
+    fail,
+    formatBytes,
+    loadJsonConfig,
+    loadTsOptions,
+    resolveEsbuildTarget,
+    runCommand,
+} from './shared.mjs'
+import { hermesBytecodePath } from './config.mjs'
+import { createWgslMinifyPlugin, transformWgslTemplates } from './wgsl.mjs'
 
-const { SourceMapConsumer, SourceMapGenerator } = sourceMap;
-fitGutter(BUNDLE_BADGES);
-const cwd = process.cwd();
-const args = process.argv.slice(2);
-const tsconfigPath = path.join(cwd, "tsconfig.json");
-const USAGE = "Usage: node commands/bundle/bundler.mjs --platform <web|native> --entry <file> --output <file> --format <esm|cjs> --minify <true|false> --components <solid|react|vue|none> --hermes <true|false>";
+const { SourceMapConsumer, SourceMapGenerator } = sourceMap
+fitGutter(BUNDLE_BADGES)
+const cwd = process.cwd()
+const args = process.argv.slice(2)
+const tsconfigPath = path.join(cwd, 'tsconfig.json')
+const USAGE =
+    'Usage: node commands/bundle/bundler.mjs --platform <web|native> --entry <file> --output <file> --format <esm|cjs> --minify <true|false> --components <solid|react|vue|none> --hermes <true|false>'
 // The compilers come with the project's own packages, not with the CLI.
-const projectRequire = createRequire(path.join(cwd, "package.json"));
-const SOURCE_EXTENSIONS = [".tsx", ".ts", ".jsx", ".js", ".vue"];
+const projectRequire = createRequire(path.join(cwd, 'package.json'))
+const SOURCE_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js', '.vue']
 const OPTIONS = {
-  platform: ["web", "native"],
-  entry: null,
-  output: null,
-  format: ["esm", "cjs"],
-  minify: ["true", "false"],
-  components: ["solid", "react", "vue", "none"],
-  hermes: ["true", "false"],
-};
+    platform: ['web', 'native'],
+    entry: null,
+    output: null,
+    format: ['esm', 'cjs'],
+    minify: ['true', 'false'],
+    components: ['solid', 'react', 'vue', 'none'],
+    hermes: ['true', 'false'],
+}
 // The hermesc of each host in the hermes-compiler package.
 const HERMES_COMPILERS = {
-  darwin: "osx-bin/hermesc",
-  linux: "linux64-bin/hermesc",
-  win32: "win64-bin/hermesc.exe",
-};
-const JSX_EXTENSIONS = /\.[jt]sx$/;
+    darwin: 'osx-bin/hermesc',
+    linux: 'linux64-bin/hermesc',
+    win32: 'win64-bin/hermesc.exe',
+}
+const JSX_EXTENSIONS = /\.[jt]sx$/
 // `@solidjs/vite-plugin` layers these on top of the renderer config; the compiler defaults differ.
 const SOLID_BUILT_INS = [
-  "For",
-  "Show",
-  "Switch",
-  "Match",
-  "Loading",
-  "Reveal",
-  "Portal",
-  "Repeat",
-  "Dynamic",
-  "Errored",
-];
+    'For',
+    'Show',
+    'Switch',
+    'Match',
+    'Loading',
+    'Reveal',
+    'Portal',
+    'Repeat',
+    'Dynamic',
+    'Errored',
+]
 
 function importFromProject(specifier) {
-  return import(pathToFileURL(projectRequire.resolve(specifier)).href);
+    return import(pathToFileURL(projectRequire.resolve(specifier)).href)
 }
 
 function loader(file_path) {
-  if (file_path.endsWith(".tsx")) {
-    return "tsx";
-  }
+    if (file_path.endsWith('.tsx')) {
+        return 'tsx'
+    }
 
-  if (file_path.endsWith(".ts")) {
-    return "ts";
-  }
+    if (file_path.endsWith('.ts')) {
+        return 'ts'
+    }
 
-  if (file_path.endsWith(".jsx")) {
-    return "jsx";
-  }
+    if (file_path.endsWith('.jsx')) {
+        return 'jsx'
+    }
 
-  return "js";
+    return 'js'
 }
 
 async function createSolidPlugin() {
-  const [{ transform: transformSolid }, { compilerConfig: compiler_config }] = await Promise.all([
-    importFromProject("@dom-expressions/compiler"),
-    importFromProject("@uno.build/ui/solid/config"),
-  ]);
-  const options = {
-    ...compiler_config.solid,
-    builtIns: SOLID_BUILT_INS,
-    contextToCustomElements: true,
-    wrapConditionals: true,
-  };
+    const [{ transform: transformSolid }, { compilerConfig: compiler_config }] = await Promise.all([
+        importFromProject('@dom-expressions/compiler'),
+        importFromProject('@uno.build/ui/solid/config'),
+    ])
+    const options = {
+        ...compiler_config.solid,
+        builtIns: SOLID_BUILT_INS,
+        contextToCustomElements: true,
+        wrapConditionals: true,
+    }
 
-  return {
-    name: "solid",
-    setup(esbuild) {
-      esbuild.onLoad({ filter: JSX_EXTENSIONS }, async (args) => {
-        const source = await readFile(args.path, "utf8");
-        const result = transformSolid(source, { ...options, filename: args.path });
+    return {
+        name: 'solid',
+        setup(esbuild) {
+            esbuild.onLoad({ filter: JSX_EXTENSIONS }, async (args) => {
+                const source = await readFile(args.path, 'utf8')
+                const result = transformSolid(source, { ...options, filename: args.path })
 
-        return {
-          contents: transformWgslTemplates(result.code, args.path),
-          loader: loader(args.path),
-          resolveDir: path.dirname(args.path),
-        };
-      });
-    },
-  };
+                return {
+                    contents: transformWgslTemplates(result.code, args.path),
+                    loader: loader(args.path),
+                    resolveDir: path.dirname(args.path),
+                }
+            })
+        },
+    }
 }
 
 async function createVuePlugin() {
-  const [
-    { compilerConfig: compiler_config, compileStyles: compileVueStyles },
-    { compileScript, compileTemplate, parse: parseVue },
-  ] = await Promise.all([
-    importFromProject("@uno.build/ui/vue/config"),
-    importFromProject("vue/compiler-sfc"),
-  ]);
+    const [
+        { compilerConfig: compiler_config, compileStyles: compileVueStyles },
+        { compileScript, compileTemplate, parse: parseVue },
+    ] = await Promise.all([
+        importFromProject('@uno.build/ui/vue/config'),
+        importFromProject('vue/compiler-sfc'),
+    ])
 
-  return {
-    name: "vue",
-    setup(esbuild) {
-      esbuild.onLoad({ filter: /\.vue$/ }, async (args) => {
-        const source = await readFile(args.path, "utf8");
-        const { descriptor, errors } = parseVue(source, { filename: args.path });
-        if (errors.length > 0) {
-          return { errors: errors.map((error) => ({ text: String(error) })) };
-        }
+    return {
+        name: 'vue',
+        setup(esbuild) {
+            esbuild.onLoad({ filter: /\.vue$/ }, async (args) => {
+                const source = await readFile(args.path, 'utf8')
+                const { descriptor, errors } = parseVue(source, { filename: args.path })
+                if (errors.length > 0) {
+                    return { errors: errors.map((error) => ({ text: String(error) })) }
+                }
 
-        const id = path.relative(cwd, args.path);
-        const scope_id = `data-v-${id}`;
-        const scoped = descriptor.styles.some((style) => style.scoped);
-        const style_rules = await compileVueStyles(descriptor, scope_id);
-        const script = descriptor.script || descriptor.scriptSetup
-          ? compileScript(descriptor, { id, isProd: true, genDefaultAs: "__vue_component" })
-          : { content: "const __vue_component = {};", bindings: {} };
-        let contents = script.content;
+                const id = path.relative(cwd, args.path)
+                const scope_id = `data-v-${id}`
+                const scoped = descriptor.styles.some((style) => style.scoped)
+                const style_rules = await compileVueStyles(descriptor, scope_id)
+                const script =
+                    descriptor.script || descriptor.scriptSetup
+                        ? compileScript(descriptor, {
+                              id,
+                              isProd: true,
+                              genDefaultAs: '__vue_component',
+                          })
+                        : { content: 'const __vue_component = {};', bindings: {} }
+                let contents = script.content
 
-        if (scoped) {
-          contents += `\n__vue_component.__scopeId = ${JSON.stringify(scope_id)};`;
-        }
-        if (style_rules.length > 0) {
-          contents += `\nimport { registerStyleSheet as __unoRegisterStyleSheet } from "@uno.build/ui/vue";\n__unoRegisterStyleSheet(${JSON.stringify(args.path)}, ${JSON.stringify(style_rules)});`;
-        }
+                if (scoped) {
+                    contents += `\n__vue_component.__scopeId = ${JSON.stringify(scope_id)};`
+                }
+                if (style_rules.length > 0) {
+                    contents += `\nimport { registerStyleSheet as __unoRegisterStyleSheet } from "@uno.build/ui/vue";\n__unoRegisterStyleSheet(${JSON.stringify(args.path)}, ${JSON.stringify(style_rules)});`
+                }
 
-        if (descriptor.template) {
-          const template = compileTemplate({
-            ...compiler_config.template,
-            source: descriptor.template.content,
-            filename: args.path,
-            id,
-            scoped,
-            isProd: true,
-            compilerOptions: {
-              ...compiler_config.template.compilerOptions,
-              bindingMetadata: script.bindings,
-              isTS: script.lang === "ts",
-            },
-          });
-          if (template.errors.length > 0) {
-            return { errors: template.errors.map((error) => ({ text: String(error) })) };
-          }
+                if (descriptor.template) {
+                    const template = compileTemplate({
+                        ...compiler_config.template,
+                        source: descriptor.template.content,
+                        filename: args.path,
+                        id,
+                        scoped,
+                        isProd: true,
+                        compilerOptions: {
+                            ...compiler_config.template.compilerOptions,
+                            bindingMetadata: script.bindings,
+                            isTS: script.lang === 'ts',
+                        },
+                    })
+                    if (template.errors.length > 0) {
+                        return { errors: template.errors.map((error) => ({ text: String(error) })) }
+                    }
 
-          contents += `\n${template.code}\n__vue_component.render = render;`;
-        }
+                    contents += `\n${template.code}\n__vue_component.render = render;`
+                }
 
-        return {
-          contents: transformWgslTemplates(`${contents}\nexport default __vue_component;`, args.path),
-          loader: script.lang === "ts" ? "ts" : "js",
-          resolveDir: path.dirname(args.path),
-          watchFiles: script.deps,
-        };
-      });
-    },
-  };
+                return {
+                    contents: transformWgslTemplates(
+                        `${contents}\nexport default __vue_component;`,
+                        args.path,
+                    ),
+                    loader: script.lang === 'ts' ? 'ts' : 'js',
+                    resolveDir: path.dirname(args.path),
+                    watchFiles: script.deps,
+                }
+            })
+        },
+    }
 }
 
 // `--components none` only works while the entry imports no JSX or a Vue component.
 function createMissingComponentsPlugin() {
-  return {
-    name: "missing-components",
-    setup(esbuild) {
-      esbuild.onLoad({ filter: /\.(?:vue|[jt]sx)$/ }, (args) => ({
-        errors: [{
-          text: `\`--components\` must be "solid", "react" or "vue" to bundle ${path.relative(cwd, args.path)}.`,
-        }],
-      }));
-    },
-  };
+    return {
+        name: 'missing-components',
+        setup(esbuild) {
+            esbuild.onLoad({ filter: /\.(?:vue|[jt]sx)$/ }, (args) => ({
+                errors: [
+                    {
+                        text: `\`--components\` must be "solid", "react" or "vue" to bundle ${path.relative(cwd, args.path)}.`,
+                    },
+                ],
+            }))
+        },
+    }
 }
 
 function createComponentsPlugin(components) {
-  if (components === "solid") {
-    return createSolidPlugin();
-  }
+    if (components === 'solid') {
+        return createSolidPlugin()
+    }
 
-  if (components === "vue") {
-    return createVuePlugin();
-  }
+    if (components === 'vue') {
+        return createVuePlugin()
+    }
 
-  return createMissingComponentsPlugin();
+    return createMissingComponentsPlugin()
 }
 
 // esbuild leaves out the initialization of a lazily evaluated module, such as one a dynamic import()
@@ -210,226 +221,251 @@ function createComponentsPlugin(components) {
 // undefined. Babylon.js re-exports each `x.pure.js` from `x.js` that way. Keeping the side effects of the
 // modules with `export *` makes esbuild initialize what they re-export.
 function createReexportsPlugin() {
-  const reexports = new Map();
+    const reexports = new Map()
 
-  return {
-    name: "reexports",
-    setup(esbuild) {
-      esbuild.onResolve({ filter: /.*/ }, async (args) => {
-        if (args.pluginData === "reexports" || args.kind === "entry-point") {
-          return undefined;
-        }
+    return {
+        name: 'reexports',
+        setup(esbuild) {
+            esbuild.onResolve({ filter: /.*/ }, async (args) => {
+                if (args.pluginData === 'reexports' || args.kind === 'entry-point') {
+                    return undefined
+                }
 
-        const result = await esbuild.resolve(args.path, {
-          kind: args.kind,
-          importer: args.importer,
-          resolveDir: args.resolveDir,
-          pluginData: "reexports",
-        });
-        if (result.errors.length > 0 || result.external) {
-          return undefined;
-        }
-        if (!reexports.has(result.path)) {
-          reexports.set(result.path, /^export \* from /m.test(await readFile(result.path, "utf8")));
-        }
+                const result = await esbuild.resolve(args.path, {
+                    kind: args.kind,
+                    importer: args.importer,
+                    resolveDir: args.resolveDir,
+                    pluginData: 'reexports',
+                })
+                if (result.errors.length > 0 || result.external) {
+                    return undefined
+                }
+                if (!reexports.has(result.path)) {
+                    reexports.set(
+                        result.path,
+                        /^export \* from /m.test(await readFile(result.path, 'utf8')),
+                    )
+                }
 
-        return reexports.get(result.path) ? { ...result, sideEffects: true } : result;
-      });
-    },
-  };
+                return reexports.get(result.path) ? { ...result, sideEffects: true } : result
+            })
+        },
+    }
 }
 
 // Applies the `paths` of tsconfig.json to every import, as the editor does. esbuild applies them itself only to the files
 // of the project, not to those in node_modules, such as three's addons, which import "three".
 function createPathsPlugin(tsOptions) {
-  const base = tsOptions.baseUrl ?? tsOptions.pathsBasePath ?? cwd;
-  // Exact patterns first, then the wildcard ones by longest prefix, as TypeScript matches them.
-  const patterns = Object.entries(tsOptions.paths ?? {})
-    .map(([pattern, targets]) => {
-      const [prefix, suffix = ""] = pattern.split("*");
-      return { exact: !pattern.includes("*"), prefix, suffix, targets };
-    })
-    .sort((left, right) => Number(right.exact) - Number(left.exact) || right.prefix.length - left.prefix.length);
+    const base = tsOptions.baseUrl ?? tsOptions.pathsBasePath ?? cwd
+    // Exact patterns first, then the wildcard ones by longest prefix, as TypeScript matches them.
+    const patterns = Object.entries(tsOptions.paths ?? {})
+        .map(([pattern, targets]) => {
+            const [prefix, suffix = ''] = pattern.split('*')
+            return { exact: !pattern.includes('*'), prefix, suffix, targets }
+        })
+        .sort(
+            (left, right) =>
+                Number(right.exact) - Number(left.exact) ||
+                right.prefix.length - left.prefix.length,
+        )
 
-  return {
-    name: "paths",
-    setup(esbuild) {
-      if (patterns.length === 0) {
-        return;
-      }
-
-      esbuild.onResolve({ filter: /^[^./]/ }, async (args) => {
-        for (const { exact, prefix, suffix, targets } of patterns) {
-          const matches = exact
-            ? args.path === prefix
-            : args.path.startsWith(prefix) && args.path.endsWith(suffix) && args.path.length >= prefix.length + suffix.length;
-          if (!matches) {
-            continue;
-          }
-
-          const wildcard = args.path.slice(prefix.length, args.path.length - suffix.length);
-          for (const target of targets) {
-            const result = await esbuild.resolve(path.resolve(base, target.replace("*", wildcard)), {
-              kind: args.kind,
-              resolveDir: cwd,
-            });
-            if (result.errors.length === 0) {
-              return result;
+    return {
+        name: 'paths',
+        setup(esbuild) {
+            if (patterns.length === 0) {
+                return
             }
-          }
-        }
 
-        return undefined;
-      });
-    },
-  };
+            esbuild.onResolve({ filter: /^[^./]/ }, async (args) => {
+                for (const { exact, prefix, suffix, targets } of patterns) {
+                    const matches = exact
+                        ? args.path === prefix
+                        : args.path.startsWith(prefix) &&
+                          args.path.endsWith(suffix) &&
+                          args.path.length >= prefix.length + suffix.length
+                    if (!matches) {
+                        continue
+                    }
+
+                    const wildcard = args.path.slice(
+                        prefix.length,
+                        args.path.length - suffix.length,
+                    )
+                    for (const target of targets) {
+                        const result = await esbuild.resolve(
+                            path.resolve(base, target.replace('*', wildcard)),
+                            {
+                                kind: args.kind,
+                                resolveDir: cwd,
+                            },
+                        )
+                        if (result.errors.length === 0) {
+                            return result
+                        }
+                    }
+                }
+
+                return undefined
+            })
+        },
+    }
 }
 
 function parseArgs() {
-  const options = {};
+    const options = {}
 
-  for (let index = 0; index < args.length; index += 2) {
-    const name = args[index].startsWith("--") ? args[index].slice(2) : undefined;
-    const value = args[index + 1];
+    for (let index = 0; index < args.length; index += 2) {
+        const name = args[index].startsWith('--') ? args[index].slice(2) : undefined
+        const value = args[index + 1]
 
-    if (!(name in OPTIONS) || name in options || value === undefined) {
-      fail(USAGE);
+        if (!(name in OPTIONS) || name in options || value === undefined) {
+            fail(USAGE)
+        }
+        if (OPTIONS[name] && !OPTIONS[name].includes(value)) {
+            fail(`\`--${name}\` must be one of: ${OPTIONS[name].join(', ')}.\n${USAGE}`)
+        }
+
+        options[name] = value
     }
-    if (OPTIONS[name] && !OPTIONS[name].includes(value)) {
-      fail(`\`--${name}\` must be one of: ${OPTIONS[name].join(", ")}.\n${USAGE}`);
+
+    const missing = Object.keys(OPTIONS).filter((name) => !(name in options))
+    if (missing.length > 0) {
+        fail(`Missing ${missing.map((name) => `\`--${name}\``).join(', ')}.\n${USAGE}`)
     }
 
-    options[name] = value;
-  }
+    const entryPath = path.resolve(cwd, options.entry)
+    if (!ts.sys.fileExists(entryPath)) {
+        fail(`Entry file not found: ${options.entry}`)
+    }
+    if (options.hermes === 'true' && options.platform !== 'native') {
+        fail('`--hermes true` only applies to `--platform native`.')
+    }
 
-  const missing = Object.keys(OPTIONS).filter((name) => !(name in options));
-  if (missing.length > 0) {
-    fail(`Missing ${missing.map((name) => `\`--${name}\``).join(", ")}.\n${USAGE}`);
-  }
-
-  const entryPath = path.resolve(cwd, options.entry);
-  if (!ts.sys.fileExists(entryPath)) {
-    fail(`Entry file not found: ${options.entry}`);
-  }
-  if (options.hermes === "true" && options.platform !== "native") {
-    fail("`--hermes true` only applies to `--platform native`.");
-  }
-
-  return {
-    platform: options.platform,
-    entryPath,
-    outputPath: path.resolve(cwd, options.output),
-    format: options.format,
-    minify: options.minify === "true",
-    components: options.components === "none" ? undefined : options.components,
-    hermes: options.hermes === "true",
-  };
+    return {
+        platform: options.platform,
+        entryPath,
+        outputPath: path.resolve(cwd, options.output),
+        format: options.format,
+        minify: options.minify === 'true',
+        components: options.components === 'none' ? undefined : options.components,
+        hermes: options.hermes === 'true',
+    }
 }
 
-async function runBundle(target_platform, components, entryPath, outputPath, format, minify, tsOptions) {
-  const target = resolveEsbuildTarget(tsOptions.target);
-  // The native runtime runs no modules, and the web page loads the bundle as a classic script, so the esm format runs the app in an
-  // async function, for its top-level await, and reports what it throws as uncaught, as browsers do for modules.
-  const wrap_async = format === "esm";
-
-  const result = await build({
-    entryPoints: [entryPath],
-    bundle: true,
-    platform: "browser",
+async function runBundle(
+    target_platform,
+    components,
+    entryPath,
+    outputPath,
     format,
     minify,
-    metafile: true,
-    sourcemap: true,
-    // PlayCanvas workers fall back to it under Node; their source is only stringified into a Worker.
-    external: ["node:worker_threads"],
-    resolveExtensions: [
-      ...SOURCE_EXTENSIONS.map((extension) => `.${target_platform}${extension}`),
-      ...SOURCE_EXTENSIONS,
-      ".css",
-      ".json",
-    ],
-    outfile: outputPath,
-    ...(ts.sys.fileExists(tsconfigPath) ? { tsconfig: tsconfigPath } : {}),
-    banner: {
-      js: wrap_async ? `(async () => {\n"use strict";` : "",
-    },
-    footer: {
-      js: wrap_async ? "})().catch(reportError);" : "",
-    },
-    define: {
-      "import.meta.url": "undefined",
-      __VUE_OPTIONS_API__: "true",
-      __VUE_PROD_DEVTOOLS__: "false",
-      __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: "false",
-    },
-    ...(target_platform === "native" ? { supported: { "dynamic-import": false } } : {}),
-    ...(components === "react" ? { jsx: "automatic" } : {}),
-    ...(components === "react" ? {
-      alias: {
-        react: path.join(cwd, "node_modules/react"),
-      },
-    } : {}),
-    plugins: [
-      createPathsPlugin(tsOptions),
-      createReexportsPlugin(),
-      ...(components === "react" ? [] : [await createComponentsPlugin(components)]),
-      createWgslMinifyPlugin(),
-    ],
-    ...(target ? { target } : {}),
-  });
+    tsOptions,
+) {
+    const target = resolveEsbuildTarget(tsOptions.target)
+    // The native runtime runs no modules, and the web page loads the bundle as a classic script, so the esm format runs the app in an
+    // async function, for its top-level await, and reports what it throws as uncaught, as browsers do for modules.
+    const wrap_async = format === 'esm'
 
-  return {
-    metafile: result.metafile,
-  };
+    const result = await build({
+        entryPoints: [entryPath],
+        bundle: true,
+        platform: 'browser',
+        format,
+        minify,
+        metafile: true,
+        sourcemap: true,
+        // PlayCanvas workers fall back to it under Node; their source is only stringified into a Worker.
+        external: ['node:worker_threads'],
+        resolveExtensions: [
+            ...SOURCE_EXTENSIONS.map((extension) => `.${target_platform}${extension}`),
+            ...SOURCE_EXTENSIONS,
+            '.css',
+            '.json',
+        ],
+        outfile: outputPath,
+        ...(ts.sys.fileExists(tsconfigPath) ? { tsconfig: tsconfigPath } : {}),
+        banner: {
+            js: wrap_async ? `(async () => {\n"use strict";` : '',
+        },
+        footer: {
+            js: wrap_async ? '})().catch(reportError);' : '',
+        },
+        define: {
+            'import.meta.url': 'undefined',
+            __VUE_OPTIONS_API__: 'true',
+            __VUE_PROD_DEVTOOLS__: 'false',
+            __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',
+        },
+        ...(target_platform === 'native' ? { supported: { 'dynamic-import': false } } : {}),
+        ...(components === 'react' ? { jsx: 'automatic' } : {}),
+        ...(components === 'react'
+            ? {
+                  alias: {
+                      react: path.join(cwd, 'node_modules/react'),
+                  },
+              }
+            : {}),
+        plugins: [
+            createPathsPlugin(tsOptions),
+            createReexportsPlugin(),
+            ...(components === 'react' ? [] : [await createComponentsPlugin(components)]),
+            createWgslMinifyPlugin(),
+        ],
+        ...(target ? { target } : {}),
+    })
+
+    return {
+        metafile: result.metafile,
+    }
 }
 
 function resolveInputGroup(input_path) {
-  let directory = path.dirname(path.resolve(cwd, input_path));
+    let directory = path.dirname(path.resolve(cwd, input_path))
 
-  while (directory !== cwd && directory !== path.dirname(directory)) {
-    const package_json_path = path.join(directory, "package.json");
+    while (directory !== cwd && directory !== path.dirname(directory)) {
+        const package_json_path = path.join(directory, 'package.json')
 
-    if (ts.sys.fileExists(package_json_path)) {
-      const package_json = loadJsonConfig(cwd, package_json_path, package_json_path);
-      return package_json.name;
+        if (ts.sys.fileExists(package_json_path)) {
+            const package_json = loadJsonConfig(cwd, package_json_path, package_json_path)
+            return package_json.name
+        }
+
+        directory = path.dirname(directory)
     }
 
-    directory = path.dirname(directory);
-  }
-
-  return "app";
+    return 'app'
 }
 
 // What the bundle is made of: the bytes each package adds to output_path, largest first, with the
 // project's own code as "app".
 function bundleGroups(output_path, metafile) {
-  const output_entry = Object.entries(metafile.outputs).find(([metafile_output_path]) =>
-    path.resolve(cwd, metafile_output_path) === output_path
-  );
-  const groups = new Map([["app", 0]]);
+    const output_entry = Object.entries(metafile.outputs).find(
+        ([metafile_output_path]) => path.resolve(cwd, metafile_output_path) === output_path,
+    )
+    const groups = new Map([['app', 0]])
 
-  for (const [input_path, input] of Object.entries(output_entry[1].inputs)) {
-    const group = resolveInputGroup(input_path);
-    groups.set(group, (groups.get(group) ?? 0) + input.bytesInOutput);
-  }
+    for (const [input_path, input] of Object.entries(output_entry[1].inputs)) {
+        const group = resolveInputGroup(input_path)
+        groups.set(group, (groups.get(group) ?? 0) + input.bytesInOutput)
+    }
 
-  return [...groups].sort((left, right) => right[1] - left[1]);
+    return [...groups].sort((left, right) => right[1] - left[1])
 }
 
 // The files written for one bundle: the output, with its gzip size, and its source map.
 async function bundleFiles(outputPath) {
-  const sourceMapPath = `${outputPath}.map`;
-  const [output, { size: sourceMapSize }] = await Promise.all([
-    readFile(outputPath),
-    stat(sourceMapPath),
-  ]);
-  return [
-    { file: outputPath, size: output.byteLength, gzip: gzipSync(output).byteLength },
-    { file: sourceMapPath, size: sourceMapSize },
-  ];
+    const sourceMapPath = `${outputPath}.map`
+    const [output, { size: sourceMapSize }] = await Promise.all([
+        readFile(outputPath),
+        stat(sourceMapPath),
+    ])
+    return [
+        { file: outputPath, size: output.byteLength, gzip: gzipSync(output).byteLength },
+        { file: sourceMapPath, size: sourceMapSize },
+    ]
 }
 
-const NAME_COLUMN = 28;
+const NAME_COLUMN = 28
 
 // One bundle, laid out like the questions of uno create:
 //
@@ -438,106 +474,125 @@ const NAME_COLUMN = 28;
 //          dist/bundle/web.js.map  17.3 KB
 //            app                    2.5 KB  62%          and the bytes each package adds to it
 function printBundle(label, entryPath, files, groups = []) {
-  const total = groups.reduce((sum, [, size]) => sum + size, 0);
-  const rows = [
-    ...files.map(({ file, size, gzip }) => [path.relative(cwd, file), size, gzip === undefined ? "" : `${formatBytes(gzip)} gzip`]),
-    ...groups.map(([group, size]) => [`  ${group}`, size, total > 0 ? `${Math.round((size / total) * 100)}%` : ""]),
-  ];
-  // Each bundle runs in its own process, so the sizes of different bundles only line up while
-  // their names fit in NAME_COLUMN.
-  const width = Math.max(NAME_COLUMN, ...rows.map(([name]) => name.length + 2));
+    const total = groups.reduce((sum, [, size]) => sum + size, 0)
+    const rows = [
+        ...files.map(({ file, size, gzip }) => [
+            path.relative(cwd, file),
+            size,
+            gzip === undefined ? '' : `${formatBytes(gzip)} gzip`,
+        ]),
+        ...groups.map(([group, size]) => [
+            `  ${group}`,
+            size,
+            total > 0 ? `${Math.round((size / total) * 100)}%` : '',
+        ]),
+    ]
+    // Each bundle runs in its own process, so the sizes of different bundles only line up while
+    // their names fit in NAME_COLUMN.
+    const width = Math.max(NAME_COLUMN, ...rows.map(([name]) => name.length + 2))
 
-  console.log(badge(label, "done", path.relative(cwd, entryPath)));
-  for (const [name, size, note] of rows) {
-    console.log(row(colorize(`${name.padEnd(width)}${formatBytes(size).padStart(8)}${note ? `  ${note}` : ""}`, colors.dim)));
-  }
-  console.log();
+    console.log(badge(label, 'done', path.relative(cwd, entryPath)))
+    for (const [name, size, note] of rows) {
+        console.log(
+            row(
+                colorize(
+                    `${name.padEnd(width)}${formatBytes(size).padStart(8)}${note ? `  ${note}` : ''}`,
+                    colors.dim,
+                ),
+            ),
+        )
+    }
+    console.log()
 }
 
 // hermesc comes from the hermes-compiler version that @uno.build/runtime pins, so the bytecode matches the Hermes of its release.
 function resolveHermesCompiler() {
-  const compiler = HERMES_COMPILERS[process.platform];
-  if (!compiler) {
-    fail(`Hermes has no compiler for ${process.platform}.`);
-  }
+    const compiler = HERMES_COMPILERS[process.platform]
+    if (!compiler) {
+        fail(`Hermes has no compiler for ${process.platform}.`)
+    }
 
-  const runtimeRequire = createRequire(projectRequire.resolve("@uno.build/runtime"));
-  return path.join(path.dirname(runtimeRequire.resolve("hermes-compiler/package.json")), "hermesc", compiler);
+    const runtimeRequire = createRequire(projectRequire.resolve('@uno.build/runtime'))
+    return path.join(
+        path.dirname(runtimeRequire.resolve('hermes-compiler/package.json')),
+        'hermesc',
+        compiler,
+    )
 }
 
 async function composeHermesSourceMap(output_path, hermes_source_map_path) {
-  const source_map_path = `${output_path}.map`;
-  const [source_map_text, hermes_source_map_text] = await Promise.all([
-    readFile(source_map_path, "utf8"),
-    readFile(hermes_source_map_path, "utf8"),
-  ]);
-  const source_map_consumer = new SourceMapConsumer(JSON.parse(source_map_text));
-  const hermes_source_map = JSON.parse(hermes_source_map_text);
-  const hermes_source_map_consumer = new SourceMapConsumer(hermes_source_map);
-  const composed_source_map = SourceMapGenerator.fromSourceMap(hermes_source_map_consumer);
+    const source_map_path = `${output_path}.map`
+    const [source_map_text, hermes_source_map_text] = await Promise.all([
+        readFile(source_map_path, 'utf8'),
+        readFile(hermes_source_map_path, 'utf8'),
+    ])
+    const source_map_consumer = new SourceMapConsumer(JSON.parse(source_map_text))
+    const hermes_source_map = JSON.parse(hermes_source_map_text)
+    const hermes_source_map_consumer = new SourceMapConsumer(hermes_source_map)
+    const composed_source_map = SourceMapGenerator.fromSourceMap(hermes_source_map_consumer)
 
-  composed_source_map.applySourceMap(
-    source_map_consumer,
-    output_path,
-    path.dirname(source_map_path),
-  );
+    composed_source_map.applySourceMap(
+        source_map_consumer,
+        output_path,
+        path.dirname(source_map_path),
+    )
 
-  const composed_source_map_json = composed_source_map.toJSON();
-  composed_source_map_json.sources = composed_source_map_json.sources.map((source) =>
-    path.isAbsolute(source)
-      ? path.relative(path.dirname(hermes_source_map_path), source)
-      : source
-  );
-  composed_source_map_json.x_hermes_function_offsets =
-    hermes_source_map.x_hermes_function_offsets;
+    const composed_source_map_json = composed_source_map.toJSON()
+    composed_source_map_json.sources = composed_source_map_json.sources.map((source) =>
+        path.isAbsolute(source)
+            ? path.relative(path.dirname(hermes_source_map_path), source)
+            : source,
+    )
+    composed_source_map_json.x_hermes_function_offsets = hermes_source_map.x_hermes_function_offsets
 
-  await writeFile(
-    hermes_source_map_path,
-    `${JSON.stringify(composed_source_map_json)}\n`,
-    "utf8",
-  );
+    await writeFile(hermes_source_map_path, `${JSON.stringify(composed_source_map_json)}\n`, 'utf8')
 }
 
 async function runHermes(outputPath) {
-  const hermesOutputPath = hermesBytecodePath(outputPath);
-  const hermesArgs = [
-    "-O",
-    "-Xes6-block-scoping",
-    "-Wno-undefined-variable",
-    "-emit-binary",
-    "-output-source-map",
-    "-out",
-    hermesOutputPath,
-    outputPath,
-  ];
+    const hermesOutputPath = hermesBytecodePath(outputPath)
+    const hermesArgs = [
+        '-O',
+        '-Xes6-block-scoping',
+        '-Wno-undefined-variable',
+        '-emit-binary',
+        '-output-source-map',
+        '-out',
+        hermesOutputPath,
+        outputPath,
+    ]
 
-  await runCommand(cwd, resolveHermesCompiler(), hermesArgs);
+    await runCommand(cwd, resolveHermesCompiler(), hermesArgs)
 
-  const hermesSourceMapPath = `${hermesOutputPath}.map`;
-  await composeHermesSourceMap(outputPath, hermesSourceMapPath);
+    const hermesSourceMapPath = `${hermesOutputPath}.map`
+    await composeHermesSourceMap(outputPath, hermesSourceMapPath)
 
-  printBundle("hbc", outputPath, await bundleFiles(hermesOutputPath));
+    printBundle('hbc', outputPath, await bundleFiles(hermesOutputPath))
 }
 
 async function main() {
-  const { platform, entryPath, outputPath, format, minify, components, hermes } = parseArgs();
-  // tsconfig.json is optional: without it esbuild uses its defaults.
-  const tsOptions = ts.sys.fileExists(tsconfigPath) ? loadTsOptions(cwd, tsconfigPath) : {};
+    const { platform, entryPath, outputPath, format, minify, components, hermes } = parseArgs()
+    // tsconfig.json is optional: without it esbuild uses its defaults.
+    const tsOptions = ts.sys.fileExists(tsconfigPath) ? loadTsOptions(cwd, tsconfigPath) : {}
 
-  const { metafile } = await runBundle(
-    platform,
-    components,
-    entryPath,
-    outputPath,
-    format,
-    minify,
-    tsOptions,
-  );
-  printBundle(platform, entryPath, await bundleFiles(outputPath), bundleGroups(outputPath, metafile));
+    const { metafile } = await runBundle(
+        platform,
+        components,
+        entryPath,
+        outputPath,
+        format,
+        minify,
+        tsOptions,
+    )
+    printBundle(
+        platform,
+        entryPath,
+        await bundleFiles(outputPath),
+        bundleGroups(outputPath, metafile),
+    )
 
-  if (hermes) {
-    await runHermes(outputPath);
-  }
+    if (hermes) {
+        await runHermes(outputPath)
+    }
 }
 
-await main();
+await main()

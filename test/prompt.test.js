@@ -7,7 +7,16 @@ const badge = '2/5'
 
 function ask(prompt, options, ...typed) {
     const output = fakeStdout()
-    return { output, result: prompt({ message: 'The question', badge, input: keys(...typed), output, ...options }) }
+    return {
+        output,
+        result: prompt({
+            message: 'The question',
+            badge,
+            input: keys(...typed),
+            output,
+            ...options,
+        }),
+    }
 }
 
 describe('text', () => {
@@ -20,7 +29,10 @@ describe('text', () => {
     })
 
     test('Tab writes initial into the input to edit it', async () => {
-        assert.equal(await ask(text, { initial: 'My Game' }, `\t 2${LEFT}${LEFT}${BACKSPACE}\r`).result, 'My Gam 2')
+        assert.equal(
+            await ask(text, { initial: 'My Game' }, `\t 2${LEFT}${LEFT}${BACKSPACE}\r`).result,
+            'My Gam 2',
+        )
     })
 
     test('Tab does nothing once something is typed', async () => {
@@ -61,7 +73,10 @@ describe('text', () => {
     // so the error line is always there and the frame never changes height.
     test('Tab after an error does not crash', async () => {
         const validate = (value) => (value === 'ok' ? true : 'Not ok')
-        assert.equal(await ask(text, { validate }, `bad\r\t\t${BACKSPACE.repeat(3)}ok\r`).result, 'ok')
+        assert.equal(
+            await ask(text, { validate }, `bad\r\t\t${BACKSPACE.repeat(3)}ok\r`).result,
+            'ok',
+        )
     })
 
     test('the error shows below the input, which stays', async () => {
@@ -125,7 +140,11 @@ describe('select', () => {
         const { output, result } = ask(select, { options }, '\r')
         await result
         // The first frame is written whole, before any key.
-        assert.ok(plain(output.output).startsWith(' 2/5   The question ↑↓ enter\n       ● three\n       ○ pixi\n       ○ babylon'))
+        assert.ok(
+            plain(output.output).startsWith(
+                ' 2/5   The question ↑↓ enter\n       ● three\n       ○ pixi\n       ○ babylon',
+            ),
+        )
     })
 
     test('once answered, leaves only the chosen option below the question', async () => {
@@ -136,7 +155,11 @@ describe('select', () => {
 })
 
 describe('select with labels and hints', () => {
-    const options = [{ value: 'three', label: 'Three.js', hint: '(recommended)' }, { value: 'pixi', label: 'PixiJS' }, 'babylon']
+    const options = [
+        { value: 'three', label: 'Three.js', hint: '(recommended)' },
+        { value: 'pixi', label: 'PixiJS' },
+        'babylon',
+    ]
 
     test('returns the value, not the label', async () => {
         assert.equal(await ask(select, { options }, '\r').result, 'three')
@@ -146,7 +169,11 @@ describe('select with labels and hints', () => {
         const { output, result } = ask(select, { options }, '\r')
         await result
         // The first frame is written whole, before any key.
-        assert.ok(plain(output.output).startsWith(' 2/5   The question ↑↓ enter\n       ● Three.js (recommended)\n       ○ PixiJS\n       ○ babylon'))
+        assert.ok(
+            plain(output.output).startsWith(
+                ' 2/5   The question ↑↓ enter\n       ● Three.js (recommended)\n       ○ PixiJS\n       ○ babylon',
+            ),
+        )
     })
 
     test('moving the cursor moves the hint', async () => {
