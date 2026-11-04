@@ -14,7 +14,7 @@ import { ansi, colorize, fail } from "./bundle/shared.mjs";
 import { hermesBytecodePath, loadUnoConfig, resolveBundleArgs } from "./bundle/config.mjs";
 
 const cwd = process.cwd();
-const bundleScript = path.join(path.dirname(fileURLToPath(import.meta.url)), "bundle.js");
+const bundleScript = path.join(path.dirname(fileURLToPath(import.meta.url)), "bundle", "bundler.mjs");
 const RELEASE_REPOSITORY = "uno-build/runtime";
 const FRAMEWORK_ASSET = "uno-ios.xcframework.zip";
 const SOURCES_DIR = path.join(cwd, "platforms/ios");

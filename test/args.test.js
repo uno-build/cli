@@ -7,7 +7,7 @@ import { BACKSPACE, CTRL_C, DOWN, fakeStdout, keys, plain } from './helpers.js'
 // Covers each argument property; independent from any real command.
 const ARGS = {
     title: { description: 'The title', default: 'My Game', required: true },
-    appId: {
+    'app-id': {
         description: 'The app id',
         default: (args) => `com.example.${args.title.toLowerCase().replaceAll(' ', '')}`,
         validate: /^[a-z]+(\.[a-z]+)+$/,
@@ -79,7 +79,7 @@ describe('parseFlags', () => {
 describe('flags', () => {
     test('camelCase keys are kebab-case flags', async () => {
         const { args } = await resolve(['--auto', '--app-id', 'com.acme.game'])
-        assert.equal(args.appId, 'com.acme.game')
+        assert.equal(args['app-id'], 'com.acme.game')
     })
 
     test('unknown flags fail and point to --help', async () => {
@@ -97,7 +97,7 @@ describe('validation', () => {
     })
 
     test('a value that does not match validate fails', async () => {
-        await rejects(resolve(['--auto', '--app-id', 'My.App']), /Invalid appId: My.App/)
+        await rejects(resolve(['--auto', '--app-id', 'My.App']), /Invalid app-id: My.App/)
     })
 
     test('an empty required value fails', async () => {
@@ -105,7 +105,7 @@ describe('validation', () => {
     })
 
     test('a computed default is validated too', async () => {
-        await rejects(resolve(['--auto', '--title', '3D Game']), /Invalid appId: com.example.3dgame/)
+        await rejects(resolve(['--auto', '--title', '3D Game']), /Invalid app-id: com.example.3dgame/)
     })
 
     test('validate can be a function that returns an error message', async () => {
@@ -131,12 +131,12 @@ describe('--auto', () => {
     test('missing arguments take their defaults', async () => {
         const { args, auto } = await resolve(['--auto'])
         assert.equal(auto, true)
-        assert.deepEqual(args, { title: 'My Game', appId: 'com.example.mygame', engine: 'three', ui: 'yes', components: 'react' })
+        assert.deepEqual(args, { title: 'My Game', 'app-id': 'com.example.mygame', engine: 'three', ui: 'yes', components: 'react' })
     })
 
     test('computed defaults see the arguments above them', async () => {
         const { args } = await resolve(['--auto', '--title', 'Space Race'])
-        assert.equal(args.appId, 'com.example.spacerace')
+        assert.equal(args['app-id'], 'com.example.spacerace')
     })
 
     test('given values win over defaults', async () => {
@@ -163,11 +163,11 @@ describe('--auto', () => {
 
 describe('interactive', () => {
     test('asks only the arguments not given, in ARGS order', async () => {
-        // title, appId and ui are asked; engine comes from the flag.
+        // title, app-id and ui are asked; engine comes from the flag.
         const stdin = keys('Space Race\r', 'com.acme.space\r', `${DOWN}\r`)
         const { args, auto } = await resolve(['--engine', 'pixi'], { stdin })
         assert.equal(auto, false)
-        assert.deepEqual(args, { title: 'Space Race', appId: 'com.acme.space', engine: 'pixi', ui: 'no' })
+        assert.deepEqual(args, { title: 'Space Race', 'app-id': 'com.acme.space', engine: 'pixi', ui: 'no' })
     })
 
     test('asks the argument when its when is true', async () => {
@@ -179,7 +179,7 @@ describe('interactive', () => {
     test('Enter takes the defaults, computed ones included', async () => {
         const stdin = keys('Space Race\r', '\r', '\r', '\r', '\r')
         const { args } = await resolve([], { stdin })
-        assert.deepEqual(args, { title: 'Space Race', appId: 'com.example.spacerace', engine: 'three', ui: 'yes', components: 'react' })
+        assert.deepEqual(args, { title: 'Space Race', 'app-id': 'com.example.spacerace', engine: 'three', ui: 'yes', components: 'react' })
     })
 
     test('a select starts on its default', async () => {
@@ -193,7 +193,7 @@ describe('interactive', () => {
         // The error keeps the question open with the text typed, so the fix goes in the same keys.
         const stdin = keys('My Game\r', `Bad Id\r${BACKSPACE.repeat(6)}com.acme.game\r`, '\r', `${DOWN}\r`)
         const { args } = await resolve([], { stdin })
-        assert.equal(args.appId, 'com.acme.game')
+        assert.equal(args['app-id'], 'com.acme.game')
     })
 
     test('a given argument that its when skips fails', async () => {
@@ -305,12 +305,12 @@ describe('--help', () => {
 
 describe('commandLine', () => {
     test('lists every argument as a flag, in ARGS order', () => {
-        const args = { ui: 'yes', title: 'Game', engine: 'pixi', appId: 'com.acme.game', components: 'vue' }
+        const args = { ui: 'yes', title: 'Game', engine: 'pixi', 'app-id': 'com.acme.game', components: 'vue' }
         assert.equal(commandLine(ARGS, args, 'test'), 'uno test --title Game --app-id com.acme.game --engine pixi --ui yes --components vue')
     })
 
     test('leaves out arguments that are not in args', () => {
-        const args = { title: 'Game', appId: 'com.acme.game', engine: 'pixi', ui: 'no' }
+        const args = { title: 'Game', 'app-id': 'com.acme.game', engine: 'pixi', ui: 'no' }
         assert.equal(commandLine(ARGS, args, 'test'), 'uno test --title Game --app-id com.acme.game --engine pixi --ui no')
     })
 

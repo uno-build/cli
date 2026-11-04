@@ -47,8 +47,9 @@ export function hermesBytecodePath(bundle_path) {
   return `${bundle_path.slice(0, -path.extname(bundle_path).length)}.hbc`;
 }
 
-export function loadUnoConfig(cwd) {
-  const uno_config = loadJsonConfig(cwd, path.join(cwd, "uno.config.json"), "uno.config.json");
+// config_path defaults to uno.config.json in cwd. Its paths stay relative to cwd, the project root.
+export function loadUnoConfig(cwd, config_path = "uno.config.json") {
+  const uno_config = loadJsonConfig(cwd, path.resolve(cwd, config_path), config_path);
 
   if (typeof uno_config.entry !== "string" || uno_config.entry.length === 0) {
     fail('`uno.config.json` must define a non-empty string `entry`.');

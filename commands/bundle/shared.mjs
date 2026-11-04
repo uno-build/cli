@@ -102,6 +102,10 @@ export function runCommand(cwd, command, args) {
   });
 }
 
+// The badges of the bundles, one per platform and hbc for the Hermes bytecode of native. Every
+// process that prints bundles fits the gutter to them, so their lines align across processes.
+export const BUNDLE_BADGES = ["web", "native", "hbc"];
+
 export function formatBytes(size) {
   if (size < 1024) {
     return `${size} B`;

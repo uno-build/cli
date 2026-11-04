@@ -4,7 +4,7 @@ import { cpSync, existsSync, readFileSync, readdirSync, renameSync, statSync, wr
 import { spawn } from 'node:child_process'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { defineArgs, fail, parseFlags, resolveQuestions, run } from '../lib/args.js'
+import { CommandError, defineArgs, fail, parseFlags, resolveQuestions, run } from '../lib/args.js'
 import { spinner } from '../lib/spinner.js'
 import { slug } from '../lib/text.js'
 import { colorize, colors, command, indented, section, success } from '../lib/style.js'
@@ -31,7 +31,7 @@ export const ARGS = defineArgs({
         default: (args) => `./${slug(args.name)}`,
         validate: checkDir,
     },
-    appId: {
+    'app-id': {
         badge: 'app id',
         description: 'Unique app identifier',
         placeholder: (args) => `com.example.${slug(args.name).replaceAll('-', '')}`,
@@ -44,7 +44,7 @@ export const ARGS = defineArgs({
         options: [
             { value: 'three', label: 'Three.js', hint: '(recommended)' },
             { value: 'pixi', label: 'PixiJS' },
-            { value: 'pixi3d', label: 'Pixi3D' },
+            // { value: 'pixi3d', label: 'Pixi3D' },
             { value: 'babylon', label: 'Babylon.js' },
             'babylon-lite',
             { value: 'playcanvas', label: 'PlayCanvas' },
@@ -71,13 +71,52 @@ export const ARGS = defineArgs({
 // The ui options that are a component framework, written to uno.config.json as components.
 const UI_FRAMEWORKS = ['react', 'vue', 'solid']
 
+// The packages each engine and ui option adds to the project; an option missing here adds
+// nothing. Their versions are not kept here: @uno.build/ui declares the ones uno is built for as
+// its peerDependencies, and they are taken from there.
+const ENGINE_PACKAGES = {
+    three: ['three', '@types/three'],
+}
+const UI_PACKAGES = {
+    react: ['react', 'react-reconciler', '@types/react'],
+}
+
 const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'basic')
-// Template files with {{name}}, {{executable}} and {{appId}} placeholders.
+// Template files with {{name}}, {{executable}} and {{app-id}} placeholders.
 const TEMPLATED_FILES = ['platforms/ios/Info.plist']
 
-// Installed with npm install, which saves each one pinned to its current version (^x.y.z).
-function dependencies(args) {
+// The uno packages, installed by name with npm install, which saves each one pinned to its
+// current version (^x.y.z). @uno.build/ui only goes with a UI.
+function unoPackages(args) {
     return ['@uno.build/runtime', ...(args.ui !== 'none' ? ['@uno.build/ui'] : [])]
+}
+
+// The packages of the chosen engine and ui, at the versions declared by the @uno.build/ui that
+// npm install picks (its latest). Asked even with --ui none, since they are the versions uno
+// supports. A package it has no version for is an error rather than an unchecked latest.
+async function choiceDependencies(dir, args) {
+    const names = [...(ENGINE_PACKAGES[args.engine] ?? []), ...(UI_PACKAGES[args.ui] ?? [])]
+    if (names.length === 0) return {}
+    const peers = JSON.parse(await npm(dir, ['view', '@uno.build/ui', 'peerDependencies', '--json']))
+    const missing = names.filter((name) => !(name in peers))
+    if (missing.length > 0) fail(`@uno.build/ui has no version for ${missing.join(', ')}. Add it to its peerDependencies.`)
+    return Object.fromEntries(names.map((name) => [name, peers[name]]))
+}
+
+// Writes the engine and ui packages to package.json with their versions, types (@types/…) as
+// devDependencies, then npm install adds the uno packages next to them and installs everything.
+async function installDependencies(dir, args) {
+    const versions = Object.entries(await choiceDependencies(dir, args))
+    const dependencies = Object.fromEntries(versions.filter(([name]) => !name.startsWith('@types/')))
+    const devDependencies = Object.fromEntries(versions.filter(([name]) => name.startsWith('@types/')))
+    if (versions.length > 0) {
+        const path = join(dir, 'package.json')
+        const pkg = JSON.parse(readFileSync(path, 'utf8'))
+        if (Object.keys(dependencies).length > 0) pkg.dependencies = dependencies
+        if (Object.keys(devDependencies).length > 0) pkg.devDependencies = devDependencies
+        writeFileSync(path, JSON.stringify(pkg, null, 4) + '\n')
+    }
+    await npm(dir, ['install', ...unoPackages(args)])
 }
 
 function escapeXml(text) {
@@ -103,16 +142,20 @@ function generatedFiles(args) {
     }
 }
 
-// Runs npm install with its output captured, so it does not clash with the spinner.
-// Rejects with that output when npm fails.
-function npmInstall(dir, packages) {
+// Runs npm with its output captured, so it does not clash with the spinner. Resolves with what it
+// printed to stdout, and rejects with all its output when it fails.
+function npm(dir, args) {
     return new Promise((resolvePromise, reject) => {
-        const child = spawn('npm', ['install', ...packages], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] })
+        const child = spawn('npm', args, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] })
+        let stdout = ''
         let output = ''
-        child.stdout.on('data', (data) => (output += data))
+        child.stdout.on('data', (data) => {
+            stdout += data
+            output += data
+        })
         child.stderr.on('data', (data) => (output += data))
         child.on('error', reject)
-        child.on('close', (code) => (code === 0 ? resolvePromise() : reject(new Error(output.trim()))))
+        child.on('close', (code) => (code === 0 ? resolvePromise(stdout) : reject(new Error(output.trim()))))
     })
 }
 
@@ -125,7 +168,7 @@ function copyTemplate(dir, executable, args) {
         const content = readFileSync(path, 'utf8')
             .replaceAll('{{name}}', escapeXml(args.name))
             .replaceAll('{{executable}}', executable)
-            .replaceAll('{{appId}}', args.appId)
+            .replaceAll('{{app-id}}', args['app-id'])
         writeFileSync(path, content)
     }
     for (const [file, content] of Object.entries(generatedFiles(args))) {
@@ -154,10 +197,12 @@ async function main() {
     if (!auto) console.log(`${section('Creating the project')}\n`)
     await spinner('Copying template', async () => copyTemplate(dir, executable, args), { silent: auto })
 
-    const packages = dependencies(args)
+    const packages = unoPackages(args)
     try {
-        await spinner('Installing dependencies', () => npmInstall(dir, packages), { silent: auto })
+        await spinner('Installing dependencies', () => installDependencies(dir, args), { silent: auto })
     } catch (installError) {
+        // A missing version is our own error, already worded; anything else comes from npm.
+        if (installError instanceof CommandError) throw installError
         // npm's own output says what went wrong; the project is not usable without its dependencies.
         console.error(`\n${indented(colorize(installError.message, colors.red))}\n`)
         fail(`npm install failed. Run "npm install ${packages.join(' ')}" in ${dir} when the problem is fixed.`)
