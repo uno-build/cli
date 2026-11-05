@@ -19,7 +19,7 @@ import { fail, run } from '../../lib/args.js'
 import { spinner } from '../../lib/spinner.js'
 import { badge, colorize, colors, row, success } from '../../lib/style.js'
 import { hermesBytecodePath, loadUnoConfig, resolveBundleArgs } from '../bundle/config.mjs'
-import { p12Password, withP12Identity } from '../credentials/apple.mjs'
+import { p12Password, profilePath, withP12Identity } from '../credentials/apple.mjs'
 
 const cwd = process.cwd()
 const USAGE =
@@ -185,8 +185,9 @@ function bundleNative(uno_config) {
 // Reads a provisioning profile, a plist signed with CMS, and checks that it can sign this app:
 // not expired, and with an app id that is the bundle id or a wildcard that covers it. Writes the
 // entitlements to sign with into the build directory, with the app id of this app in place of a
-// wildcard, and returns their path. The profile has dates and data, which JSON cannot hold, so
-// its keys are read one by one.
+// wildcard. Returns { entitlements_path, certificates }, certificates being the SHA-1 of the ones
+// it was made with: only an identity of one of them can sign with it. The profile has dates and
+// data, which JSON cannot hold, so its keys are read one by one.
 async function readProfile(profile_path, bundle_id, build_dir) {
     const profile_plist_path = path.join(build_dir, 'profile.plist')
     const entitlements_path = path.join(build_dir, 'entitlements.plist')
@@ -196,6 +197,13 @@ async function readProfile(profile_path, bundle_id, build_dir) {
     const expiration = await extract('ExpirationDate', 'raw')
     const app_id = await extract('Entitlements.application-identifier', 'raw')
     await writeFile(entitlements_path, await extract('Entitlements', 'xml1'))
+    // For an array, raw is the number of its items; each certificate is its DER in base64.
+    const certificates = new Set()
+    const count = Number(await extract('DeveloperCertificates', 'raw'))
+    for (let index = 0; index < count; index++) {
+        const der = Buffer.from(await extract(`DeveloperCertificates.${index}`, 'raw'), 'base64')
+        certificates.add(createHash('sha1').update(der).digest('hex').toUpperCase())
+    }
     await rm(profile_plist_path)
 
     const label = homePath(profile_path)
@@ -218,12 +226,35 @@ async function readProfile(profile_path, bundle_id, build_dir) {
         `${team}.${bundle_id}`,
         entitlements_path,
     ])
-    return entitlements_path
+    return { entitlements_path, certificates }
+}
+
+// The SHA-1 of an identity of the keychains given as codesign takes it, by SHA-1 or by name.
+async function identityHash(identity) {
+    if (/^[0-9A-F]{40}$/i.test(identity)) return identity.toUpperCase()
+    const output = await exec('security', ['find-identity', '-v', '-p', 'codesigning'])
+    const found = [...output.matchAll(/^\s*\d+\)\s+([0-9A-F]{40})\s+"(.+)"$/gm)].find(
+        ([, , name]) => name === identity,
+    )
+    if (!found) fail(`There is no signing identity ${identity} in the keychain.`)
+    return found[1]
+}
+
+// Fails when the profile was not made with the certificate of the identity: codesign would sign,
+// but the device would not install the app.
+function checkProfileHas(profile, hash, identity) {
+    if (profile.certificates.has(hash)) return
+    const fix = profile.saved
+        ? 'Create it again with: uno credentials ios --action profile'
+        : 'Pass a --profile that includes it, or leave --profile out to use the one of uno credentials.'
+    fail(
+        `The provisioning profile ${homePath(profile.path)} does not include the identity ${identity}.\n${fix}`,
+    )
 }
 
 // Signs the framework and then the app, which seals the framework in. The simulator runs apps
 // signed ad hoc; a device needs the identity, the profile embedded and its entitlements.
-async function signApp(app_path, options, entitlements_path) {
+async function signApp(app_path, options, profile) {
     const framework_path = path.join(app_path, 'Frameworks/uno.framework')
     if (options.target === 'simulator') {
         await exec('codesign', ['-s', '-', framework_path])
@@ -231,7 +262,7 @@ async function signApp(app_path, options, entitlements_path) {
         return
     }
 
-    await cp(path.resolve(cwd, options.profile), path.join(app_path, 'embedded.mobileprovision'))
+    await cp(profile.path, path.join(app_path, 'embedded.mobileprovision'))
     const sign = async (identity, keychain) => {
         const args = [
             '-f',
@@ -241,18 +272,32 @@ async function signApp(app_path, options, entitlements_path) {
             '--timestamp=none',
         ]
         await exec('codesign', [...args, framework_path])
-        await exec('codesign', [...args, '--entitlements', entitlements_path, app_path])
+        await exec('codesign', [...args, '--entitlements', profile.entitlements_path, app_path])
     }
     // An identity of the keychains of the user, or the one of a .p12 in a keychain of its own.
     if (options['identity-p12']) {
         const p12_path = path.resolve(cwd, options['identity-p12'])
-        await withP12Identity(p12_path, p12Password(p12_path), ({ keychain, identity }) =>
-            sign(identity, keychain),
-        )
+        await withP12Identity(p12_path, p12Password(p12_path), ({ keychain, identity }) => {
+            checkProfileHas(profile, identity, path.basename(p12_path))
+            return sign(identity, keychain)
+        })
     } else {
         await sign(options.identity)
     }
-    await rm(entitlements_path)
+    await rm(profile.entitlements_path)
+}
+
+// The profile of a device build: --profile, or else the one uno credentials saved for the app.
+// Returns readProfile's result, with its path and whether it is the saved one.
+async function deviceProfile(options, bundle_id, build_dir) {
+    const saved = !options.profile
+    const profile_path = saved ? profilePath(bundle_id) : path.resolve(cwd, options.profile)
+    if (!existsSync(profile_path)) {
+        fail(
+            `There is no provisioning profile for ${bundle_id}. Create it with: uno credentials ios --action profile`,
+        )
+    }
+    return { ...(await readProfile(profile_path, bundle_id, build_dir)), path: profile_path, saved }
 }
 
 async function buildApp(uno_config, options, framework_path, bundle_path) {
@@ -290,15 +335,20 @@ async function buildApp(uno_config, options, framework_path, bundle_path) {
         path.join(app_path, 'Info.plist'),
     ])
 
-    // The profile is checked before compiling, so a wrong one fails right away.
-    const entitlements_path =
+    // The profile is checked before compiling, so a wrong one fails right away: --profile, or else
+    // the one uno credentials made for the app. The identity of a .p12 is only known once it is
+    // in its keychain, so it is checked when signing.
+    const profile =
         options.target === 'device'
-            ? await readProfile(
-                  path.resolve(cwd, options.profile),
+            ? await deviceProfile(
+                  options,
                   await exec('plutil', ['-extract', 'CFBundleIdentifier', 'raw', info_plist_path]),
                   build_dir,
               )
             : undefined
+    if (profile && options.identity) {
+        checkProfileHas(profile, await identityHash(options.identity), options.identity)
+    }
 
     await spinner(`Compiling main.mm ${colorize(`(${target})`, colors.dim)}`, async () => {
         // Compiles and links apart, because dsymutil reads the debug info from the object file.
@@ -432,7 +482,7 @@ async function buildApp(uno_config, options, framework_path, bundle_path) {
         await exec('xcrun', ['dsymutil', path.join(app_path, name), '-o', app_dsym_path])
         await rm(object_path)
         await exec('xcrun', ['strip', '-Sx', path.join(app_path, name)])
-        await signApp(app_path, options, entitlements_path)
+        await signApp(app_path, options, profile)
     })
 
     return app_path
@@ -461,8 +511,8 @@ function parseOptions() {
         fail('Pass --identity or --identity-p12, not both.')
     }
     const identity = options.identity || options['identity-p12']
-    if (options.target === 'device' && (!identity || !options.profile)) {
-        fail(`A device build needs --identity (or --identity-p12) and --profile.\n${USAGE}`)
+    if (options.target === 'device' && !identity) {
+        fail(`A device build needs --identity or --identity-p12.\n${USAGE}`)
     }
     if (options.target === 'simulator' && (identity || options.profile)) {
         fail('--identity, --identity-p12 and --profile only apply with --target device.')

@@ -67,7 +67,9 @@ function checkP12(file) {
     return file.endsWith('.p12') ? true : `Not a .p12 file: ${file}`
 }
 
+// Empty when there is none: the one of uno credentials is used then.
 function checkProfile(file) {
+    if (!file) return true
     const path = resolve(file)
     if (!existsSync(path) || !statSync(path).isFile())
         return `Provisioning profile not found: ${file}`
@@ -111,10 +113,11 @@ export const ARGS = defineArgs({
         default: () => signingIdentities()[0].value,
         when: (args) => args.target === 'device' && !args['identity-p12'],
     },
-    // Never asked: it is passed as a flag.
+    // Never asked: without it, the build uses the one "uno credentials" made for the app.
     profile: {
-        description: 'With --target device: the provisioning profile (.mobileprovision)',
-        required: true,
+        description:
+            'With --target device: a provisioning profile, instead of the one of uno credentials',
+        default: '',
         validate: checkProfile,
         ask: false,
         when: (args) => args.target === 'device',

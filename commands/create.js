@@ -42,8 +42,8 @@ export const ARGS = defineArgs({
     'app-id': {
         badge: 'app id',
         description: 'Unique app identifier',
-        placeholder: (args) => `com.example.${slug(args.name).replaceAll('-', '')}`,
-        default: (args) => `com.example.${slug(args.name).replaceAll('-', '')}`,
+        placeholder: (args) => `com.mycompany.${slug(args.name).replaceAll('-', '')}`,
+        default: (args) => `com.mycompany.${slug(args.name).replaceAll('-', '')}`,
         validate: /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/,
     },
     engine: {

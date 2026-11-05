@@ -3,7 +3,8 @@
 // with the arguments as flags. They are kept in ~/.uno/credentials; "uno build" uses them.
 // "uno credentials --help" lists the options, generated from ARGS.
 //
-// Usage: uno credentials [ios] [--action identity|revoke|forget] [--type development|distribution]
+// Usage: uno credentials [ios] [--action identity|profile|revoke|forget]
+//                        [--type development|distribution] [--bundle-id <id>]
 //                        [--identity <id|sha1|name>] [--confirm yes]
 //                        [--asc-issuer-id <id> --asc-key-id <id> --asc-key <file.p8>] [--auto]
 import { spawnSync } from 'node:child_process'
@@ -32,7 +33,7 @@ import {
 const PLATFORMS = join(dirname(fileURLToPath(import.meta.url)), 'credentials')
 
 // The actions that call the App Store Connect API, and so need its key.
-const API_ACTIONS = new Set(['identity', 'revoke'])
+const API_ACTIONS = new Set(['identity', 'profile', 'revoke'])
 const needsKey = (args) => API_ACTIONS.has(args.action)
 
 // Whether the key needs its key id and .p8 asked: not when it is saved, nor when the .p8 in
@@ -72,6 +73,7 @@ export const ARGS = defineArgs({
         description: 'What should we do?',
         options: [
             { value: 'identity', label: 'Create an identity' },
+            { value: 'profile', label: 'Create a provisioning profile' },
             { value: 'revoke', label: 'Revoke an identity' },
             // Only with a key saved, as there is nothing to forget without one.
             { value: 'forget', label: 'Forget the App Store Connect key', when: hasSavedKey },
@@ -100,6 +102,13 @@ export const ARGS = defineArgs({
     // Which identity to revoke, and the answer to "Revoke it?" or "Forget it?". Never asked here:
     // the identities come from Apple, so the platform lists them, and asks both when they are not
     // given.
+    // The app of the profile: the one of platforms/ios/Info.plist, unless this names another.
+    'bundle-id': {
+        description: 'With --action profile: the bundle id, instead of the one of the project',
+        default: '',
+        ask: false,
+        when: (args) => args.action === 'profile',
+    },
     identity: {
         description: 'With --action revoke: the identity, as its certificate id, SHA-1 or name',
         default: '',

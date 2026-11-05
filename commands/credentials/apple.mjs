@@ -561,35 +561,71 @@ export function profilePath(bundle_id, type = 'ios-development') {
     return path.join(PROFILES_DIR, path.basename(bundle_id), `${type}.mobileprovision`)
 }
 
+// Thrown by ensureBundleId when Apple has the bundle id for another team.
+class BundleIdTaken extends Error {}
+
+// Finds the bundle id in the team, or registers it, named after appName: Apple takes only letters,
+// digits and spaces in the name. Bundle ids are unique in all of Apple, so another team may have
+// it; then onTaken(bundle_id, message) gives another one to try, and without onTaken it fails.
+// Returns { resource, registered, bundleId }, bundleId being the one it ended with.
+async function ensureBundleId(token, bundle_id, { spinner, appName, onTaken }) {
+    for (let current = bundle_id; ;) {
+        const found = await spinner(`Looking for ${current} in Apple`, async () => {
+            const candidates = await api(
+                token,
+                'GET',
+                `/bundleIds?filter[identifier]=${encodeURIComponent(current)}&limit=200`,
+            )
+            // The filter also matches ids that only start with it.
+            return candidates.find((candidate) => candidate.attributes.identifier === current)
+        })
+        if (found) return { resource: found, registered: false, bundleId: current }
+        try {
+            const resource = await spinner(`Registering ${current}`, async () => {
+                try {
+                    return await api(token, 'POST', '/bundleIds', {
+                        type: 'bundleIds',
+                        attributes: {
+                            identifier: current,
+                            name: (appName || current).replace(/[^A-Za-z0-9 ]+/g, ' ').trim(),
+                            platform: 'IOS',
+                        },
+                    })
+                } catch (error) {
+                    if (/is not available/.test(error.message)) throw new BundleIdTaken()
+                    throw error
+                }
+            })
+            return { resource, registered: true, bundleId: current }
+        } catch (error) {
+            if (!(error instanceof BundleIdTaken)) throw error
+            const message = `${current} is taken in Apple, where bundle ids are unique.`
+            if (!onTaken) fail(`${message} Pick another one.`)
+            current = await onTaken(current, message)
+        }
+    }
+}
+
 // Creates the development profile of an app, and saves it where profilePath says. It has every
 // development certificate of the team that has not expired, so it signs with the identity of any
 // of its developers, and every iOS device the team has registered. The bundle id is registered
 // first when the team does not have it. A profile uno made before for the app, which has the same
-// name, is deleted first: a new one picks up the certificates and devices added since.
-// Returns { path, bundleRegistered, certificates, devices, expires }.
-export async function createDevelopmentProfile(credentials, bundle_id, { spinner }) {
+// name, is deleted first: a new one picks up the certificates and devices added since. appName
+// names the bundle id when it is registered, and onTaken gives another one when it is taken (see
+// ensureBundleId). Returns { path, bundleId, bundleRegistered, certificates, devices, expires },
+// bundleId being the one the profile is for.
+export async function createDevelopmentProfile(
+    credentials,
+    bundle_id,
+    { spinner, appName, onTaken },
+) {
     const token = createToken(credentials)
-    const name = `uno ${bundle_id} development`
-
-    let registered = false
-    const bundle = await spinner(`Looking for ${bundle_id} in Apple`, async () => {
-        const found = await api(
-            token,
-            'GET',
-            `/bundleIds?filter[identifier]=${encodeURIComponent(bundle_id)}&limit=200`,
-        )
-        // The filter also matches ids that only start with it.
-        return found.find((candidate) => candidate.attributes.identifier === bundle_id)
-    })
-    const bundle_resource =
-        bundle ??
-        (await spinner(`Registering ${bundle_id}`, async () => {
-            registered = true
-            return api(token, 'POST', '/bundleIds', {
-                type: 'bundleIds',
-                attributes: { identifier: bundle_id, name: bundle_id, platform: 'IOS' },
-            })
-        }))
+    const {
+        resource: bundle_resource,
+        registered,
+        bundleId,
+    } = await ensureBundleId(token, bundle_id, { spinner, appName, onTaken })
+    const name = `uno ${bundleId} development`
 
     const now = new Date()
     const certificates = (await api(token, 'GET', '/certificates?limit=200')).filter(
@@ -628,13 +664,14 @@ export async function createDevelopmentProfile(credentials, bundle_id, { spinner
         })
     })
 
-    const saved_path = profilePath(bundle_id)
+    const saved_path = profilePath(bundleId)
     await credentialsDir(path.dirname(saved_path))
     await writeFile(saved_path, Buffer.from(profile.attributes.profileContent, 'base64'), {
         mode: 0o600,
     })
     return {
         path: saved_path,
+        bundleId,
         bundleRegistered: registered,
         certificates: certificates.length,
         devices: devices.length,
