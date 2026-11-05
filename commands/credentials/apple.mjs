@@ -678,3 +678,34 @@ export async function createDevelopmentProfile(
         expires: profile.attributes.expirationDate?.slice(0, 10),
     }
 }
+
+// The kinds of identity that sign iOS apps; the keychain may also have ones for macOS.
+const IOS_IDENTITY = /^(Apple|iPhone) (Development|Developer|Distribution):/
+
+// The valid code signing identities of the keychain that sign iOS apps, as options of the
+// --identity of uno build and uno run: their names, which codesign takes, or their SHA-1 when
+// two have the same name. Looked up once, and only when asked or checked. Without any, it stops
+// and says how to make one: the keychain may not exist, be empty or not be readable here.
+let identities
+export function signingIdentities() {
+    if (identities) return identities
+    const result = spawnSync('security', ['find-identity', '-v', '-p', 'codesigning'], {
+        encoding: 'utf8',
+    })
+    const found = [...(result.stdout ?? '').matchAll(/^\s*\d+\)\s+([0-9A-F]{40})\s+"(.+)"$/gm)]
+        .map(([, hash, name]) => ({ hash, name }))
+        .filter(({ name }) => IOS_IDENTITY.test(name))
+    // --identity also takes the SHA-1, which "uno credentials" prints.
+    const repeated = (name) => found.filter((identity) => identity.name === name).length > 1
+    identities = found.map(({ hash, name }) =>
+        repeated(name)
+            ? { value: hash, label: name, hint: hash.slice(0, 8) }
+            : { value: name, aliases: [hash] },
+    )
+    if (identities.length === 0) {
+        fail(
+            'There is no signing identity for iOS in the keychain. Create one with: uno credentials ios --action identity',
+        )
+    }
+    return identities
+}

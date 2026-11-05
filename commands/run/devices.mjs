@@ -1,0 +1,84 @@
+// The devices an iOS app can run on: the available simulators, from simctl, and the iPhones and
+// iPads that are connected, by cable or on the local network, from devicectl. Used by uno run to
+// ask where to run, and by run/ios.mjs to find the one given.
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+
+// Each one as { udid, name, kind, os, booted, type }: kind is simulator or device, os the
+// version of iOS, booted whether a simulator is running, and type iPhone or iPad. Booted
+// simulators first, then connected devices, then the other simulators by newest iOS.
+export function iosDevices() {
+    const order = (device) => (device.booted ? 0 : device.kind === 'device' ? 1 : 2)
+    return [...simulators(), ...connectedDevices()].sort(
+        (a, b) => order(a) - order(b) || compareVersions(b.os, a.os),
+    )
+}
+
+function compareVersions(a, b) {
+    const [x, y] = [a, b].map((version) => version.split('.').map(Number))
+    for (let index = 0; index < Math.max(x.length, y.length); index++) {
+        const difference = (x[index] ?? 0) - (y[index] ?? 0)
+        if (difference !== 0) return difference
+    }
+    return 0
+}
+
+// simctl names each runtime like com.apple.CoreSimulator.SimRuntime.iOS-26-5.
+function simulators() {
+    const result = spawnSync('xcrun', ['simctl', 'list', 'devices', 'available', '--json'], {
+        encoding: 'utf8',
+    })
+    if (result.status !== 0) return []
+    const found = []
+    for (const [runtime, devices] of Object.entries(JSON.parse(result.stdout).devices)) {
+        const match = /\.iOS-(\d+)-(\d+)$/.exec(runtime)
+        if (!match) continue
+        for (const device of devices) {
+            found.push({
+                udid: device.udid,
+                name: device.name,
+                kind: 'simulator',
+                os: `${match[1]}.${match[2]}`,
+                booted: device.state === 'Booted',
+                type: device.name.startsWith('iPad') ? 'iPad' : 'iPhone',
+            })
+        }
+    }
+    return found
+}
+
+// devicectl lists the devices paired with this Mac, and the simulators too: only the physical
+// ones it can reach now are kept. It only writes JSON to a file while it shows its table.
+function connectedDevices() {
+    const work_dir = mkdtempSync(path.join(tmpdir(), 'uno-devices-'))
+    const json_path = path.join(work_dir, 'devices.json')
+    try {
+        const result = spawnSync(
+            'xcrun',
+            ['devicectl', 'list', 'devices', '--json-output', json_path],
+            { encoding: 'utf8' },
+        )
+        if (result.status !== 0) return []
+        return JSON.parse(readFileSync(json_path, 'utf8'))
+            .result.devices.filter(
+                (device) =>
+                    device.hardwareProperties?.reality === 'physical' &&
+                    device.hardwareProperties?.platform === 'iOS' &&
+                    device.connectionProperties?.tunnelState === 'connected',
+            )
+            .map((device) => ({
+                udid: device.hardwareProperties.udid,
+                name: device.deviceProperties?.name ?? device.hardwareProperties.udid,
+                kind: 'device',
+                os: device.deviceProperties?.osVersionNumber ?? '',
+                booted: false,
+                type: device.hardwareProperties.deviceType,
+            }))
+    } catch {
+        return []
+    } finally {
+        rmSync(work_dir, { recursive: true, force: true })
+    }
+}

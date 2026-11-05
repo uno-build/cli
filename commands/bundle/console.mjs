@@ -32,8 +32,11 @@ export function runNativeConsole(cwd, command, args, env) {
     pipeLines(child.stdout, process.stdout, transform)
     pipeLines(child.stderr, process.stderr, transform)
     // Ctrl+C also reaches the child, which closes the app; wait for it to exit instead of dying first.
-    process.on('SIGINT', () => {})
-    child.on('close', (status) => process.exit(status ?? 0))
+    // Closing the app that way is how it is meant to end, so it is not a failure, whatever the
+    // child exits with.
+    let interrupted = false
+    process.on('SIGINT', () => (interrupted = true))
+    child.on('close', (status) => process.exit(interrupted ? 0 : (status ?? 0)))
 }
 
 // A time in milliseconds since the epoch as hh:mm:ss.mmm of the local time, dimmed.
