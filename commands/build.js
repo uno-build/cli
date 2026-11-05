@@ -51,7 +51,7 @@ async function main() {
         argv: firstAsFlag(process.argv.slice(2), 'platform'),
     })
     // Above the questions, in the gutter defineArgs fitted to their badges.
-    console.log(`${section('Building...')}\n`)
+    console.log(`${section('build', { background: 'lilac', bold: true })}\n`)
     const args = await resolveQuestions(ARGS, flags, { printCommand: false })
     // The steps of the build go apart from the questions.
     if (wasAsked(args)) console.log()

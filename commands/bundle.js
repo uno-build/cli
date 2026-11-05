@@ -75,7 +75,9 @@ async function main() {
     const platform_args = platforms.map((platform) => resolveBundleArgs(uno_config, platform))
 
     // Each bundle runs in its own process and prints its rows under the section, in this gutter.
-    if (!auto) console.log(`${section('Bundling...')}\n`)
+    if (!auto) {
+        console.log(`${section('bundle', { background: 'lilac', bold: true })}\n`)
+    }
     const start = performance.now()
     for (const [index, bundle_args] of platform_args.entries()) {
         // The bundler's report goes to stdout, left out with --auto; its errors always show.

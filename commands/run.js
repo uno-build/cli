@@ -100,7 +100,7 @@ async function main() {
             'Builds the app, installs it on a simulator or a device and launches it, with its console.',
         argv: firstAsFlag(process.argv.slice(2), 'platform'),
     })
-    console.log(`${section('Running...')}\n`)
+    console.log(`${section('run', { background: 'lilac', bold: true })}\n`)
     const args = await resolveQuestions(ARGS, flags, { printCommand: false })
     if (wasAsked(args)) console.log()
 
