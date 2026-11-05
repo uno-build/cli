@@ -1,6 +1,6 @@
-// The arguments uno build and uno run share: the signing of a device build, and the config file.
-// Each command says when the build is for a device, which they ask differently: build with its
-// target, run with the device it runs on.
+// The arguments of uno build: the signing of a device build, with an identity and a profile, as
+// on CI; and the config file, which uno run takes too. uno run signs with the team of Xcode
+// instead (see run.js).
 import { existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { signingIdentities } from '../credentials/apple.mjs'

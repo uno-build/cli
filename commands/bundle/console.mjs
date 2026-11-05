@@ -12,7 +12,9 @@ import { ansi, colorize } from './shared.mjs'
 const RECORD_SEPARATOR = '\x1e'
 const COLORS = { warn: ansi.yellow, error: ansi.red }
 
-export function runNativeConsole(cwd, command, args, env) {
+// failureHint, when given, takes the stderr of the command when it fails and returns a line that
+// says what to do about it, or undefined.
+export function runNativeConsole(cwd, command, args, env, { failureHint } = {}) {
     const render = createMessageRenderer(cwd)
     const transform = (line) => {
         const record_start = line.indexOf(RECORD_SEPARATOR)
@@ -31,12 +33,19 @@ export function runNativeConsole(cwd, command, args, env) {
     const child = spawn(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
     pipeLines(child.stdout, process.stdout, transform)
     pipeLines(child.stderr, process.stderr, transform)
+    let stderr = ''
+    child.stderr.on('data', (data) => (stderr = (stderr + data).slice(-65536)))
     // Ctrl+C also reaches the child, which closes the app; wait for it to exit instead of dying first.
     // Closing the app that way is how it is meant to end, so it is not a failure, whatever the
     // child exits with.
     let interrupted = false
     process.on('SIGINT', () => (interrupted = true))
-    child.on('close', (status) => process.exit(interrupted ? 0 : (status ?? 0)))
+    child.on('close', (status) => {
+        if (interrupted) process.exit(0)
+        const hint = status ? failureHint?.(stderr) : undefined
+        if (hint) console.error(`\n${colorize(hint, ansi.yellow)}\n`)
+        process.exit(status ?? 0)
+    })
 }
 
 // A time in milliseconds since the epoch as hh:mm:ss.mmm of the local time, dimmed.

@@ -252,7 +252,7 @@ async function main() {
     const path = relative(process.cwd(), dir)
     const cd = /[\s'"]/.test(path) ? `'${path.replaceAll("'", `'\\''`)}'` : path
     if (cd) console.log(command(`cd ${cd}`))
-    console.log(command('uno dev'))
+    console.log(command('uno run'))
     console.log('')
 }
 
