@@ -3,7 +3,8 @@
 // The uno framework comes from the runtime release that matches @uno.build/runtime, cached in ~/.uno/runtime.
 // "uno build ios" runs it through commands/build.js, which passes its gutter in UNO_GUTTER.
 //
-// Usage: node commands/build/ios.mjs [--target simulator|device] [--identity <name> --profile <file>]
+// Usage: node commands/build/ios.mjs [--target simulator|device]
+//                                    [--identity <name> | --identity-p12 <file>] [--profile <file>]
 //                                    [--config <file>]
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -18,10 +19,11 @@ import { fail, run } from '../../lib/args.js'
 import { spinner } from '../../lib/spinner.js'
 import { badge, colorize, colors, row, success } from '../../lib/style.js'
 import { hermesBytecodePath, loadUnoConfig, resolveBundleArgs } from '../bundle/config.mjs'
+import { p12Password, withP12Identity } from '../credentials/apple.mjs'
 
 const cwd = process.cwd()
 const USAGE =
-    'Usage: node commands/build/ios.mjs [--target simulator|device] [--identity <name> --profile <file>] [--config <file>]'
+    'Usage: node commands/build/ios.mjs [--target simulator|device] [--identity <name> | --identity-p12 <file>] [--profile <file>] [--config <file>]'
 const bundleScript = path.join(
     path.dirname(fileURLToPath(import.meta.url)),
     '..',
@@ -230,9 +232,26 @@ async function signApp(app_path, options, entitlements_path) {
     }
 
     await cp(path.resolve(cwd, options.profile), path.join(app_path, 'embedded.mobileprovision'))
-    const sign = ['-f', '-s', options.identity, '--timestamp=none']
-    await exec('codesign', [...sign, framework_path])
-    await exec('codesign', [...sign, '--entitlements', entitlements_path, app_path])
+    const sign = async (identity, keychain) => {
+        const args = [
+            '-f',
+            '-s',
+            identity,
+            ...(keychain ? ['--keychain', keychain] : []),
+            '--timestamp=none',
+        ]
+        await exec('codesign', [...args, framework_path])
+        await exec('codesign', [...args, '--entitlements', entitlements_path, app_path])
+    }
+    // An identity of the keychains of the user, or the one of a .p12 in a keychain of its own.
+    if (options['identity-p12']) {
+        const p12_path = path.resolve(cwd, options['identity-p12'])
+        await withP12Identity(p12_path, p12Password(p12_path), ({ keychain, identity }) =>
+            sign(identity, keychain),
+        )
+    } else {
+        await sign(options.identity)
+    }
     await rm(entitlements_path)
 }
 
@@ -403,7 +422,9 @@ async function buildApp(uno_config, options, framework_path, bundle_path) {
     })
 
     const signer =
-        options.target === 'device' ? ` ${colorize(`(${options.identity})`, colors.dim)}` : ''
+        options.target === 'device'
+            ? ` ${colorize(`(${options['identity-p12'] ? path.basename(options['identity-p12']) : options.identity})`, colors.dim)}`
+            : ''
     await spinner(`Signing${signer}`, async () => {
         // Keeps the debug symbols apart, in the dSYM that symbolicates crash reports, before stripping them from the app.
         const app_dsym_path = path.join(build_dir, `${name}.app.dSYM`)
@@ -426,6 +447,7 @@ function parseOptions() {
                 config: { type: 'string', default: 'uno.config.json' },
                 target: { type: 'string', default: 'simulator' },
                 identity: { type: 'string' },
+                'identity-p12': { type: 'string' },
                 profile: { type: 'string' },
             },
         }).values
@@ -435,11 +457,15 @@ function parseOptions() {
     if (!(options.target in TARGETS)) {
         fail(`Invalid target: ${options.target} (options: ${Object.keys(TARGETS).join(', ')})`)
     }
-    if (options.target === 'device' && (!options.identity || !options.profile)) {
-        fail(`A device build needs --identity and --profile.\n${USAGE}`)
+    if (options.identity && options['identity-p12']) {
+        fail('Pass --identity or --identity-p12, not both.')
     }
-    if (options.target === 'simulator' && (options.identity || options.profile)) {
-        fail('--identity and --profile only apply with --target device.')
+    const identity = options.identity || options['identity-p12']
+    if (options.target === 'device' && (!identity || !options.profile)) {
+        fail(`A device build needs --identity (or --identity-p12) and --profile.\n${USAGE}`)
+    }
+    if (options.target === 'simulator' && (identity || options.profile)) {
+        fail('--identity, --identity-p12 and --profile only apply with --target device.')
     }
     return options
 }

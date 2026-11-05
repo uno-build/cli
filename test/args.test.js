@@ -5,8 +5,10 @@ import {
     commandLine,
     defineArgs,
     fail,
+    firstAsFlag,
     parseFlags,
     resolveQuestions,
+    wasAsked,
 } from '../lib/args.js'
 import { fitGutter, textIndent } from '../lib/style.js'
 import { BACKSPACE, CTRL_C, DOWN, fakeStdout, keys, plain } from './helpers.js'
@@ -450,6 +452,59 @@ describe('commandLine', () => {
     })
 })
 
+describe('firstAsFlag', () => {
+    test('takes a first argument that is not a flag as the flag given', () => {
+        assert.deepEqual(firstAsFlag(['ios', '--auto'], 'platform'), [
+            '--platform',
+            'ios',
+            '--auto',
+        ])
+    })
+
+    test('leaves the arguments as they are when the first is a flag, or there is none', () => {
+        assert.deepEqual(firstAsFlag(['--platform', 'ios'], 'platform'), ['--platform', 'ios'])
+        assert.deepEqual(firstAsFlag([], 'platform'), [])
+    })
+})
+
+describe('options as a function', () => {
+    const FOUND = {
+        engine: {
+            description: 'The engine',
+            options: () => [{ value: 'three', label: 'Three.js' }, 'pixi'],
+        },
+    }
+
+    test('are asked as a select', async () => {
+        const { args } = await resolve([], { args: FOUND, stdin: keys(`${DOWN}\r`) })
+        assert.equal(args.engine, 'pixi')
+    })
+
+    test('check the flags', async () => {
+        const { args } = await resolve(['--engine', 'pixi'], { args: FOUND })
+        assert.equal(args.engine, 'pixi')
+        await rejects(resolve(['--engine', 'babylon'], { args: FOUND }), /options: three, pixi/)
+    })
+
+    test('take the aliases of an option as flags', async () => {
+        const args = {
+            engine: {
+                description: 'The engine',
+                options: () => [{ value: 'three', aliases: ['3'] }],
+            },
+        }
+        const { args: resolved } = await resolve(['--engine', '3'], { args })
+        assert.equal(resolved.engine, '3')
+    })
+
+    test('are not called for --help, nor listed in it', async () => {
+        let calls = 0
+        const args = { engine: { description: 'The engine', options: () => (calls++, ['three']) } }
+        await rejects(resolve(['--help'], { args }), /--engine <value>  The engine\n/, 0)
+        assert.equal(calls, 0)
+    })
+})
+
 describe('ask: false', () => {
     const NEVER_ASKED = {
         engine: { description: 'The engine', options: ['three', 'pixi'], default: 'three' },
@@ -500,6 +555,33 @@ describe('ask: false', () => {
             stdout: given,
         })
         assert.equal(printedCommand(given), '$ uno test --engine three --config other.json')
+    })
+
+    test('can be a function of the arguments above it', async () => {
+        const args = {
+            ...NEVER_ASKED,
+            config: { ...NEVER_ASKED.config, ask: (answers) => answers.engine === 'pixi' },
+        }
+        // With three it is not asked; with pixi it is, and the default is filled in.
+        const three = await resolve(['--engine', 'three'], { args })
+        assert.equal(three.args.config, 'uno.config.json')
+        const pixi = await resolve(['--engine', 'pixi'], { args, stdin: keys('\r') })
+        assert.equal(pixi.args.config, 'uno.config.json')
+        const stdin = keys()
+        stdin.isTTY = false
+        await rejects(resolve(['--engine', 'pixi'], { args, stdin }), /no terminal to ask --config/)
+    })
+
+    test('can be async', async () => {
+        const args = {
+            ...NEVER_ASKED,
+            config: { ...NEVER_ASKED.config, ask: async (answers) => answers.engine === 'pixi' },
+        }
+        const three = await resolve(['--engine', 'three'], { args })
+        assert.equal(three.args.config, 'uno.config.json')
+        assert.equal(wasAsked(three.args), false)
+        const pixi = await resolve(['--engine', 'pixi'], { args, stdin: keys('\r') })
+        assert.equal(wasAsked(pixi.args), true)
     })
 
     test('the command line is not printed when only it was left out', async () => {
