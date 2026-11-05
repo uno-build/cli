@@ -16,6 +16,7 @@ import { CommandError, defineArgs, fail, parseFlags, resolveQuestions, run } fro
 import { spinner } from '../lib/spinner.js'
 import { slug } from '../lib/text.js'
 import { colorize, colors, command, indented, section, success } from '../lib/style.js'
+import { writeXcodeEnv } from './build/xcode.mjs'
 
 // The project goes in a new directory or an empty one, such as "." for the current directory.
 function checkDir(dir) {
@@ -91,7 +92,11 @@ const UI_PACKAGES = {
 
 const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'basic')
 // Template files with {{name}}, {{executable}} and {{app-id}} placeholders.
-const TEMPLATED_FILES = ['platforms/ios/Info.plist']
+const TEMPLATED_FILES = [
+    'platforms/ios/Info.plist',
+    'platforms/ios/App.xcodeproj/project.pbxproj',
+    'platforms/ios/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme',
+]
 
 // The uno packages, installed by name with npm install, which saves each one pinned to its
 // current version (^x.y.z). @uno.build/ui only goes with a UI.
@@ -193,6 +198,8 @@ function copyTemplate(dir, executable, args) {
     for (const [file, content] of Object.entries(generatedFiles(args))) {
         writeFileSync(join(dir, file), content)
     }
+    // So that App.xcodeproj builds in Xcode from the start, before any uno command.
+    writeXcodeEnv(dir)
 }
 
 async function main() {

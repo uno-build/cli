@@ -21,6 +21,7 @@ import { fail, run } from '../../lib/args.js'
 import { spinner } from '../../lib/spinner.js'
 import { colorize, colors, row, success } from '../../lib/style.js'
 import { loadUnoConfig } from '../bundle/config.mjs'
+import { profilePath } from '../credentials/apple.mjs'
 import { runNativeConsole } from '../bundle/console.mjs'
 import { iosDevices } from './devices.mjs'
 
@@ -56,14 +57,9 @@ function infoPlist(key) {
     return exec('plutil', ['-extract', key, 'raw', INFO_PLIST])
 }
 
-// The UDIDs a provisioning profile lets install the app, from the one embedded in the app.
-async function provisionedDevices(app_path) {
-    const decoded = await exec('security', [
-        'cms',
-        '-D',
-        '-i',
-        path.join(app_path, 'embedded.mobileprovision'),
-    ])
+// The UDIDs a provisioning profile lets install the app.
+async function provisionedDevices(profile_path) {
+    const decoded = await exec('security', ['cms', '-D', '-i', profile_path])
     const result = spawnSync('plutil', ['-extract', 'ProvisionedDevices', 'json', '-o', '-', '-'], {
         input: decoded,
         encoding: 'utf8',
@@ -129,14 +125,22 @@ async function waitUntilUnlocked(device) {
     )
 }
 
-// A device only installs an app whose profile has its UDID: devicectl would fail with an error
-// that does not say so.
+// A device only installs an app whose profile has its UDID, and devicectl would fail with an
+// error that does not say so: the profile the build will sign with, --profile or the one of uno
+// credentials, is checked before building, so it fails before the wait. Without a profile it
+// is left to the build, which says how to make one.
+async function checkDeviceInProfile(device, options, bundle_id) {
+    const profile_path = options.profile
+        ? path.resolve(cwd, options.profile)
+        : profilePath(bundle_id)
+    if (!existsSync(profile_path)) return
+    if ((await provisionedDevices(profile_path)).includes(device.udid)) return
+    fail(
+        `${device.name} (${device.udid}) is not in the provisioning profile of the app. Register it in the team, in Xcode by running any app on it or at developer.apple.com → Devices, then make the profile again with: uno credentials ios --action profile`,
+    )
+}
+
 async function runOnDevice(device, app_path, bundle_id) {
-    if (!(await provisionedDevices(app_path)).includes(device.udid)) {
-        fail(
-            `${device.name} (${device.udid}) is not in the provisioning profile of the app. Register it in the team, in Xcode by running any app on it or at developer.apple.com → Devices, then make the profile again with: uno credentials ios --action profile`,
-        )
-    }
     await spinner(`Installing on ${device.name}`, () =>
         exec('xcrun', ['devicectl', 'device', 'install', 'app', '--device', device.udid, app_path]),
     )
@@ -187,6 +191,9 @@ async function main() {
     const device = iosDevices().find((candidate) => candidate.udid === options.device)
     if (!device) fail(`There is no iOS simulator or connected device ${options.device}.\n${USAGE}`)
 
+    const bundle_id = await infoPlist('CFBundleIdentifier')
+    if (device.kind === 'device') await checkDeviceInProfile(device, options, bundle_id)
+
     // The build prints its own steps and its Completed line.
     const { device: _device, ...build_options } = options
     const build_args = Object.entries(build_options)
@@ -197,7 +204,6 @@ async function main() {
 
     const uno_config = loadUnoConfig(cwd, options.config)
     const name = await infoPlist('CFBundleExecutable')
-    const bundle_id = await infoPlist('CFBundleIdentifier')
     const app_path = path.join(cwd, uno_config.dist, 'build/ios', device.kind, `${name}.app`)
     if (!existsSync(app_path)) fail(`The build did not leave ${path.relative(cwd, app_path)}.`)
 
