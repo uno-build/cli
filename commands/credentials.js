@@ -3,7 +3,8 @@
 // with the arguments as flags. They are kept in ~/.uno/credentials; "uno build" uses them.
 // "uno credentials --help" lists the options, generated from ARGS.
 //
-// Usage: uno credentials [ios] [--action identity] [--type development|distribution]
+// Usage: uno credentials [ios] [--action identity|revoke|forget] [--type development|distribution]
+//                        [--identity <id|sha1|name>] [--confirm yes]
 //                        [--asc-issuer-id <id> --asc-key-id <id> --asc-key <file.p8>] [--auto]
 import { spawnSync } from 'node:child_process'
 import { dirname, join, relative } from 'node:path'
@@ -24,13 +25,14 @@ import {
     checkKey,
     defaultCredentials,
     findKey,
+    hasSavedKey,
     savedCredentials,
 } from './credentials/apple.mjs'
 
 const PLATFORMS = join(dirname(fileURLToPath(import.meta.url)), 'credentials')
 
 // The actions that call the App Store Connect API, and so need its key.
-const API_ACTIONS = new Set(['identity'])
+const API_ACTIONS = new Set(['identity', 'revoke'])
 const needsKey = (args) => API_ACTIONS.has(args.action)
 
 // Whether the key needs its key id and .p8 asked: not when it is saved, nor when the .p8 in
@@ -68,7 +70,12 @@ export const ARGS = defineArgs({
     action: {
         badge: 'action',
         description: 'What should we do?',
-        options: [{ value: 'identity', label: 'Create an identity' }],
+        options: [
+            { value: 'identity', label: 'Create an identity' },
+            { value: 'revoke', label: 'Revoke an identity' },
+            // Only with a key saved, as there is nothing to forget without one.
+            { value: 'forget', label: 'Forget the App Store Connect key', when: hasSavedKey },
+        ],
         default: 'identity',
         when: (args) => args.platform === 'ios',
     },
@@ -89,6 +96,22 @@ export const ARGS = defineArgs({
         ],
         default: 'development',
         when: (args) => args.action === 'identity',
+    },
+    // Which identity to revoke, and the answer to "Revoke it?" or "Forget it?". Never asked here:
+    // the identities come from Apple, so the platform lists them, and asks both when they are not
+    // given.
+    identity: {
+        description: 'With --action revoke: the identity, as its certificate id, SHA-1 or name',
+        default: '',
+        ask: false,
+        when: (args) => args.action === 'revoke',
+    },
+    confirm: {
+        description: 'With --action revoke or forget: yes, to do it without asking',
+        default: '',
+        validate: (value) => ['', 'yes'].includes(value) || 'confirm only takes yes',
+        ask: false,
+        when: (args) => ['revoke', 'forget'].includes(args.action),
     },
     // The key of the App Store Connect API, made by the user in App Store Connect. It is asked
     // until it is saved, the first time Apple takes it; then it is the default and is not asked,
@@ -134,7 +157,9 @@ async function main() {
 
     // The platform prints its steps in this gutter, so they line up with the questions.
     const { platform, ...rest } = args
-    const script_args = Object.entries(rest).flatMap(([name, value]) => [`--${name}`, value])
+    const script_args = Object.entries(rest)
+        .filter(([, value]) => value !== '')
+        .flatMap(([name, value]) => [`--${name}`, value])
     const result = spawnSync(
         process.execPath,
         [join(PLATFORMS, `${platform}.mjs`), ...script_args],

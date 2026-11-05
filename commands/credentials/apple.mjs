@@ -11,7 +11,8 @@
 //   app-store-connect.json   the key id, the issuer id and the name of its .p8 in keys/
 //   keys/                    the .p8 keys of App Store Connect, copied there when saved
 //   identities/              the identities uno creates, as <SHA-1>.p12 with <SHA-1>.password
-//   profiles/                the provisioning profiles, as <bundle id>/<type>.mobileprovision
+//   profiles/                the provisioning profiles, as <bundle id>/<type>.mobileprovision,
+//                            like com.example.app/ios-development.mobileprovision
 //   certificates/            the public certificates of Apple, like its intermediate one;
 //                            never one of ours, which go with their key in identities/
 import { createHash, randomBytes, sign } from 'node:crypto'
@@ -30,6 +31,7 @@ const KEYS_DIR = path.join(APPLE_DIR, 'keys')
 // Where the identities uno creates are kept as .p12 files, to take them to another machine.
 export const IDENTITIES_DIR = path.join(APPLE_DIR, 'identities')
 const WWDR_PATH = path.join(APPLE_DIR, 'certificates/AppleWWDRCAG3.cer')
+const PROFILES_DIR = path.join(APPLE_DIR, 'profiles')
 // What each type of identity is called, and the type of certificate the API makes for it.
 export const IDENTITY_TYPES = {
     development: { name: 'Apple Development', certificateType: 'DEVELOPMENT' },
@@ -137,16 +139,16 @@ async function credentialsDir(dir) {
 }
 
 // Saves the key of App Store Connect, with a copy of its .p8 in keys/, so it keeps working
-// when the project it came from, or its secret folder, is gone. Returns the saved key.
+// when the project it came from, or its secret folder, is gone. Returns the saved key, with
+// copied true when the .p8 was copied now, false when it was already there.
 export async function saveCredentials({ keyId, issuerId, keyPath }) {
     const key_file = `AuthKey_${keyId}.p8`
     const key_path = path.join(await credentialsDir(KEYS_DIR), key_file)
-    if (expandHome(keyPath) !== key_path) {
-        await writeFile(key_path, await readFile(expandHome(keyPath)), { mode: 0o600 })
-    }
+    const copied = expandHome(keyPath) !== key_path
+    if (copied) await writeFile(key_path, await readFile(expandHome(keyPath)), { mode: 0o600 })
     const saved = { keyId, issuerId, keyFile: key_file }
     await writeFile(CREDENTIALS_PATH, `${JSON.stringify(saved, null, 4)}\n`, { mode: 0o600 })
-    return { keyId, issuerId, keyPath: key_path }
+    return { keyId, issuerId, keyPath: key_path, copied }
 }
 
 // A token for the API, signed with the .p8 and valid for 20 minutes, the most Apple allows.
@@ -307,11 +309,11 @@ export async function withP12Identity(p12_path, password, task) {
 }
 
 // Creates a certificate of the type given (development or distribution, see IDENTITY_TYPES)
-// for a new key, and adds both to the default keychain
-// (the login one), where codesign can use them. Returns { hash, name, p12 } of the identity: its
-// SHA-1, which codesign takes, its name, and the .p12 it is also kept in, in ~/.uno/identities
-// with its password next to it, to take it to another machine, like a build server. The key of
-// App Store Connect is saved once Apple takes it.
+// for a new key, and adds both to the default keychain (the login one), where codesign can use
+// them. The key of App Store Connect is saved once Apple takes it. Returns { hash, name, p12,
+// key }: the SHA-1 of the identity, which codesign takes, its name, the .p12 it is also kept in,
+// in identities/ with its password next to it, to take it to another machine like a build
+// server, and the key as saveCredentials returns it.
 //
 // Without its key the certificate is of no use, and a team may only have a few, so when a step
 // after creating it fails, it is revoked.
@@ -339,7 +341,7 @@ export async function createIdentity(type, credentials, { spinner }) {
                 attributes: { certificateType, csrContent: csr },
             })
         })
-        await saveCredentials(credentials)
+        const key = await saveCredentials(credentials)
 
         const der = Buffer.from(certificate.attributes.certificateContent, 'base64')
         const hash = createHash('sha1').update(der).digest('hex').toUpperCase()
@@ -414,7 +416,7 @@ export async function createIdentity(type, credentials, { spinner }) {
             })
         })
 
-        return { hash, name, p12: path.join(IDENTITIES_DIR, `${hash}.p12`) }
+        return { hash, name, p12: path.join(IDENTITIES_DIR, `${hash}.p12`), key }
     } catch (error) {
         if (certificate) await revokeCertificate(token, certificate, spinner)
         throw error
@@ -442,4 +444,200 @@ async function revokeCertificate(token, certificate, spinner) {
 export function checkKey(file) {
     if (!existsSync(expandHome(file))) return `App Store Connect key not found: ${file}`
     return file.endsWith('.p8') ? true : `Not a .p8 file: ${file}`
+}
+
+// The types of certificate that are signing identities for apps, the unified ones and the old
+// ones of iOS.
+const IDENTITY_CERTIFICATE_TYPES = new Set([
+    'DEVELOPMENT',
+    'DISTRIBUTION',
+    'IOS_DEVELOPMENT',
+    'IOS_DISTRIBUTION',
+])
+
+// The identities of the team in Apple, as { id, name, type, expires, hash, onThisMac, inP12 }:
+// the certificate id, the name codesign shows, its type, when it expires, its SHA-1, whether its
+// identity, with its key, is in a keychain of this Mac, and whether it is in a .p12 of
+// identities/. Without its key in a keychain, the certificate cannot sign here; where else it
+// may be, another Mac or a .p12 somewhere, cannot be known from here.
+export async function listIdentities(credentials) {
+    const token = createToken(credentials)
+    const certificates = await api(token, 'GET', '/certificates?limit=200')
+    const here = new Set(await identityHashes({ valid: false }))
+    const work_dir = await mkdtemp(path.join(tmpdir(), 'uno-certificates-'))
+    try {
+        const identities = []
+        for (const certificate of certificates) {
+            const { certificateType, certificateContent, expirationDate } = certificate.attributes
+            if (!IDENTITY_CERTIFICATE_TYPES.has(certificateType)) continue
+            const der = Buffer.from(certificateContent, 'base64')
+            const hash = createHash('sha1').update(der).digest('hex').toUpperCase()
+            // The name of the certificate in Apple leaves out what tells two apart, like the key
+            // that made it; the subject has it.
+            const der_path = path.join(work_dir, `${certificate.id}.cer`)
+            await writeFile(der_path, der)
+            const subject = await exec(OPENSSL, [
+                'x509',
+                '-inform',
+                'DER',
+                '-in',
+                der_path,
+                '-noout',
+                '-subject',
+                '-nameopt',
+                'utf8,sep_multiline',
+            ])
+            identities.push({
+                id: certificate.id,
+                name: subject.match(/^\s*CN=(.+)$/m)?.[1] ?? certificate.attributes.name,
+                type: certificateType,
+                expires: expirationDate?.slice(0, 10),
+                hash,
+                onThisMac: here.has(hash),
+                inP12: existsSync(path.join(IDENTITIES_DIR, `${hash}.p12`)),
+            })
+        }
+        return identities
+    } finally {
+        await rm(work_dir, { recursive: true, force: true })
+    }
+}
+
+// Revokes an identity of listIdentities in Apple, and removes what is left of it here: the
+// certificate with its key from the keychain, and its .p12 and .password in identities/.
+// Each step is a spinner of its own.
+export async function revokeIdentity(credentials, identity, { spinner }) {
+    const token = createToken(credentials)
+    await spinner('Revoking it in Apple', () =>
+        api(token, 'DELETE', `/certificates/${identity.id}`),
+    )
+    if (identity.onThisMac) {
+        await spinner('Removing it from the keychain', () =>
+            exec('security', ['delete-identity', '-Z', identity.hash]),
+        )
+    }
+    const files = ['p12', 'password']
+        .map((extension) => path.join(IDENTITIES_DIR, `${identity.hash}.${extension}`))
+        .filter((file) => existsSync(file))
+    if (files.length > 0) {
+        await spinner('Removing its .p12', async () => {
+            for (const file of files) await rm(file)
+        })
+    }
+}
+
+// Whether a key of App Store Connect is saved, even one whose .p8 is gone: there is something
+// to forget.
+export function hasSavedKey() {
+    return existsSync(CREDENTIALS_PATH)
+}
+
+// The key id of the saved key, even one whose .p8 is gone, or undefined.
+export function savedKeyId() {
+    try {
+        return JSON.parse(readFileSync(CREDENTIALS_PATH, 'utf8')).keyId
+    } catch {
+        return undefined
+    }
+}
+
+// Forgets the saved key of App Store Connect: its file and its copy of the .p8, also when one of
+// them is already gone. Only here: the API cannot revoke keys, which is done in App Store
+// Connect. Returns { keyId } of the key it forgot, or undefined when none was saved.
+export async function forgetCredentials() {
+    if (!existsSync(CREDENTIALS_PATH)) return undefined
+    let saved = {}
+    try {
+        saved = JSON.parse(readFileSync(CREDENTIALS_PATH, 'utf8'))
+    } catch {}
+    if (saved.keyFile) await rm(path.join(KEYS_DIR, path.basename(saved.keyFile)), { force: true })
+    await rm(CREDENTIALS_PATH, { force: true })
+    return { keyId: saved.keyId }
+}
+
+// Where uno keeps the provisioning profile of an app and a type:
+// profiles/<bundle id>/<type>.mobileprovision.
+export function profilePath(bundle_id, type = 'ios-development') {
+    return path.join(PROFILES_DIR, path.basename(bundle_id), `${type}.mobileprovision`)
+}
+
+// Creates the development profile of an app, and saves it where profilePath says. It has every
+// development certificate of the team that has not expired, so it signs with the identity of any
+// of its developers, and every iOS device the team has registered. The bundle id is registered
+// first when the team does not have it. A profile uno made before for the app, which has the same
+// name, is deleted first: a new one picks up the certificates and devices added since.
+// Returns { path, bundleRegistered, certificates, devices, expires }.
+export async function createDevelopmentProfile(credentials, bundle_id, { spinner }) {
+    const token = createToken(credentials)
+    const name = `uno ${bundle_id} development`
+
+    let registered = false
+    const bundle = await spinner(`Looking for ${bundle_id} in Apple`, async () => {
+        const found = await api(
+            token,
+            'GET',
+            `/bundleIds?filter[identifier]=${encodeURIComponent(bundle_id)}&limit=200`,
+        )
+        // The filter also matches ids that only start with it.
+        return found.find((candidate) => candidate.attributes.identifier === bundle_id)
+    })
+    const bundle_resource =
+        bundle ??
+        (await spinner(`Registering ${bundle_id}`, async () => {
+            registered = true
+            return api(token, 'POST', '/bundleIds', {
+                type: 'bundleIds',
+                attributes: { identifier: bundle_id, name: bundle_id, platform: 'IOS' },
+            })
+        }))
+
+    const now = new Date()
+    const certificates = (await api(token, 'GET', '/certificates?limit=200')).filter(
+        (certificate) =>
+            ['DEVELOPMENT', 'IOS_DEVELOPMENT'].includes(certificate.attributes.certificateType) &&
+            new Date(certificate.attributes.expirationDate) > now,
+    )
+    if (certificates.length === 0) {
+        fail('The team has no development certificate. Create an identity first.')
+    }
+    const devices = (await api(token, 'GET', '/devices?filter[status]=ENABLED&limit=200')).filter(
+        (device) => ['IOS', 'UNIVERSAL'].includes(device.attributes.platform),
+    )
+    if (devices.length === 0) {
+        fail('The team has no iOS device registered, and a development profile needs one.')
+    }
+
+    const profile = await spinner('Creating the development profile', async () => {
+        for (const old of await api(
+            token,
+            'GET',
+            `/profiles?filter[name]=${encodeURIComponent(name)}&limit=200`,
+        )) {
+            if (old.attributes.name === name) await api(token, 'DELETE', `/profiles/${old.id}`)
+        }
+        return api(token, 'POST', '/profiles', {
+            type: 'profiles',
+            attributes: { name, profileType: 'IOS_APP_DEVELOPMENT' },
+            relationships: {
+                bundleId: { data: { type: 'bundleIds', id: bundle_resource.id } },
+                certificates: {
+                    data: certificates.map(({ id }) => ({ type: 'certificates', id })),
+                },
+                devices: { data: devices.map(({ id }) => ({ type: 'devices', id })) },
+            },
+        })
+    })
+
+    const saved_path = profilePath(bundle_id)
+    await credentialsDir(path.dirname(saved_path))
+    await writeFile(saved_path, Buffer.from(profile.attributes.profileContent, 'base64'), {
+        mode: 0o600,
+    })
+    return {
+        path: saved_path,
+        bundleRegistered: registered,
+        certificates: certificates.length,
+        devices: devices.length,
+        expires: profile.attributes.expirationDate?.slice(0, 10),
+    }
 }

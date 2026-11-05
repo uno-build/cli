@@ -467,6 +467,26 @@ describe('firstAsFlag', () => {
     })
 })
 
+describe('options with when', () => {
+    const ARGS_WHEN = {
+        action: {
+            description: 'The action',
+            options: ['create', { value: 'forget', when: () => false }],
+            default: 'create',
+        },
+    }
+
+    test('leave out the options whose when is false', async () => {
+        await rejects(resolve(['--action', 'forget'], { args: ARGS_WHEN }), /options: create\)/)
+        const { args } = await resolve([], { args: ARGS_WHEN, stdin: keys(`${DOWN}\r`) })
+        assert.equal(args.action, 'create')
+    })
+
+    test('are all listed in --help', async () => {
+        await rejects(resolve(['--help'], { args: ARGS_WHEN }), /create, forget/, 0)
+    })
+})
+
 describe('options as a function', () => {
     const FOUND = {
         engine: {
