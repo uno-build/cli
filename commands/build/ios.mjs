@@ -19,7 +19,7 @@
 //                                    [--team <id> [--device <udid>]
 //                                     | --identity <name> | --identity-p12 <file>] [--profile <file>]
 //                                    [--config <file>]
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import { cp, mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
@@ -38,8 +38,6 @@ const USAGE =
 // Tools run in the project root.
 const exec = (command, args) => execIn(command, args, { cwd })
 const SOURCES_DIR = path.join(cwd, 'platforms/ios')
-const infoPlist = (key) =>
-    exec('plutil', ['-extract', key, 'raw', path.join(SOURCES_DIR, 'Info.plist')])
 const PROJECT_PATH = path.join(SOURCES_DIR, 'App.xcodeproj')
 const CONFIGURATION = 'Release'
 // What changes between the simulator and a device: the SDK, the destination of xcodebuild and
@@ -94,12 +92,21 @@ function signingArgs(options) {
     ]
 }
 
-async function buildApp(uno_config, options, build_dir, profile) {
+// The app Xcode built in its products folder: the newest one, since an app of an earlier name of
+// the project stays there. Its name is the one of the project, which Xcode gives the app.
+function builtApp(products_dir) {
+    const apps = existsSync(products_dir)
+        ? readdirSync(products_dir).filter((file) => file.endsWith('.app'))
+        : []
+    if (apps.length === 0) fail(`Xcode built no app in ${path.relative(cwd, products_dir)}.`)
+    const modified = (file) => statSync(path.join(products_dir, file)).mtimeMs
+    return apps.sort((a, b) => modified(b) - modified(a))[0]
+}
+
+async function buildApp(uno_config, options, build_dir) {
     const target_options = TARGETS[options.target]
     // Kept between builds, so that Xcode only builds again what changed.
     const derived_dir = path.join(cwd, uno_config.dist, 'build/ios/xcode')
-    const name = await infoPlist('CFBundleExecutable')
-    const app_path = path.join(build_dir, `${name}.app`)
 
     const details = [
         CONFIGURATION,
@@ -141,13 +148,16 @@ async function buildApp(uno_config, options, build_dir, profile) {
 
     // The app goes out of the folder of Xcode, with the dSYMs that symbolicate crash reports: the
     // one of the app, which Xcode makes, and the one of the framework, when the release has one.
+    // The build folder keeps only these, so that uno run finds the app in it.
     const products_dir = path.join(
         derived_dir,
         'Build/Products',
         `${CONFIGURATION}-${target_options.sdk}`,
     )
+    const app = builtApp(products_dir)
+    const app_path = path.join(build_dir, app)
     const dsyms = [
-        [path.join(products_dir, `${name}.app.dSYM`), `${name}.app.dSYM`],
+        [path.join(products_dir, `${app}.dSYM`), `${app}.dSYM`],
         [
             path.join(
                 SOURCES_DIR,
@@ -158,15 +168,26 @@ async function buildApp(uno_config, options, build_dir, profile) {
             'uno.framework.dSYM',
         ],
     ]
-    for (const file of [`${name}.app`, ...dsyms.map(([, file]) => file)]) {
-        await rm(path.join(build_dir, file), { recursive: true, force: true })
+    for (const file of readdirSync(build_dir)) {
+        if (file.endsWith('.app') || file.endsWith('.dSYM')) {
+            await rm(path.join(build_dir, file), { recursive: true, force: true })
+        }
     }
-    await cp(path.join(products_dir, `${name}.app`), app_path, { recursive: true })
+    await cp(path.join(products_dir, app), app_path, { recursive: true })
     for (const [from, file] of dsyms) {
         if (existsSync(from)) await cp(from, path.join(build_dir, file), { recursive: true })
     }
 
-    if (profile) {
+    // Signed with --identity: the profile is checked for the bundle id the app has, which Xcode
+    // wrote into its Info.plist from the project.
+    if (options.target === 'device' && !options.team) {
+        const bundle_id = await exec('plutil', [
+            '-extract',
+            'CFBundleIdentifier',
+            'raw',
+            path.join(app_path, 'Info.plist'),
+        ])
+        const profile = await signingProfile(options, bundle_id, build_dir)
         const signer = colorize(`(${signerName(options)})`, colors.dim)
         await spinner(`Signing ${signer}`, () => signApp(app_path, options, profile))
     }
@@ -233,16 +254,11 @@ async function main() {
     const uno_config = loadUnoConfig(cwd, options.config)
     const build_dir = path.join(cwd, uno_config.dist, 'build/ios', options.target)
     await mkdir(build_dir, { recursive: true })
-    // Before the bundle, so that a wrong or missing profile fails right away.
-    const profile =
-        options.target === 'device' && !options.team
-            ? await signingProfile(options, await infoPlist('CFBundleIdentifier'), build_dir)
-            : undefined
     // So that the project also builds in Xcode, with the node and uno of this Mac.
     writeXcodeEnv(cwd)
     // The bundle goes first: it is quick and finds the errors in the code before a download.
     await prepare(cwd, uno_config)
-    const app_path = await buildApp(uno_config, options, build_dir, profile)
+    const app_path = await buildApp(uno_config, options, build_dir)
 
     console.log(success(path.relative(cwd, app_path)))
     console.log(`\n${success(`Completed in ${Math.round(performance.now() - start)} ms`)}\n`)

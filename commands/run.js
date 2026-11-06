@@ -18,9 +18,8 @@ import {
     wasAsked,
 } from '../lib/args.js'
 import { gutterEnv, section } from '../lib/style.js'
-import { asFlags, CONFIG_ARG } from './build/args.mjs'
+import { asFlags, CONFIG_ARG, teamArg, teamId } from './build/args.mjs'
 import { iosDevices } from './run/devices.mjs'
-import { xcodeTeams } from './run/teams.mjs'
 
 const RUNNERS = join(dirname(fileURLToPath(import.meta.url)), 'run')
 
@@ -39,18 +38,6 @@ function iosDeviceList() {
 // The device given, by its UDID, which the question answers with, or by its name.
 function findDevice(given) {
     return iosDeviceList().find((device) => device.udid === given || device.name === given)
-}
-
-// Looked up once too, only for a device.
-let teams
-function xcodeTeamList() {
-    teams ??= xcodeTeams()
-    if (teams.length === 0) {
-        fail(
-            'There is no Apple account in Xcode to sign the app for a device. Add one, a free one is enough, in Xcode → Settings → Accounts.',
-        )
-    }
-    return teams
 }
 
 const forDevice = (args) => args.platform === 'ios' && findDevice(args.device)?.kind === 'device'
@@ -76,21 +63,7 @@ export const ARGS = defineArgs({
         default: () => iosDeviceList()[0].udid,
         when: (args) => args.platform === 'ios',
     },
-    // Xcode signs with the account of the team: it creates the certificate and the profile, and
-    // registers the device, when they are missing.
-    team: {
-        badge: 'team',
-        description: 'Which team should sign it?',
-        options: () =>
-            xcodeTeamList().map((team) => ({
-                value: team.id,
-                label: team.name,
-                hint: `(${team.id}${team.free ? ', free' : ''})`,
-                aliases: [team.name],
-            })),
-        default: () => xcodeTeamList()[0].id,
-        when: forDevice,
-    },
+    team: teamArg(forDevice),
     config: CONFIG_ARG,
 })
 
@@ -107,6 +80,7 @@ async function main() {
     // The runner gets the device by UDID, and what to build for, which the device says.
     const { platform, ...rest } = args
     const device = findDevice(args.device)
+    if (rest.team) rest.team = teamId(rest.team)
     const runner_args = asFlags({ ...rest, device: device.udid, target: device.kind })
     const result = spawnSync(process.execPath, [join(RUNNERS, `${platform}.mjs`), ...runner_args], {
         stdio: 'inherit',

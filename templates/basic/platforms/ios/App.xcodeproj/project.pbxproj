@@ -229,6 +229,8 @@
 				);
 				UNO_FRAMEWORK_SLICE = "ios-arm64";
 				"UNO_FRAMEWORK_SLICE[sdk=iphonesimulator*]" = "ios-arm64_x86_64-simulator";
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = "{{app-id}}";
 				PRODUCT_NAME = "{{executable}}";
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -265,6 +267,8 @@
 				);
 				UNO_FRAMEWORK_SLICE = "ios-arm64";
 				"UNO_FRAMEWORK_SLICE[sdk=iphonesimulator*]" = "ios-arm64_x86_64-simulator";
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = "{{app-id}}";
 				PRODUCT_NAME = "{{executable}}";
 				TARGETED_DEVICE_FAMILY = "1,2";

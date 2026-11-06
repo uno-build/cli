@@ -9,7 +9,7 @@
 //
 // Usage: node commands/run/ios.mjs --device <udid> --target simulator|device [--team <id>]
 //            [--config <file>]
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -26,7 +26,6 @@ import { iosDevices } from './devices.mjs'
 
 const cwd = process.cwd()
 const BUILDER = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'build', 'ios.mjs')
-const INFO_PLIST = path.join(cwd, 'platforms/ios/Info.plist')
 const USAGE =
     'Usage: node commands/run/ios.mjs --device <udid> --target simulator|device [--team <id>] [--config <file>]'
 
@@ -50,10 +49,6 @@ function exec(command, args) {
             )
         })
     }).catch((error) => fail(error.message))
-}
-
-function infoPlist(key) {
-    return exec('plutil', ['-extract', key, 'raw', INFO_PLIST])
 }
 
 async function runOnSimulator(device, app_path, bundle_id) {
@@ -173,8 +168,6 @@ async function main() {
     const device = iosDevices().find((candidate) => candidate.udid === options.device)
     if (!device) fail(`There is no iOS simulator or connected device ${options.device}.\n${USAGE}`)
 
-    const bundle_id = await infoPlist('CFBundleIdentifier')
-
     // The build prints its own steps and its Completed line. For a device, it gets the device too,
     // which Xcode registers in the team.
     const { device: _device, ...build_options } = options
@@ -185,10 +178,21 @@ async function main() {
     const build = spawnSync(process.execPath, [BUILDER, ...build_args], { cwd, stdio: 'inherit' })
     if (build.status !== 0) process.exit(build.status ?? 1)
 
+    // The build leaves only the app it built in its folder. Its bundle id is the one Xcode wrote
+    // into its Info.plist, from the project.
     const uno_config = loadUnoConfig(cwd, options.config)
-    const name = await infoPlist('CFBundleExecutable')
-    const app_path = path.join(cwd, uno_config.dist, 'build/ios', device.kind, `${name}.app`)
-    if (!existsSync(app_path)) fail(`The build did not leave ${path.relative(cwd, app_path)}.`)
+    const build_dir = path.join(cwd, uno_config.dist, 'build/ios', device.kind)
+    const app = existsSync(build_dir)
+        ? readdirSync(build_dir).find((file) => file.endsWith('.app'))
+        : undefined
+    if (!app) fail(`The build did not leave an app in ${path.relative(cwd, build_dir)}.`)
+    const app_path = path.join(build_dir, app)
+    const bundle_id = await exec('plutil', [
+        '-extract',
+        'CFBundleIdentifier',
+        'raw',
+        path.join(app_path, 'Info.plist'),
+    ])
 
     if (device.kind === 'simulator') await runOnSimulator(device, app_path, bundle_id)
     else await runOnDevice(device, app_path, bundle_id)

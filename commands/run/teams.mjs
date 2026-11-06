@@ -1,7 +1,7 @@
 // The teams of the Apple accounts added to Xcode, in Xcode → Settings → Accounts, which Xcode
-// signs with when uno run builds for a device: it creates the certificate and the profile, and
+// signs with when uno run or uno build builds for a device: it creates the certificate and the profile, and
 // registers the device, with the account of the team. A free account has a team of its own too,
-// a Personal Team. Used by uno run to ask which one signs.
+// a Personal Team. Used by uno run and uno build to ask which one signs.
 import { spawnSync } from 'node:child_process'
 
 // Each one as { id, name, free, type }, once even when two accounts share it. Xcode keeps them in
