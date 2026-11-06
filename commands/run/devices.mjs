@@ -50,7 +50,10 @@ function simulators() {
 }
 
 // devicectl lists the devices paired with this Mac, and the simulators too: only the physical
-// ones it can reach now are kept. It only writes JSON to a file while it shows its table.
+// ones it can reach now are kept. Their tunnel is connected only while something uses it and
+// disconnected otherwise, which devicectl opens again on its own when it installs or launches;
+// unavailable is the only state in which the Mac does not see the device. It only writes JSON to
+// a file while it shows its table.
 function connectedDevices() {
     const work_dir = mkdtempSync(path.join(tmpdir(), 'uno-devices-'))
     const json_path = path.join(work_dir, 'devices.json')
@@ -66,7 +69,8 @@ function connectedDevices() {
                 (device) =>
                     device.hardwareProperties?.reality === 'physical' &&
                     device.hardwareProperties?.platform === 'iOS' &&
-                    device.connectionProperties?.tunnelState === 'connected',
+                    device.connectionProperties?.tunnelState !== undefined &&
+                    device.connectionProperties.tunnelState !== 'unavailable',
             )
             .map((device) => ({
                 udid: device.hardwareProperties.udid,

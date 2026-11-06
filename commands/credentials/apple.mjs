@@ -152,7 +152,7 @@ export async function saveCredentials({ keyId, issuerId, keyPath }) {
 }
 
 // A token for the API, signed with the .p8 and valid for 20 minutes, the most Apple allows.
-function createToken({ keyId, issuerId, keyPath }) {
+export function createToken({ keyId, issuerId, keyPath }) {
     const base64url = (value) => Buffer.from(value).toString('base64url')
     const issued_at = Math.floor(Date.now() / 1000)
     const header = base64url(JSON.stringify({ alg: 'ES256', kid: keyId, typ: 'JWT' }))
@@ -177,7 +177,7 @@ function createToken({ keyId, issuerId, keyPath }) {
 }
 
 // Calls the API and returns the data of the answer. An error fails with what Apple says about it.
-async function api(token, method, route, data) {
+export async function api(token, method, route, data) {
     let response
     try {
         response = await fetch(`${API_ROOT}${route}`, {
@@ -568,7 +568,7 @@ class BundleIdTaken extends Error {}
 // digits and spaces in the name. Bundle ids are unique in all of Apple, so another team may have
 // it; then onTaken(bundle_id, message) gives another one to try, and without onTaken it fails.
 // Returns { resource, registered, bundleId }, bundleId being the one it ended with.
-async function ensureBundleId(token, bundle_id, { spinner, appName, onTaken }) {
+export async function ensureBundleId(token, bundle_id, { spinner, appName, onTaken }) {
     for (let current = bundle_id; ;) {
         const found = await spinner(`Looking for ${current} in Apple`, async () => {
             const candidates = await api(
