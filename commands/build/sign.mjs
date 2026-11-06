@@ -18,15 +18,18 @@ const exec = (command, args) => execIn(command, args, { cwd })
 // Reads a provisioning profile, a plist signed with CMS, and checks that it can sign this app:
 // not expired, and with an app id that is the bundle id or a wildcard that covers it. Writes the
 // entitlements to sign with into the build directory, with the app id of this app in place of a
-// wildcard. Returns { entitlements_path, certificates }, certificates being the SHA-1 of the ones
-// it was made with: only an identity of one of them can sign with it. The profile has dates and
-// data, which JSON cannot hold, so its keys are read one by one.
-async function readProfile(profile_path, bundle_id, build_dir) {
+// wildcard. Returns { entitlements_path, certificates, name, team, type }, certificates being the
+// SHA-1 of the ones it was made with: only an identity of one of them can sign with it. type is
+// development, ad-hoc, enterprise or app-store. The profile has dates and data, which JSON cannot
+// hold, so its keys are read one by one. publish/ios-sign.mjs reads its profile with it too.
+export async function readProfile(profile_path, bundle_id, build_dir) {
     const profile_plist_path = path.join(build_dir, 'profile.plist')
     const entitlements_path = path.join(build_dir, 'entitlements.plist')
     await exec('security', ['cms', '-D', '-i', profile_path, '-o', profile_plist_path])
     const extract = (key, format) =>
         exec('plutil', ['-extract', key, format, '-o', '-', profile_plist_path])
+    // A key the profile may not have.
+    const optional = (key) => extract(key, 'raw').catch(() => undefined)
     const expiration = await extract('ExpirationDate', 'raw')
     const app_id = await extract('Entitlements.application-identifier', 'raw')
     await writeFile(entitlements_path, await extract('Entitlements', 'xml1'))
@@ -37,6 +40,17 @@ async function readProfile(profile_path, bundle_id, build_dir) {
         const der = Buffer.from(await extract(`DeveloperCertificates.${index}`, 'raw'), 'base64')
         certificates.add(createHash('sha1').update(der).digest('hex').toUpperCase())
     }
+    const name = await extract('Name', 'raw')
+    // Only a development profile lets a debugger attach; ad hoc and development name the devices,
+    // enterprise lets any device install, and App Store none.
+    const type =
+        (await optional('Entitlements.get-task-allow')) === 'true'
+            ? 'development'
+            : (await optional('ProvisionsAllDevices')) === 'true'
+              ? 'enterprise'
+              : (await optional('ProvisionedDevices')) !== undefined
+                ? 'ad-hoc'
+                : 'app-store'
     await rm(profile_plist_path)
 
     const label = homePath(profile_path)
@@ -59,7 +73,7 @@ async function readProfile(profile_path, bundle_id, build_dir) {
         `${team}.${bundle_id}`,
         entitlements_path,
     ])
-    return { entitlements_path, certificates }
+    return { entitlements_path, certificates, name, team, type }
 }
 
 // The SHA-1 of an identity of the keychains given as codesign takes it, by SHA-1 or by name.

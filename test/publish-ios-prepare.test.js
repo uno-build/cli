@@ -2,7 +2,7 @@ import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import forge from 'node-forge'
-import { createKeyAndRequest, createP12, readCertificate } from '../commands/sign/ios-prepare.mjs'
+import { createKeyAndRequest, createP12, readCertificate } from '../commands/publish/ios-prepare.mjs'
 
 // A certificate like the ones Apple issues, signed by its own key instead: the name in UTF-8, the
 // team in the organizational unit.

@@ -12,7 +12,7 @@
 // Apple allows a few distribution certificates per team: if anything fails after the certificate
 // is created, it is revoked, so that a failed run does not take one.
 //
-// Usage: node commands/sign/ios-prepare.mjs --p8 <AuthKey_XXXX.p8> --issuer-id <id> --key-id <id>
+// Usage: node commands/publish/ios-prepare.mjs --p8 <AuthKey_XXXX.p8> --issuer-id <id> --key-id <id>
 //                                           --bundle-id <id> --output <dir>
 //
 // Prints:
@@ -35,7 +35,7 @@ import { fail, run } from '../../lib/args.js'
 import { api, createToken, ensureBundleId } from '../credentials/apple.mjs'
 
 const USAGE =
-    'Usage: node commands/sign/ios-prepare.mjs --p8 <AuthKey_XXXX.p8> --issuer-id <id> --key-id <id> --bundle-id <id> --output <dir>'
+    'Usage: node commands/publish/ios-prepare.mjs --p8 <AuthKey_XXXX.p8> --issuer-id <id> --key-id <id> --bundle-id <id> --output <dir>'
 
 // A new RSA key and a certificate signing request for it, both PEM. The key is made by node:crypto,
 // much faster than node-forge, and node-forge makes the request, which node:crypto cannot.
