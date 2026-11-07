@@ -146,7 +146,8 @@ function escapeXml(text) {
 }
 
 function generatedFiles(args) {
-    const pkg = { private: true }
+    // version is the version of the app, CFBundleShortVersionString on iOS: build/xcode.mjs writes it.
+    const pkg = { private: true, version: '0.1.0' }
     const config = {
         entry: 'src/main.ts',
         assets: 'assets/',

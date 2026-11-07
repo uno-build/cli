@@ -714,20 +714,6 @@ static void AppRuntimeReady(void* app_delegate) {
     return YES;
 }
 
-- (UISceneConfiguration*)application:(UIApplication*)application
-    configurationForConnectingSceneSession:(UISceneSession*)connectingSceneSession
-                                 options:(UISceneConnectionOptions*)options API_AVAILABLE(ios(13.0)) {
-    (void)application;
-    (void)connectingSceneSession;
-    (void)options;
-
-    UISceneConfiguration* configuration =
-        [[UISceneConfiguration alloc] initWithName:@"Default Configuration"
-                                       sessionRole:UIWindowSceneSessionRoleApplication];
-    configuration.delegateClass = [SceneDelegate class];
-    return configuration;
-}
-
 - (UIInterfaceOrientationMask)application:(UIApplication*)application
     supportedInterfaceOrientationsForWindow:(UIWindow*)window {
     return window.rootViewController.supportedInterfaceOrientations ?: UIInterfaceOrientationMaskAll;
