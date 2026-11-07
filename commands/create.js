@@ -16,7 +16,7 @@ import { CommandError, defineArgs, fail, parseFlags, resolveQuestions, run } fro
 import { spinner } from '../lib/spinner.js'
 import { slug } from '../lib/text.js'
 import { colorize, colors, command, indented, section, success } from '../lib/style.js'
-import { writeXcodeEnv } from './build/xcode.mjs'
+import { writeXcodeEnv } from './build/ios/xcode.mjs'
 
 // The project goes in a new directory or an empty one, such as "." for the current directory.
 function checkDir(dir) {
@@ -146,7 +146,7 @@ function escapeXml(text) {
 }
 
 function generatedFiles(args) {
-    // version is the version of the app, CFBundleShortVersionString on iOS: build/xcode.mjs writes it.
+    // version is the version of the app, CFBundleShortVersionString on iOS: build/ios/xcode.mjs writes it.
     const pkg = { private: true, version: '0.1.0' }
     const config = {
         entry: 'src/main.ts',

@@ -21,7 +21,7 @@
 //   --unsigned   Xcode builds unsigned, and nothing signs: for publish/ios/build.mjs, whose app
 //                publish/ios/sign.mjs signs for each upload.
 //
-// Usage: node commands/build/ios.mjs [--target simulator|device]
+// Usage: node commands/build/ios/build.mjs [--target simulator|device]
 //                                    [--team <id> [--device <udid>]
 //                                     | --identity <name> | --identity-p12 <file> | --unsigned]
 //                                    [--profile <file>] [--config <file>]
@@ -31,16 +31,16 @@ import path from 'node:path'
 import process from 'node:process'
 import { spawn } from 'node:child_process'
 import { parseArgs } from 'node:util'
-import { fail, run } from '../../lib/args.js'
-import { spinner } from '../../lib/spinner.js'
-import { colorize, colors, success } from '../../lib/style.js'
-import { loadUnoConfig } from '../bundle/config.mjs'
+import { fail, run } from '../../../lib/args.js'
+import { spinner } from '../../../lib/spinner.js'
+import { colorize, colors, success } from '../../../lib/style.js'
+import { loadUnoConfig } from '../../bundle/config.mjs'
 import { signApp, signerName, signingProfile } from './sign.mjs'
 import { exec as execIn, prepare, writeXcodeEnv } from './xcode.mjs'
 
 const cwd = process.cwd()
 const USAGE =
-    'Usage: node commands/build/ios.mjs [--target simulator|device] [--team <id> [--device <udid>] | --identity <name> | --identity-p12 <file> | --unsigned] [--profile <file>] [--config <file>]'
+    'Usage: node commands/build/ios/build.mjs [--target simulator|device] [--team <id> [--device <udid>] | --identity <name> | --identity-p12 <file> | --unsigned] [--profile <file>] [--config <file>]'
 // Tools run in the project root.
 const exec = (command, args) => execIn(command, args, { cwd })
 const SOURCES_DIR = path.join(cwd, 'platforms/ios')

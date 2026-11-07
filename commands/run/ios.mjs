@@ -1,4 +1,4 @@
-// Builds the app with build/ios.mjs, installs it on the simulator or the device given, launches it
+// Builds the app with build/ios/build.mjs, installs it on the simulator or the device given, launches it
 // and shows its console; Ctrl+C closes the app. "uno run ios" runs it through commands/run.js,
 // which passes its gutter in UNO_GUTTER.
 //
@@ -25,7 +25,13 @@ import { runNativeConsole } from '../bundle/console.mjs'
 import { iosDevices } from './devices.mjs'
 
 const cwd = process.cwd()
-const BUILDER = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'build', 'ios.mjs')
+const BUILDER = path.join(
+    path.dirname(fileURLToPath(import.meta.url)),
+    '..',
+    'build',
+    'ios',
+    'build.mjs',
+)
 const USAGE =
     'Usage: node commands/run/ios.mjs --device <udid> --target simulator|device [--team <id>] [--config <file>]'
 
@@ -182,7 +188,7 @@ async function main() {
     // into its Info.plist, from the project.
     const uno_config = loadUnoConfig(cwd, options.config)
     // A device build goes apart, into run/ios/device: it has only what that device needs (see
-    // build/ios.mjs).
+    // build/ios/build.mjs).
     const build_dir =
         device.kind === 'device'
             ? path.join(cwd, uno_config.dist, 'run/ios/device')

@@ -1,6 +1,6 @@
 // Builds the app for the platform given, with the options in uno.config.json or in the file given
-// with --config. Each platform is a script of its own in build/, which build.js runs with the
-// other arguments as flags. "uno build --help" lists the options, generated from ARGS.
+// with --config. Each platform is a folder of its own in build/, whose build.mjs build.js runs
+// with the other arguments as flags. "uno build --help" lists the options, generated from ARGS.
 //
 // Usage: uno build [ios] [--target simulator|device]
 //                  [--team <id|name> | --identity <name|sha1> | --identity-p12 <file>]
@@ -22,7 +22,7 @@ import {
     wasAsked,
 } from '../lib/args.js'
 import { gutterEnv, section } from '../lib/style.js'
-import { asFlags, CONFIG_ARG, signingArgs, teamId } from './build/args.mjs'
+import { asFlags, CONFIG_ARG, signingArgs, teamId } from './build/ios/args.mjs'
 
 const BUILDERS = join(dirname(fileURLToPath(import.meta.url)), 'build')
 
@@ -62,7 +62,7 @@ async function main() {
     // The builder takes the arguments as flags, but the platform, which picks it.
     const { platform, ...rest } = args
     if (rest.team) rest.team = teamId(rest.team)
-    const builder = join(BUILDERS, `${platform}.mjs`)
+    const builder = join(BUILDERS, platform, 'build.mjs')
     const result = spawnSync(process.execPath, [builder, ...asFlags(rest)], {
         stdio: 'inherit',
         env: gutterEnv(),

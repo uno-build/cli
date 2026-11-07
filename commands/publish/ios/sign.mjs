@@ -25,8 +25,8 @@ import path from 'node:path'
 import process from 'node:process'
 import { parseArgs } from 'node:util'
 import { fail, run } from '../../../lib/args.js'
-import { readProfile } from '../../build/sign.mjs'
-import { exec } from '../../build/xcode.mjs'
+import { readProfile } from '../../build/ios/sign.mjs'
+import { exec } from '../../build/ios/xcode.mjs'
 import { withP12Identity } from '../../credentials/apple.mjs'
 
 const USAGE =

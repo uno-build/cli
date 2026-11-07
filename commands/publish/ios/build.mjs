@@ -1,9 +1,9 @@
-// Builds the app of a project for publishing: for a device, unsigned, with build/ios.mjs and
+// Builds the app of a project for publishing: for a device, unsigned, with build/ios/build.mjs and
 // --unsigned, into <dist>/build/ios/device of the project. sign.mjs signs it after, once
 // for each upload, with the build number of that upload.
 //
 // It prints what it made as JSON on stdout, as the other scripts of publish/ios do; the steps of
-// the build, which build/ios.mjs prints, and the errors go to stderr. It runs on macOS only, with
+// the build, which build/ios/build.mjs prints, and the errors go to stderr. It runs on macOS only, with
 // Xcode.
 //
 // It takes the uno.config.json of the project, as the other scripts take every path: the project
@@ -21,10 +21,10 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { fail, run } from '../../../lib/args.js'
 import { loadUnoConfig } from '../../bundle/config.mjs'
-import { exec } from '../../build/xcode.mjs'
+import { exec } from '../../build/ios/xcode.mjs'
 
 const USAGE = 'Usage: node commands/publish/ios/build.mjs --config <uno.config.json>'
-const BUILDER = fileURLToPath(new URL('../../build/ios.mjs', import.meta.url))
+const BUILDER = fileURLToPath(new URL('../../build/ios/build.mjs', import.meta.url))
 
 function infoPlist(app_path, key) {
     return exec('plutil', ['-extract', key, 'raw', path.join(app_path, 'Info.plist')])
@@ -62,7 +62,7 @@ async function main() {
         [BUILDER, '--target', 'device', '--unsigned', '--config', config_path],
         { cwd, stdio: ['ignore', process.stderr, process.stderr] },
     )
-    if (result.error) fail(`Failed to run build/ios.mjs: ${result.error.message}`)
+    if (result.error) fail(`Failed to run build/ios/build.mjs: ${result.error.message}`)
     if (result.status !== 0) fail('The iOS build failed.')
 
     // The builder leaves only the app it built in its build folder.

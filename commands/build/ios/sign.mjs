@@ -1,4 +1,4 @@
-// Signs a device build of build/ios.mjs, which Xcode builds unsigned, with --identity, an
+// Signs a device build of build/ios/build.mjs, which Xcode builds unsigned, with --identity, an
 // identity of the keychain, or --identity-p12, one of a .p12 in a keychain of its own, and
 // --profile, or else the profile uno credentials made for the app. Xcode would want the profile
 // installed and the identity in the keychains of the user, which a CI machine does not have.
@@ -7,8 +7,8 @@ import { existsSync } from 'node:fs'
 import { cp, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
-import { fail } from '../../lib/args.js'
-import { p12Password, profilePath, withP12Identity } from '../credentials/apple.mjs'
+import { fail } from '../../../lib/args.js'
+import { p12Password, profilePath, withP12Identity } from '../../credentials/apple.mjs'
 import { exec as execIn, homePath } from './xcode.mjs'
 
 const cwd = process.cwd()

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs a build phase of uno for App.xcodeproj: prepare or resources (see commands/build/
+# Runs a build phase of uno for App.xcodeproj: prepare or resources (see commands/build/ios/
 # xcode.mjs in the uno CLI). Xcode does not run its phases with the PATH of the terminal,
 # so node and uno are found where uno saved them, in .xcode.env.local, which each uno command
 # writes for this Mac; or else in the PATH of the login shell.
@@ -20,4 +20,4 @@ if [ -z "$NODE_BINARY" ] || [ -z "$UNO_CLI_ROOT" ]; then
     exit 1
 fi
 
-exec "$NODE_BINARY" "$UNO_CLI_ROOT/commands/build/xcode.mjs" "$1"
+exec "$NODE_BINARY" "$UNO_CLI_ROOT/commands/build/ios/xcode.mjs" "$1"

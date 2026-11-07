@@ -3,9 +3,9 @@
 // CI, with --identity or --identity-p12 and --profile, which are never asked.
 import { existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { fail } from '../../lib/args.js'
-import { signingIdentities } from '../credentials/apple.mjs'
-import { xcodeTeams } from '../run/teams.mjs'
+import { fail } from '../../../lib/args.js'
+import { signingIdentities } from '../../credentials/apple.mjs'
+import { xcodeTeams } from '../../run/teams.mjs'
 
 function checkConfig(file) {
     const path = resolve(file)

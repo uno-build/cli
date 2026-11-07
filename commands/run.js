@@ -18,7 +18,7 @@ import {
     wasAsked,
 } from '../lib/args.js'
 import { gutterEnv, section } from '../lib/style.js'
-import { asFlags, CONFIG_ARG, teamArg, teamId } from './build/args.mjs'
+import { asFlags, CONFIG_ARG, teamArg, teamId } from './build/ios/args.mjs'
 import { iosDevices } from './run/devices.mjs'
 
 const RUNNERS = join(dirname(fileURLToPath(import.meta.url)), 'run')

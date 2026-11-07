@@ -16,10 +16,10 @@
 // Xcode gives the phases its build settings as variables of their environment: SRCROOT, the
 // folder of the project, and where the app goes. Two are uno's own, which xcodebuild can set:
 // UNO_CONFIG names another config than uno.config.json, as --config does, and UNO_SKIP_PREPARE=YES
-// skips prepare. "uno build ios" (build/ios.mjs) runs prepare itself, with its rows in the
+// skips prepare. "uno build ios" (build/ios/build.mjs) runs prepare itself, with its rows in the
 // terminal, before it runs xcodebuild, and imports it from here.
 //
-// Usage: node commands/build/xcode.mjs prepare|resources
+// Usage: node commands/build/ios/xcode.mjs prepare|resources
 import { createHash } from 'node:crypto'
 import {
     existsSync,
@@ -35,14 +35,14 @@ import path from 'node:path'
 import process from 'node:process'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { fail, run } from '../../lib/args.js'
-import { spinner } from '../../lib/spinner.js'
-import { badge, colorize, colors, row } from '../../lib/style.js'
-import { hermesBytecodePath, loadUnoConfig, resolveBundleArgs } from '../bundle/config.mjs'
+import { fail, run } from '../../../lib/args.js'
+import { spinner } from '../../../lib/spinner.js'
+import { badge, colorize, colors, row } from '../../../lib/style.js'
+import { hermesBytecodePath, loadUnoConfig, resolveBundleArgs } from '../../bundle/config.mjs'
 
 const BUNDLER = path.join(
     path.dirname(fileURLToPath(import.meta.url)),
-    '..',
+    '../..',
     'bundle',
     'bundler.mjs',
 )
@@ -269,7 +269,7 @@ async function copyUnoResources(root, { config_path, uno_config, bundle_path, ap
 export function writeXcodeEnv(root) {
     const env_path = path.join(root, 'platforms/ios/.xcode.env.local')
     const quote = (value) => `'${value.replaceAll("'", `'\\''`)}'`
-    const cli_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+    const cli_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
     const content = [
         '# Written by uno: where node and uno are on this Mac, for the build phases of App.xcodeproj.',
         `export NODE_BINARY=${quote(process.execPath)}`,
@@ -359,12 +359,12 @@ const PHASES = {
 
 async function main() {
     const phase = PHASES[process.argv[2]]
-    if (!phase) fail(`Usage: node commands/build/xcode.mjs ${Object.keys(PHASES).join('|')}`)
+    if (!phase) fail(`Usage: node commands/build/ios/xcode.mjs ${Object.keys(PHASES).join('|')}`)
     // platforms/ios is two folders below the root of the project.
     const root = path.resolve(env('SRCROOT'), '../..')
     const config_path = process.env.UNO_CONFIG || 'uno.config.json'
     await phase(root, config_path, loadUnoConfig(root, config_path))
 }
 
-// Only as a build phase: build/ios.mjs and create.js import it.
+// Only as a build phase: build/ios/build.mjs and create.js import it.
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) run(main)
