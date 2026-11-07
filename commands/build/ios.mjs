@@ -18,11 +18,13 @@
 //   --identity   Xcode builds unsigned, and sign.mjs signs with the identity, of the keychain or of
 //                a .p12 with --identity-p12, and the profile of --profile or of uno credentials.
 //                For CI, where the identity is not in the keychains of the user.
+//   --unsigned   Xcode builds unsigned, and nothing signs: for publish/ios/build.mjs, whose app
+//                publish/ios/sign.mjs signs for each upload.
 //
 // Usage: node commands/build/ios.mjs [--target simulator|device]
 //                                    [--team <id> [--device <udid>]
-//                                     | --identity <name> | --identity-p12 <file>] [--profile <file>]
-//                                    [--config <file>]
+//                                     | --identity <name> | --identity-p12 <file> | --unsigned]
+//                                    [--profile <file>] [--config <file>]
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { cp, mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -38,7 +40,7 @@ import { exec as execIn, prepare, writeXcodeEnv } from './xcode.mjs'
 
 const cwd = process.cwd()
 const USAGE =
-    'Usage: node commands/build/ios.mjs [--target simulator|device] [--team <id> [--device <udid>] | --identity <name> | --identity-p12 <file>] [--profile <file>] [--config <file>]'
+    'Usage: node commands/build/ios.mjs [--target simulator|device] [--team <id> [--device <udid>] | --identity <name> | --identity-p12 <file> | --unsigned] [--profile <file>] [--config <file>]'
 // Tools run in the project root.
 const exec = (command, args) => execIn(command, args, { cwd })
 const SOURCES_DIR = path.join(cwd, 'platforms/ios')
@@ -84,7 +86,7 @@ function xcodebuild(args, log_path) {
 // The build settings and options of xcodebuild for the signing: Xcode signs for the simulator, ad
 // hoc, and for a device with --team, with the account of the team in Xcode, which may create the
 // certificate and the profile and register the device of --device. With --identity or
-// --identity-p12 the app is built unsigned, for sign.mjs.
+// --identity-p12 the app is built unsigned, for sign.mjs, and with --unsigned, for nothing to sign.
 function signingArgs(options) {
     if (options.target === 'simulator') return []
     if (!options.team) return ['CODE_SIGNING_ALLOWED=NO']
@@ -124,6 +126,7 @@ async function buildApp(uno_config, options, build_dir) {
         CONFIGURATION,
         target_options.sdk,
         ...(options.team ? [`team ${options.team}`] : []),
+        ...(options.unsigned ? ['unsigned'] : []),
     ]
     const label = colorize(`(${details.join(', ')})`, colors.dim)
     await spinner(`Compiling with Xcode ${label}`, () =>
@@ -192,7 +195,7 @@ async function buildApp(uno_config, options, build_dir) {
 
     // Signed with --identity: the profile is checked for the bundle id the app has, which Xcode
     // wrote into its Info.plist from the project.
-    if (options.target === 'device' && !options.team) {
+    if (options.target === 'device' && !options.team && !options.unsigned) {
         const bundle_id = await exec('plutil', [
             '-extract',
             'CFBundleIdentifier',
@@ -219,6 +222,7 @@ function parseOptions() {
                 profile: { type: 'string' },
                 team: { type: 'string' },
                 device: { type: 'string' },
+                unsigned: { type: 'boolean' },
             },
         }).values
     } catch (error) {
@@ -231,8 +235,13 @@ function parseOptions() {
         fail('Pass --identity or --identity-p12, not both.')
     }
     const identity = options.identity || options['identity-p12']
-    if (options.target === 'device' && !identity && !options.team) {
-        fail(`A device build needs --team, or --identity or --identity-p12.\n${USAGE}`)
+    if (options.target === 'device' && !identity && !options.team && !options.unsigned) {
+        fail(
+            `A device build needs --team, or --identity or --identity-p12, or --unsigned.\n${USAGE}`,
+        )
+    }
+    if (options.unsigned && (identity || options.profile || options.team)) {
+        fail('--unsigned builds without signing: pass it without --team, --identity or --profile.')
     }
     if (options.team && (identity || options.profile)) {
         fail(
@@ -244,10 +253,10 @@ function parseOptions() {
     }
     if (
         options.target === 'simulator' &&
-        (identity || options.profile || options.team || options.device)
+        (identity || options.profile || options.team || options.device || options.unsigned)
     ) {
         fail(
-            '--team, --device, --identity, --identity-p12 and --profile only apply with --target device.',
+            '--team, --device, --identity, --identity-p12, --profile and --unsigned only apply with --target device.',
         )
     }
     return options
