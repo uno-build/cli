@@ -199,7 +199,8 @@ function launchOrientations(uno_config) {
 }
 
 // Copies into the app the resources the runtime reads from its bundle, the config, the assets and
-// the native bundle, and writes the launch orientations into its Info.plist.
+// the native bundle, and writes into its Info.plist the launch orientations, and whether it needs
+// the whole screen on iPad.
 async function copyUnoResources(root, { config_path, uno_config, bundle_path, app_path }) {
     const orientations = launchOrientations(uno_config)
     // The runtime reads it as uno.config.json, whatever the name of the file given with --config.
@@ -221,6 +222,15 @@ async function copyUnoResources(root, { config_path, uno_config, bundle_path, ap
         'UISupportedInterfaceOrientations',
         '-json',
         JSON.stringify(orientations),
+        path.join(app_path, 'Info.plist'),
+    ])
+    // On iPad an app shares the screen with others only when it takes the four orientations, and
+    // the App Store rejects one that takes fewer and does not say it needs the whole screen.
+    await exec('plutil', [
+        '-replace',
+        'UIRequiresFullScreen',
+        '-bool',
+        orientations.length < 4 ? 'YES' : 'NO',
         path.join(app_path, 'Info.plist'),
     ])
 }

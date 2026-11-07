@@ -2,6 +2,10 @@
 // platforms/ios, App.xcodeproj, into <dist>/build/ios/<target>. "uno build ios" and "uno run ios"
 // run it, and pass their gutter in UNO_GUTTER.
 //
+// With --device, for uno run on a device, the app goes into <dist>/run/ios/device instead: Xcode
+// builds it for that device only, with the images of its model, which the App Store does not take.
+// So the one of <dist>/build/ios/device is always one to publish.
+//
 // The project runs the steps that are uno's own as build phases (see xcode.mjs). This script
 // runs the first, prepare, itself, so that the rows of the bundle and of the runtime show here,
 // and tells xcodebuild to skip it. Xcode compiles and copies the resources; the log of xcodebuild
@@ -101,6 +105,14 @@ function builtApp(products_dir) {
     if (apps.length === 0) fail(`Xcode built no app in ${path.relative(cwd, products_dir)}.`)
     const modified = (file) => statSync(path.join(products_dir, file)).mtimeMs
     return apps.sort((a, b) => modified(b) - modified(a))[0]
+}
+
+// Where the app goes: <dist>/run/ios/device for the device of --device, or else
+// <dist>/build/ios/<target>.
+function buildDir(uno_config, { target, device }) {
+    return device
+        ? path.join(cwd, uno_config.dist, 'run/ios/device')
+        : path.join(cwd, uno_config.dist, 'build/ios', target)
 }
 
 async function buildApp(uno_config, options, build_dir) {
@@ -252,7 +264,7 @@ async function main() {
 
     const start = performance.now()
     const uno_config = loadUnoConfig(cwd, options.config)
-    const build_dir = path.join(cwd, uno_config.dist, 'build/ios', options.target)
+    const build_dir = buildDir(uno_config, options)
     await mkdir(build_dir, { recursive: true })
     // So that the project also builds in Xcode, with the node and uno of this Mac.
     writeXcodeEnv(cwd)

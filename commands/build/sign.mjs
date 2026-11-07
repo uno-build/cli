@@ -21,7 +21,7 @@ const exec = (command, args) => execIn(command, args, { cwd })
 // wildcard. Returns { entitlements_path, certificates, name, team, type }, certificates being the
 // SHA-1 of the ones it was made with: only an identity of one of them can sign with it. type is
 // development, ad-hoc, enterprise or app-store. The profile has dates and data, which JSON cannot
-// hold, so its keys are read one by one. publish/ios-sign.mjs reads its profile with it too.
+// hold, so its keys are read one by one. publish/ios/sign.mjs reads its profile with it too.
 export async function readProfile(profile_path, bundle_id, build_dir) {
     const profile_plist_path = path.join(build_dir, 'profile.plist')
     const entitlements_path = path.join(build_dir, 'entitlements.plist')

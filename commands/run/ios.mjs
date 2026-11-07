@@ -181,7 +181,12 @@ async function main() {
     // The build leaves only the app it built in its folder. Its bundle id is the one Xcode wrote
     // into its Info.plist, from the project.
     const uno_config = loadUnoConfig(cwd, options.config)
-    const build_dir = path.join(cwd, uno_config.dist, 'build/ios', device.kind)
+    // A device build goes apart, into run/ios/device: it has only what that device needs (see
+    // build/ios.mjs).
+    const build_dir =
+        device.kind === 'device'
+            ? path.join(cwd, uno_config.dist, 'run/ios/device')
+            : path.join(cwd, uno_config.dist, 'build/ios/simulator')
     const app = existsSync(build_dir)
         ? readdirSync(build_dir).find((file) => file.endsWith('.app'))
         : undefined

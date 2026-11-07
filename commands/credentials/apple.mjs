@@ -13,8 +13,7 @@
 //   identities/              the identities uno creates, as <SHA-1>.p12 with <SHA-1>.password
 //   profiles/                the provisioning profiles, as <bundle id>/<type>.mobileprovision,
 //                            like com.example.app/ios-development.mobileprovision
-//   certificates/            the public certificates of Apple, like its intermediate one;
-//                            never one of ours, which go with their key in identities/
+// The intermediate certificate of Apple is not kept: it is downloaded each time it is needed.
 import { createHash, randomBytes, sign } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -30,7 +29,6 @@ const CREDENTIALS_PATH = path.join(APPLE_DIR, 'app-store-connect.json')
 const KEYS_DIR = path.join(APPLE_DIR, 'keys')
 // Where the identities uno creates are kept as .p12 files, to take them to another machine.
 export const IDENTITIES_DIR = path.join(APPLE_DIR, 'identities')
-const WWDR_PATH = path.join(APPLE_DIR, 'certificates/AppleWWDRCAG3.cer')
 const PROFILES_DIR = path.join(APPLE_DIR, 'profiles')
 // What each type of identity is called, and the type of certificate the API makes for it.
 export const IDENTITY_TYPES = {
@@ -218,16 +216,16 @@ async function identityHashes({ keychain, valid = true } = {}) {
     ]
 }
 
-// Apple's intermediate certificate, downloaded once into ~/.uno/certificates.
-async function wwdrCertificate() {
-    if (existsSync(WWDR_PATH)) return WWDR_PATH
+// Apple's intermediate certificate, downloaded into the folder given, a temporary one, each time it
+// is needed: the scripts run in isolated machines, where nothing is kept from one run to another.
+async function wwdrCertificate(dir) {
     const response = await fetch(WWDR_URL).catch((error) =>
         fail(`Could not download ${WWDR_URL}: ${error.message}`),
     )
     if (!response.ok) fail(`Could not download ${WWDR_URL}: ${response.status}`)
-    await credentialsDir(path.dirname(WWDR_PATH))
-    await writeFile(WWDR_PATH, Buffer.from(await response.arrayBuffer()))
-    return WWDR_PATH
+    const certificate_path = path.join(dir, 'AppleWWDRCAG3.cer')
+    await writeFile(certificate_path, Buffer.from(await response.arrayBuffer()))
+    return certificate_path
 }
 
 // The password of a .p12: UNO_IDENTITY_PASSWORD, or else the .password file next to it, which
@@ -282,7 +280,7 @@ export async function withP12Identity(p12_path, password, task) {
             keychain_password,
             keychain,
         ])
-        await exec('security', ['import', await wwdrCertificate(), '-k', keychain])
+        await exec('security', ['import', await wwdrCertificate(work_dir), '-k', keychain])
 
         const [identity] = await identityHashes({ keychain, valid: false })
         if (!identity) fail(`${p12_path} has no code signing identity.`)
@@ -399,7 +397,7 @@ export async function createIdentity(type, credentials, { spinner }) {
             )
             if (!(await identityHashes()).includes(hash)) {
                 // Its issuer is missing: Apple's intermediate certificate, which Xcode installs.
-                await exec('security', ['import', await wwdrCertificate(), '-k', keychain])
+                await exec('security', ['import', await wwdrCertificate(work_dir), '-k', keychain])
             }
             if (!(await identityHashes()).includes(hash)) {
                 fail(

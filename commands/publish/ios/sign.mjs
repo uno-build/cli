@@ -8,7 +8,7 @@
 // leaves the app given as it was, and prints what it made as JSON on stdout; its errors go to
 // stderr. It runs on macOS only, where codesign and keychains are.
 //
-// Usage: node commands/publish/ios-sign.mjs --app <App.app> --p12 <file.p12> --password <file>
+// Usage: node commands/publish/ios/sign.mjs --app <App.app> --p12 <file.p12> --password <file>
 //                                           --profile <file.mobileprovision> --output <App.ipa>
 //                                           [--build-number <n>] [--version <x.y.z>]
 //
@@ -18,20 +18,19 @@
 //     "team": "<team id>", "identity": "<SHA-1 of the certificate>",
 //     "profile": { "name", "type" }
 //   }
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { cp, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { fail, run } from '../../lib/args.js'
-import { readProfile } from '../build/sign.mjs'
-import { exec } from '../build/xcode.mjs'
-import { withP12Identity } from '../credentials/apple.mjs'
+import { fail, run } from '../../../lib/args.js'
+import { readProfile } from '../../build/sign.mjs'
+import { exec } from '../../build/xcode.mjs'
+import { withP12Identity } from '../../credentials/apple.mjs'
 
 const USAGE =
-    'Usage: node commands/publish/ios-sign.mjs --app <App.app> --p12 <file.p12> --password <file> --profile <file.mobileprovision> --output <App.ipa> [--build-number <n>] [--version <x.y.z>]'
+    'Usage: node commands/publish/ios/sign.mjs --app <App.app> --p12 <file.p12> --password <file> --profile <file.mobileprovision> --output <App.ipa> [--build-number <n>] [--version <x.y.z>]'
 
 function infoPlist(app_path, key) {
     return exec('plutil', ['-extract', key, 'raw', path.join(app_path, 'Info.plist')])
@@ -179,5 +178,4 @@ async function main() {
     }
 }
 
-// Only when it is run, like ios-prepare.mjs.
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) run(main)
+run(main)

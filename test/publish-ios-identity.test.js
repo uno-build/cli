@@ -2,7 +2,12 @@ import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import forge from 'node-forge'
-import { createKeyAndRequest, createP12, readCertificate } from '../commands/publish/ios-prepare.mjs'
+import {
+    createKeyAndRequest,
+    createP12,
+    readCertificate,
+    readP12,
+} from '../commands/publish/ios/identity.mjs'
 
 // A certificate like the ones Apple issues, signed by its own key instead: the name in UTF-8, the
 // team in the organizational unit.
@@ -78,5 +83,28 @@ describe('createP12', () => {
                 'wrong',
             ),
         )
+    })
+})
+
+describe('readP12', () => {
+    test('reads the serial number of its certificate, as Apple gives it', () => {
+        const { keyPem } = createKeyAndRequest()
+        const { certificate } = readCertificate(fakeAppleCertificate(keyPem))
+        const der = createP12(keyPem, certificate, 'secret')
+        // The serial number 01, without its leading zero.
+        assert.deepEqual(readP12(der, 'secret'), { serialNumber: '1' })
+    })
+
+    test('fails with a wrong password', () => {
+        const { keyPem } = createKeyAndRequest()
+        const { certificate } = readCertificate(fakeAppleCertificate(keyPem))
+        const der = createP12(keyPem, certificate, 'secret')
+        assert.throws(() => readP12(der, 'wrong'), /could not be opened/)
+    })
+
+    test('fails when its key is not the one of its certificate', () => {
+        const { certificate } = readCertificate(fakeAppleCertificate(createKeyAndRequest().keyPem))
+        const der = createP12(createKeyAndRequest().keyPem, certificate, 'secret')
+        assert.throws(() => readP12(der, 'secret'), /not the one of its certificate/)
     })
 })
