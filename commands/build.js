@@ -2,7 +2,7 @@
 // with --config. Each platform is a folder of its own in build/, whose build.mjs build.js runs
 // with the other arguments as flags. "uno build --help" lists the options, generated from ARGS.
 //
-// Usage: uno build [ios] [--target simulator|device]
+// Usage: uno build [ios|web] [--target simulator|device]
 //                  [--team <id|name> | --identity <name|sha1> | --identity-p12 <file>]
 //                  [--profile <file>] [--config <file>] [--auto]
 //
@@ -30,7 +30,10 @@ export const ARGS = defineArgs({
     platform: {
         badge: 'platform',
         description: 'Which platform should we build?',
-        options: [{ value: 'ios', label: 'iOS' }],
+        options: [
+            { value: 'ios', label: 'iOS' },
+            { value: 'web', label: 'Web' },
+        ],
         default: 'ios',
     },
     target: {
