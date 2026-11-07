@@ -4,8 +4,9 @@
 //                                        --minify <true|false> --components <solid|react|vue|none> --hermes <true|false>
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import process from 'node:process'
+import { realpathSync } from 'node:fs'
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { gzipSync } from 'node:zlib'
 import { build } from 'esbuild'
@@ -352,21 +353,28 @@ function parseArgs() {
     }
 }
 
-async function runBundle(
-    target_platform,
+// tsconfig.json is optional: without it esbuild uses its defaults.
+export function projectTsOptions() {
+    return ts.sys.fileExists(tsconfigPath) ? loadTsOptions(cwd, tsconfigPath) : {}
+}
+
+// The options of esbuild for one bundle, for build() here and for the context() of uno run web,
+// which watches and serves it.
+export async function esbuildOptions({
+    platform: target_platform,
     components,
     entryPath,
     outputPath,
     format,
     minify,
     tsOptions,
-) {
+}) {
     const target = resolveEsbuildTarget(tsOptions.target)
     // The native runtime runs no modules, and the web page loads the bundle as a classic script, so the esm format runs the app in an
     // async function, for its top-level await, and reports what it throws as uncaught, as browsers do for modules.
     const wrap_async = format === 'esm'
 
-    const result = await build({
+    return {
         entryPoints: [entryPath],
         bundle: true,
         platform: 'browser',
@@ -412,10 +420,6 @@ async function runBundle(
             createWgslMinifyPlugin(),
         ],
         ...(target ? { target } : {}),
-    })
-
-    return {
-        metafile: result.metafile,
     }
 }
 
@@ -571,17 +575,16 @@ async function runHermes(outputPath) {
 
 async function main() {
     const { platform, entryPath, outputPath, format, minify, components, hermes } = parseArgs()
-    // tsconfig.json is optional: without it esbuild uses its defaults.
-    const tsOptions = ts.sys.fileExists(tsconfigPath) ? loadTsOptions(cwd, tsconfigPath) : {}
-
-    const { metafile } = await runBundle(
-        platform,
-        components,
-        entryPath,
-        outputPath,
-        format,
-        minify,
-        tsOptions,
+    const { metafile } = await build(
+        await esbuildOptions({
+            platform,
+            components,
+            entryPath,
+            outputPath,
+            format,
+            minify,
+            tsOptions: projectTsOptions(),
+        }),
     )
     printBundle(
         platform,
@@ -595,4 +598,6 @@ async function main() {
     }
 }
 
-await main()
+// Only as a script: run/web.mjs imports it for esbuildOptions.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
+    await main()
