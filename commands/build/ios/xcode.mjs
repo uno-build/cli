@@ -5,7 +5,7 @@
 //   prepare    Before compiling: bundles the code and links platforms/ios/uno.xcframework to the
 //              runtime of @uno.build/runtime, which the project compiles and links with.
 //   resources  After the resources of Xcode: copies the config, the assets and the bundle into the
-//              app, writes the version of package.json and the launch orientations into its
+//              app, writes the version of uno.config.json and the launch orientations into its
 //              Info.plist, and embeds uno.framework, signed with the identity Xcode signs the app
 //              with.
 //
@@ -199,29 +199,27 @@ function launchOrientations(uno_config) {
     return orientations
 }
 
-// The version of the app, CFBundleShortVersionString, from the version of the package.json of the
-// project, which is where it is changed. Without one, the app keeps MARKETING_VERSION of the Xcode
-// project. Apple takes up to three numbers separated by periods, so a semver with a prerelease or a
-// build, like 1.0.0-beta.1, fails instead of reaching the App Store as something else.
-function appVersion(root) {
-    const package_json_path = path.join(root, 'package.json')
-    if (!existsSync(package_json_path)) return undefined
-    const { version } = JSON.parse(readFileSync(package_json_path, 'utf8'))
+// The version of the app, CFBundleShortVersionString, from the version of uno.config.json, which
+// is where it is changed. Without one, the app keeps MARKETING_VERSION of the Xcode project. Apple
+// takes up to three numbers separated by periods, so a semver with a prerelease or a build, like
+// 1.0.0-beta.1, fails instead of reaching the App Store as something else.
+function appVersion(uno_config) {
+    const { version } = uno_config
     if (version === undefined) return undefined
     if (typeof version !== 'string' || !/^\d+(\.\d+){0,2}$/.test(version)) {
         fail(
-            `The \`version\` of package.json must be up to three numbers separated by periods for iOS, like 1.2.3: ${version}`,
+            `The \`version\` of uno.config.json must be up to three numbers separated by periods for iOS, like 1.2.3: ${version}`,
         )
     }
     return version
 }
 
 // Copies into the app the resources the runtime reads from its bundle, the config, the assets and
-// the native bundle, and writes into its Info.plist the version of package.json, the launch
+// the native bundle, and writes into its Info.plist the version of uno.config.json, the launch
 // orientations, and whether it needs the whole screen on iPad.
 async function copyUnoResources(root, { config_path, uno_config, bundle_path, app_path }) {
     const orientations = launchOrientations(uno_config)
-    const version = appVersion(root)
+    const version = appVersion(uno_config)
     // The runtime reads it as uno.config.json, whatever the name of the file given with --config.
     await cp(path.resolve(root, config_path), path.join(app_path, 'uno.config.json'))
     // A project without its assets folder yet builds without one.
@@ -331,9 +329,9 @@ async function embedFramework(app_path) {
 
 // Bundles the code and links platforms/ios/uno.xcframework to the runtime, downloaded when it is
 // not in the cache. Prints the rows of the bundle and of the runtime. It checks the version of
-// package.json first, which the resources phase writes, so that a wrong one fails before Xcode.
+// uno.config.json first, which the resources phase writes, so that a wrong one fails before Xcode.
 export async function prepare(root, uno_config) {
-    appVersion(root)
+    appVersion(uno_config)
     bundleNative(root, uno_config)
     await linkFramework(root, await ensureFramework(readRuntimeVersion(root)))
 }
