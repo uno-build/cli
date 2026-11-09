@@ -52,6 +52,8 @@ export function resolveBundleArgs(uno_config, target_platform) {
         uno_config.components ?? 'none',
         '--hermes',
         String(hermes),
+        '--version',
+        uno_config.version ?? 'none',
     ]
 }
 

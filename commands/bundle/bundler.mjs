@@ -2,6 +2,7 @@
 //
 // Usage: node commands/bundle/bundler.mjs --platform <web|native> --entry <file> --output <file> --format <esm|cjs>
 //                                        --minify <true|false> --components <solid|react|vue|none> --hermes <true|false>
+//                                        --version <version|none>
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -31,7 +32,7 @@ const cwd = process.cwd()
 const args = process.argv.slice(2)
 const tsconfigPath = path.join(cwd, 'tsconfig.json')
 const USAGE =
-    'Usage: node commands/bundle/bundler.mjs --platform <web|native> --entry <file> --output <file> --format <esm|cjs> --minify <true|false> --components <solid|react|vue|none> --hermes <true|false>'
+    'Usage: node commands/bundle/bundler.mjs --platform <web|native> --entry <file> --output <file> --format <esm|cjs> --minify <true|false> --components <solid|react|vue|none> --hermes <true|false> --version <version|none>'
 // The compilers come with the project's own packages, not with the CLI.
 const projectRequire = createRequire(path.join(cwd, 'package.json'))
 const SOURCE_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js', '.vue']
@@ -43,6 +44,7 @@ const OPTIONS = {
     minify: ['true', 'false'],
     components: ['solid', 'react', 'vue', 'none'],
     hermes: ['true', 'false'],
+    version: null,
 }
 // The hermesc of each host in the hermes-compiler package.
 const HERMES_COMPILERS = {
@@ -350,6 +352,7 @@ function parseArgs() {
         minify: options.minify === 'true',
         components: options.components === 'none' ? undefined : options.components,
         hermes: options.hermes === 'true',
+        version: options.version === 'none' ? undefined : options.version,
     }
 }
 
@@ -367,6 +370,7 @@ export async function esbuildOptions({
     outputPath,
     format,
     minify,
+    version,
     tsOptions,
 }) {
     const target = resolveEsbuildTarget(tsOptions.target)
@@ -400,6 +404,8 @@ export async function esbuildOptions({
         },
         define: {
             'import.meta.url': 'undefined',
+            // App.version of @uno.build/runtime: the version of the app in uno.config.json.
+            __UNO_APP_VERSION__: JSON.stringify(version) ?? 'undefined',
             __VUE_OPTIONS_API__: 'true',
             __VUE_PROD_DEVTOOLS__: 'false',
             __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',
@@ -574,7 +580,8 @@ async function runHermes(outputPath) {
 }
 
 async function main() {
-    const { platform, entryPath, outputPath, format, minify, components, hermes } = parseArgs()
+    const { platform, entryPath, outputPath, format, minify, components, hermes, version } =
+        parseArgs()
     const { metafile } = await build(
         await esbuildOptions({
             platform,
@@ -583,6 +590,7 @@ async function main() {
             outputPath,
             format,
             minify,
+            version,
             tsOptions: projectTsOptions(),
         }),
     )

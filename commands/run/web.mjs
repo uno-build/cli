@@ -61,6 +61,7 @@ function bundleOptions(uno_config, site_dir) {
         format: arg('format'),
         minify: false,
         components: components === 'none' ? undefined : components,
+        version: arg('version') === 'none' ? undefined : arg('version'),
         tsOptions: projectTsOptions(),
     }
 }

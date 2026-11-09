@@ -55,6 +55,7 @@ function bundleOptions(bundle_args) {
         format: options.format,
         minify: options.minify === 'true',
         components: options.components,
+        version: options.version,
         hermes,
         ...(hermes ? { bytecode: hermesBytecodePath(output) } : {}),
     }
