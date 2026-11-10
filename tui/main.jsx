@@ -11,11 +11,11 @@ import { Box, Text, render, useApp, useFocusManager, useInput, useWindowSize } f
 import { findDevice } from "../commands/run/args.mjs"
 import { Button } from "./components/Button.jsx"
 import { DeviceList } from "./components/DeviceList.jsx"
-import { Frame } from "./components/Frame.jsx"
 import { Image } from "./components/Image.jsx"
 import { LogView } from "./components/LogView.jsx"
 import { RunDialog } from "./components/RunDialog.jsx"
 import { Tab } from "./components/Tab.jsx"
+import { FocusVisibility } from "./focus.js"
 import { MouseContext, createMouseInput } from "./mouse.js"
 import { Runner, useTargets } from "./runner.js"
 import { theme } from "./theme.js"
@@ -71,6 +71,8 @@ function App() {
         if (inert) return
         if (input === "q") quit()
         else if (input === "r" && tab === "local") setDialog(true)
+        // Stop of the selected target, from the keyboard: the Stop buttons take clicks only.
+        else if (input === "s" && tab === "local" && current?.status === "running") runner.stop(current.key)
     })
 
     // Back from the dialog, the focus goes back to Run.
@@ -88,6 +90,7 @@ function App() {
     const activeCount = runner.active.length
     return (
         <Box width={columns} height={rows} flexDirection="column" backgroundColor={theme.bg.page}>
+            <FocusVisibility />
             <Box
                 flexShrink={0}
                 justifyContent="space-between"
@@ -110,16 +113,20 @@ function App() {
 
             {tab === "local" ? (
                 <Box flexGrow={1} flexBasis={0} flexDirection="row" paddingX={2} paddingY={1} gap={2} overflow="hidden">
-                    <Frame
+                    <LogView
+                        source={current?.key}
                         title="LOGS"
                         right={current ? `${current.label} (${current.detail})` : undefined}
-                        backgroundColor={theme.bg.inset}
+                        lines={current?.lines ?? []}
+                        empty={<Empty />}
+                        inert={inert}
                         flexGrow={1}
-                    >
-                        <LogView key={current?.key} lines={current?.lines ?? []} empty={<Empty />} inert={inert} />
-                    </Frame>
+                    />
 
-                    <Box width={RIGHT_COLUMN} flexShrink={0} flexDirection="column" gap={1}>
+                    {/* It ends a row above the logs: their bottom line runs through the middle of
+                        its row, so the Run button lines up with the dark inside of the logs, which
+                        ends above that row, instead of sticking out half a row below the line. */}
+                    <Box width={RIGHT_COLUMN} flexShrink={0} flexDirection="column" gap={1} marginBottom={1}>
                         <DeviceList
                             targets={targets}
                             selected={current?.key}
@@ -128,7 +135,7 @@ function App() {
                             inert={inert}
                         />
                         <Box>
-                            <Button id="run" label="Run" grow autoFocus inert={inert} onPress={() => setDialog(true)} />
+                            <Button id="run" label="Run" grow tall autoFocus inert={inert} onPress={() => setDialog(true)} />
                         </Box>
                     </Box>
                 </Box>
@@ -144,6 +151,8 @@ function App() {
                 ) : (
                     <>
                         {tab === "local" && <Hint keys="r">run</Hint>}
+                        {tab === "local" && current?.status === "running" && <Hint keys="s">stop</Hint>}
+                        {tab === "local" && current && <Hint keys="pgup pgdn shift+arrows">logs</Hint>}
                         <Hint keys="tab">focus</Hint>
                         <Hint keys="q">quit</Hint>
                     </>

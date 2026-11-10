@@ -1,8 +1,10 @@
 import { Fragment, useId, useRef } from "react"
 import { Box, Text, useBoxMetrics, useFocus, useFocusManager, useInput } from "ink"
+import { useFocusVisible } from "../focus.js"
 import { isInside, useMouse } from "../mouse.js"
 import { palette, theme } from "../theme.js"
 import { Button } from "./Button.jsx"
+import { Frame } from "./Frame.jsx"
 
 // The dot and the word of each status of a target (see Runner): running ones show Stop instead.
 const STATUS = {
@@ -14,11 +16,14 @@ const STATUS = {
 }
 
 // The targets that were run, one row each, with a line between them: the selected one, whose
-// log shows, has the brand tint. A click on a row selects it, and so do ↑ ↓ with focus (Tab).
-// inert: it takes no focus, keys nor clicks.
+// log shows, has the brand tint. A click on a row selects it, and so do ↑ ↓ with focus (Tab),
+// which dashes the frame. Stop takes clicks only: a row has no room to show the focus of a
+// button, and the s key of the TUI stops the selected target. inert: no focus, keys nor clicks.
 export function DeviceList({ targets, selected, onSelect, onStop, inert = false }) {
     const id = useId()
     const { isFocused } = useFocus({ id, isActive: !inert })
+    const focusVisible = useFocusVisible()
+    const showsFocus = isFocused && focusVisible
     const { focus } = useFocusManager()
     const listRef = useRef(null)
     const rowRefs = useRef(new Map())
@@ -27,6 +32,8 @@ export function DeviceList({ targets, selected, onSelect, onStop, inert = false 
     const index = targets.findIndex((target) => target.key === selected)
     useInput(
         (_input, key) => {
+            // Shift+↑ ↓ scroll the log instead.
+            if (key.shift) return
             if (key.upArrow && index > 0) onSelect(targets[index - 1].key)
             else if (key.downArrow && index < targets.length - 1) onSelect(targets[index + 1].key)
         },
@@ -44,14 +51,7 @@ export function DeviceList({ targets, selected, onSelect, onStop, inert = false 
     })
 
     return (
-        <Box
-            flexDirection="column"
-            flexGrow={1}
-            borderStyle="single"
-            borderColor={isFocused ? theme.brand.ring : theme.border.default}
-            borderBackgroundColor={theme.bg.page}
-            backgroundColor={theme.bg.raised}
-        >
+        <Frame dashed={showsFocus} backgroundColor={theme.bg.raised} flexGrow={1}>
             <Box ref={listRef} flexDirection="column" flexGrow={1}>
                 {targets.length === 0 ? (
                     <Box paddingX={1}>
@@ -76,7 +76,13 @@ export function DeviceList({ targets, selected, onSelect, onStop, inert = false 
                                         </Text>
                                     </Box>
                                     {target.status === "running" ? (
-                                        <Button label="Stop" variant="tinted" inert={inert} onPress={() => onStop(target.key)} />
+                                        <Button
+                                            label="Stop"
+                                            variant="tinted"
+                                            focusable={false}
+                                            inert={inert}
+                                            onPress={() => onStop(target.key)}
+                                        />
                                     ) : (
                                         <Text color={status.color}>{status.text}</Text>
                                     )}
@@ -87,6 +93,6 @@ export function DeviceList({ targets, selected, onSelect, onStop, inert = false 
                     })
                 )}
             </Box>
-        </Box>
+        </Frame>
     )
 }

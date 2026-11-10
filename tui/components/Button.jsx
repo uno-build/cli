@@ -1,32 +1,34 @@
 import { useId, useRef, useState } from "react"
-import { Box, Text, useFocus, useFocusManager, useInput } from "ink"
+import { Box, Text, useBoxMetrics, useFocus, useFocusManager, useInput } from "ink"
+import { useFocusVisible } from "../focus.js"
 import { isInside, useMouse } from "../mouse.js"
 import { palette, theme } from "../theme.js"
+import { line } from "./Frame.jsx"
 
-// One row of solid colour with the label in the middle, with no border: a border in a terminal
-// takes a whole cell, so a framed button turns into a box inside a box.
+// Solid colour with the label in the middle, with no border: a border in a terminal takes a
+// whole cell, so a framed button turns into a box inside a box.
 //
-// The look of each variant in each state, from the tokens of the design system.
+// The colours belong to the mouse: each variant lightens on hover and more when pressed, from
+// the tokens of the design system.
 // primary: brand fill with a dark label (--brand-solid / --brand-on-solid, never white on #8080FD).
-// secondary: a raised fill, lighter on hover and press.
+// secondary: a raised fill.
 // tinted: a brand tint with a light brand label, for actions that belong to a row, like stop.
-// Keyboard focus is seen without a ring: the button lightens, and its label turns bold.
+// The focus is a dashed box instead, in --brand-ring, inside a tall button, and a bar on each
+// side of a button of one row, which has no room for a box. It shows once a key is pressed (see
+// focus.js): a click gives the focus too, but does not show it.
 const LOOKS = {
     primary: {
         idle: { bg: theme.brand.solid, fg: theme.brand.onSolid },
-        focus: { bg: theme.brand.solidHover, fg: theme.brand.onSolid },
         hover: { bg: theme.brand.solidHover, fg: theme.brand.onSolid },
         active: { bg: theme.brand.solidActive, fg: theme.brand.onSolid },
     },
     secondary: {
         idle: { bg: palette.ink[700], fg: theme.text.primary },
-        focus: { bg: palette.brand[950], fg: theme.brand.text },
         hover: { bg: palette.ink[600], fg: theme.text.primary },
         active: { bg: palette.ink[500], fg: theme.text.primary },
     },
     tinted: {
         idle: { bg: palette.brand[900], fg: palette.brand[200] },
-        focus: { bg: palette.brand[800], fg: palette.brand[100] },
         hover: { bg: palette.brand[800], fg: palette.brand[100] },
         active: { bg: palette.brand[700], fg: palette.brand[50] },
     },
@@ -35,14 +37,30 @@ const LOOKS = {
 // A button that takes focus with Tab / Shift+Tab and is pressed with Enter or Space,
 // or with a click: it fires when the left button is released over it, like a native button.
 // inert: it takes no focus, keys nor clicks, while something covers it, like a dialog.
+// focusable: false for a button that takes clicks only, when a key does what it does.
 // grow: it takes the width of its parent, with the label in the middle.
+// tall: three rows high instead of one, with the label in the middle row, for the main action of
+// a panel; the whole of it takes the clicks.
 // id: to give it the focus from outside, with focus(id) of useFocusManager.
-export function Button({ id: givenId, label, onPress, variant = "secondary", autoFocus = false, inert = false, grow = false }) {
+export function Button({
+    id: givenId,
+    label,
+    onPress,
+    variant = "secondary",
+    autoFocus = false,
+    inert = false,
+    focusable = true,
+    grow = false,
+    tall = false,
+}) {
     const autoId = useId()
     const id = givenId ?? autoId
-    const { isFocused } = useFocus({ autoFocus, id, isActive: !inert })
+    const { isFocused } = useFocus({ autoFocus, id, isActive: !inert && focusable })
+    const focusVisible = useFocusVisible()
+    const showsFocus = isFocused && focusVisible
     const { focus } = useFocusManager()
     const ref = useRef(null)
+    const { width } = useBoxMetrics(ref)
     const pressedRef = useRef(false)
     const [pressed, setPressed] = useState(false)
     const [hovered, setHovered] = useState(false)
@@ -65,7 +83,7 @@ export function Button({ id: givenId, label, onPress, variant = "secondary", aut
         if (event.type === "down" && event.button === "left" && inside) {
             pressedRef.current = true
             setPressed(true)
-            focus(id)
+            if (focusable) focus(id)
         } else if (event.type === "up" && pressedRef.current) {
             pressedRef.current = false
             setPressed(false)
@@ -73,20 +91,42 @@ export function Button({ id: givenId, label, onPress, variant = "secondary", aut
         }
     })
 
-    const state = pressed ? "active" : hovered ? "hover" : isFocused ? "focus" : "idle"
-    const look = LOOKS[variant][state]
+    const look = LOOKS[variant][pressed ? "active" : hovered ? "hover" : "idle"]
+    const ring = theme.brand.ring
+    const text = (
+        <Text color={look.fg} bold={variant === "primary"}>
+            {label}
+        </Text>
+    )
+
+    if (tall) {
+        // The box sits a column in from each side, so it reads as the focus of the button and
+        // not as its edge.
+        const edge = (left, right) => (showsFocus && width >= 4 ? ` ${left}${line(width - 4, true)}${right} ` : " ")
+        return (
+            <Box
+                ref={ref}
+                flexDirection="column"
+                backgroundColor={look.bg}
+                flexShrink={0}
+                flexGrow={grow ? 1 : 0}
+                minWidth={label.length + 6}
+            >
+                <Text color={ring}>{edge("┌", "┐")}</Text>
+                <Box justifyContent="space-between">
+                    <Text color={ring}>{showsFocus ? " │" : "  "}</Text>
+                    {text}
+                    <Text color={ring}>{showsFocus ? "│ " : "  "}</Text>
+                </Box>
+                <Text color={ring}>{edge("└", "┘")}</Text>
+            </Box>
+        )
+    }
     return (
-        <Box
-            ref={ref}
-            backgroundColor={look.bg}
-            paddingX={2}
-            flexShrink={0}
-            flexGrow={grow ? 1 : 0}
-            justifyContent="center"
-        >
-            <Text color={look.fg} bold={variant === "primary" || isFocused}>
-                {label}
-            </Text>
+        <Box ref={ref} backgroundColor={look.bg} flexShrink={0} flexGrow={grow ? 1 : 0} justifyContent="space-between">
+            <Text color={ring}>{showsFocus ? "│ " : "  "}</Text>
+            {text}
+            <Text color={ring}>{showsFocus ? " │" : "  "}</Text>
         </Box>
     )
 }
