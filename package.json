@@ -17,19 +17,25 @@
         "bin",
         "commands",
         "lib",
-        "templates"
+        "templates",
+        "tui"
     ],
     "engines": {
-        "node": ">=18"
+        "node": ">=22"
     },
     "scripts": {
         "test": "node --test",
-        "install-local": "T=$(npm pack --silent) && npm install -g \"./$T\" && rm \"$T\""
+        "install-local": "T=$(npm pack --silent) && npm install -g \"./$T\" && rm \"$T\"",
+        "tui": "node --import ./tui/jsx.js tui/main.jsx"
     },
     "dependencies": {
         "@clack/core": "^1.5.1",
         "esbuild": "^0.27.7",
+        "ink": "^8.0.0",
         "node-forge": "^1.4.3",
+        "pngjs": "^7.0.0",
+        "qrcode": "^1.5.4",
+        "react": "^19.3.1",
         "source-map": "^0.6.1",
         "typescript": "^5.9.3"
     }
