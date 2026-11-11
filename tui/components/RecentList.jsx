@@ -1,23 +1,12 @@
 import { useRef, useState } from "react"
 import { Box, Text, useBoxMetrics, useFocus, useFocusManager, useInput } from "ink"
-import { basename } from "node:path"
 import { useFocusVisible } from "../focus.js"
 import { isInside, useMouse } from "../mouse.js"
-import { tildePath } from "../paths.js"
 import { palette, theme } from "../theme.js"
 import { Frame } from "./Frame.jsx"
+import { PathLabel } from "./PathLabel.jsx"
 
 const NOT_FOUND = "not found"
-
-// The path in `room` columns, as its folder and its name: one that does not fit loses its start,
-// to an ellipsis, and the name stays whole while it can.
-function fitPath(path, name, room) {
-    if (room < 2) return ["", ""]
-    if (path.length <= room) return [path.slice(0, -name.length), name]
-    const shown = "…" + path.slice(path.length - (room - 1))
-    if (shown.length - name.length >= 1) return [shown.slice(0, -name.length), name]
-    return ["…", name.slice(name.length - (room - 1))]
-}
 
 // The projects opened before (see recent.js), in a Frame, three rows each on a raised background,
 // the text in the middle one, with a row of the page between them: the path of the folder, with its name in white, and × to take it
@@ -91,7 +80,6 @@ export function RecentList({ projects, rows = projects.length, onOpen, onRemove,
                     const isHovered = hovered?.path === project.path
                     // What the padding, ×, "not found" and the gaps leave.
                     const room = width - 2 - 1 - 2 - (project.found ? 0 : NOT_FOUND.length + 2)
-                    const [folder, name] = fitPath(tildePath(project.path), basename(project.path), room)
                     return (
                         <Box
                             key={project.path}
@@ -102,12 +90,7 @@ export function RecentList({ projects, rows = projects.length, onOpen, onRemove,
                             backgroundColor={isSelected ? palette.brand[950] : isHovered ? palette.ink[700] : theme.bg.raised}
                         >
                             <Box flexGrow={1} flexShrink={1}>
-                                <Text wrap="truncate">
-                                    <Text color={project.found ? theme.text.tertiary : theme.text.disabled}>{folder}</Text>
-                                    <Text color={project.found ? theme.text.primary : theme.text.disabled} bold>
-                                        {name}
-                                    </Text>
-                                </Text>
+                                <PathLabel path={project.path} width={room} dim={!project.found} />
                             </Box>
                             {!project.found && <Text color={theme.text.tertiary}>{NOT_FOUND}</Text>}
                             <Box ref={place(removeRefs, project.path)} flexShrink={0}>

@@ -15,6 +15,7 @@ import { Button } from "./components/Button.jsx"
 import { DeviceList } from "./components/DeviceList.jsx"
 import { Image } from "./components/Image.jsx"
 import { LogView } from "./components/LogView.jsx"
+import { PathLabel } from "./components/PathLabel.jsx"
 import { LOGO_SIZE } from "./components/Logo.jsx"
 // The logo and its letters are out for now; to bring them back, see Header and NoProjectScreen.
 // import { Letters, Logo } from "./components/Logo.jsx"
@@ -23,7 +24,6 @@ import { RecentList } from "./components/RecentList.jsx"
 import { Tab } from "./components/Tab.jsx"
 import { FocusVisibility } from "./focus.js"
 import { MouseContext, createMouseInput } from "./mouse.js"
-import { tildePath } from "./paths.js"
 import { addRecent, readRecent, removeRecent } from "./recent.js"
 import { Runner, findIosDevices, useTargets } from "./runner.js"
 import { theme } from "./theme.js"
@@ -59,11 +59,6 @@ function runTarget({ platform, device, team }) {
 
 // The answers of a dialog as the flags of their command.
 const asFlags = (answers) => Object.entries(answers).flatMap(([name, value]) => [`--${name}`, value])
-
-// A path that fits in `width` columns, cut from its start, which keeps the project in view.
-function fitPath(path, width) {
-    return path.length <= width ? path : `…${path.slice(-(width - 1))}`
-}
 
 // The folder in view, and quitting: it stops whatever any screen runs first.
 function App() {
@@ -346,7 +341,7 @@ function ProjectScreen({ dir, quitting, onQuit }) {
     return (
         <Box width={columns} height={rows} flexDirection="column" backgroundColor={theme.bg.page}>
             <Header tab={tab} onTab={setTab} inert={inert}>
-                <Text color={theme.text.tertiary}>{fitPath(tildePath(dir), Math.max(10, columns - 40))}</Text>
+                <PathLabel path={dir} width={Math.max(10, columns - 40)} />
             </Header>
 
             {tab === "local" ? (
