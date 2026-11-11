@@ -1,81 +1,18 @@
 // Creates a new project: copies templates/basic, fills in the files that depend on the options
 // and installs the dependencies. "uno create --help" lists the options, generated from ARGS.
-import {
-    cpSync,
-    existsSync,
-    readFileSync,
-    readdirSync,
-    renameSync,
-    statSync,
-    writeFileSync,
-} from 'node:fs'
+import { cpSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { CommandError, defineArgs, fail, parseFlags, resolveQuestions, run } from '../lib/args.js'
+import { CommandError, fail, parseFlags, resolveQuestions, run } from '../lib/args.js'
 import { spinner } from '../lib/spinner.js'
 import { slug } from '../lib/text.js'
 import { colorize, colors, command, indented, section, success } from '../lib/style.js'
 import { writeXcodeEnv } from './build/ios/xcode.mjs'
+import { ARGS } from './create/args.mjs'
 
-// The project goes in a new directory or an empty one, such as "." for the current directory.
-function checkDir(dir) {
-    const path = resolve(dir)
-    if (!existsSync(path)) return true
-    if (!statSync(path).isDirectory()) return `${dir} already exists and is not a directory`
-    return readdirSync(path).length === 0 ? true : `${dir} already exists and is not empty`
-}
-
-export const ARGS = defineArgs({
-    name: {
-        badge: 'name',
-        description: 'The name of the project',
-        placeholder: 'My Game',
-        default: 'My Game',
-        required: true,
-    },
-    dir: {
-        badge: 'dir',
-        description: 'Where should we create your project?',
-        default: (args) => `./${slug(args.name)}`,
-        validate: checkDir,
-    },
-    'app-id': {
-        badge: 'app id',
-        description: 'Unique app identifier',
-        placeholder: (args) => `com.mycompany.${slug(args.name).replaceAll('-', '')}`,
-        default: (args) => `com.mycompany.${slug(args.name).replaceAll('-', '')}`,
-        validate: /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/,
-    },
-    engine: {
-        badge: 'engine',
-        description: 'Pick your favorite engine',
-        options: [
-            { value: 'three', label: 'Three.js', hint: '(recommended)' },
-            { value: 'pixi', label: 'PixiJS' },
-            // { value: 'pixi3d', label: 'Pixi3D' },
-            { value: 'babylon', label: 'Babylon.js' },
-            'babylon-lite',
-            { value: 'playcanvas', label: 'PlayCanvas' },
-            { value: 'none', hint: '(no engine)' },
-        ],
-        default: 'three',
-    },
-    // A framework adds @uno.build/ui with its components, plain adds it without a framework, and
-    // none leaves it out.
-    ui: {
-        badge: 'ui',
-        description: 'UI framework for @uno.build/ui',
-        options: [
-            { value: 'react', label: 'React' },
-            { value: 'vue', label: 'Vue' },
-            { value: 'solid', label: 'Solid' },
-            { value: 'plain', hint: '(@uno.build/ui without a framework)' },
-            { value: 'none', hint: '(no UI)' },
-        ],
-        default: 'react',
-    },
-})
+// The questions live in create/args.mjs, which the TUI asks too.
+export { ARGS }
 
 // The ui options that are a component framework, written to uno.config.json as components.
 const UI_FRAMEWORKS = ['react', 'vue', 'solid']

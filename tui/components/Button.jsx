@@ -13,6 +13,7 @@ import { line } from "./Frame.jsx"
 // primary: brand fill with a dark label (--brand-solid / --brand-on-solid, never white on #8080FD).
 // secondary: a raised fill.
 // tinted: a brand tint with a light brand label, for actions that belong to a row, like stop.
+// The main action of a screen is primary, the rest secondary.
 // The focus is a dashed box instead, in --brand-ring, inside a tall button, and a bar on each
 // side of a button of one row, which has no room for a box. It shows once a key is pressed (see
 // focus.js): a click gives the focus too, but does not show it.
@@ -92,7 +93,9 @@ export function Button({
     })
 
     const look = LOOKS[variant][pressed ? "active" : hovered ? "hover" : "idle"]
-    const ring = theme.brand.ring
+    // --brand-ring is the brand itself, which does not show over the brand fill of a primary
+    // button: there the focus takes the colour of the label.
+    const ring = variant === "primary" ? look.fg : theme.brand.ring
     const text = (
         <Text color={look.fg} bold={variant === "primary"}>
             {label}

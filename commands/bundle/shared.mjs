@@ -2,7 +2,13 @@ import process from 'node:process'
 import { spawn } from 'node:child_process'
 import ts from 'typescript'
 
-export const supportsColor = Boolean(process.stdout.isTTY && process.env.NO_COLOR === undefined)
+// Colours go to a terminal, unless NO_COLOR is set. FORCE_COLOR, other than 0 or false, puts them
+// on a pipe too, for a program that shows the output in colour, like the TUI of uno.
+const forceColor = process.env.FORCE_COLOR
+export const supportsColor =
+    forceColor !== undefined && forceColor !== '0' && forceColor !== 'false'
+        ? true
+        : Boolean(process.stdout.isTTY && process.env.NO_COLOR === undefined)
 export const ansi = {
     reset: '\u001b[0m',
     dim: '\u001b[2m',

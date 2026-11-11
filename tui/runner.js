@@ -1,8 +1,8 @@
-// What the TUI runs: each target (the web, or an iOS simulator or device) is a "uno run" of its
-// own, the same command one types, with every question answered by flags, in a process group of
-// its own, with the lines it prints. Stopping it sends SIGINT to the group, which is what Ctrl+C
-// does in a terminal, so each runner closes the way it is meant to: the web one closes its
-// server, and the iOS one closes the app.
+// What the TUI runs: each target is a command of uno of its own, the same one types, with every
+// question answered by flags, like "uno run web" for the web, or an iOS simulator or device, and
+// "uno create" for a new project. Each in a process group of its own, with the lines it prints.
+// Stopping it sends SIGINT to the group, which is what Ctrl+C does in a terminal, so each one
+// closes the way it is meant to: the web one closes its server, and the iOS one closes the app.
 import { execFile, spawn } from "node:child_process"
 import { EventEmitter } from "node:events"
 import { fileURLToPath } from "node:url"
@@ -16,8 +16,16 @@ const MAX_LINES = 5000
 // After SIGINT, how long a target has to close before SIGTERM, and then before SIGKILL.
 const TERM_AFTER = 5000
 const KILL_AFTER = 8000
-// Colours and cursor moves: the runners print none to a pipe, but the tools they run may.
-const ESCAPES = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
+// Escape codes but colours, like cursor moves, which a log has no use for. Colours (SGR, ESC [ … m)
+// stay: the commands print them with FORCE_COLOR, and LogView draws them (see ansi.js).
+const ESCAPES = /\x1b\[(?![0-9;]*m)[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
+const COLORS = /\x1b\[[0-9;]*m/g
+
+// A value as the shell takes it, for the command shown at the top of a log: My Game → 'My Game'.
+function shellQuote(value) {
+    const text = String(value)
+    return /^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`
+}
 
 // The devices of uno run, looked up in another process: it takes about a second, and the
 // lookup blocks, which would freeze the TUI.
@@ -32,20 +40,24 @@ export function findIosDevices() {
 }
 
 // A target is { key, label, detail, args, status, code, lines }: status is running, stopping,
-// stopped (by stop), exited (by itself, with code 0) or failed; lines are { text, kind }, kind
-// being command, out, note or error. Emits "change" whenever something changes.
+// stopped (by stop), exited (by itself, with code 0) or failed; lines are { text, plain, kind }:
+// text with its colour codes, plain without them, and kind being command, out, note or error. Emits "change" whenever something changes.
 export class Runner extends EventEmitter {
+    // Every runner made, so that what they run dies with the TUI (see killAll).
+    static all = new Set()
+
     constructor(cwd) {
         super()
         this.cwd = cwd
         this.targets = new Map()
+        Runner.all.add(this)
     }
 
     get active() {
         return [...this.targets.values()].filter((target) => target.process)
     }
 
-    // Runs "uno run <args>" for the target, or runs it again when it is running already.
+    // Runs "uno <args>" for the target, like ["run", "web"], or runs it again when it is running.
     start({ key, label, detail, args }) {
         const target = this.targets.get(key) ?? { key, lines: [] }
         Object.assign(target, { label, detail, args })
@@ -60,14 +72,16 @@ export class Runner extends EventEmitter {
         target.status = "running"
         target.code = null
         target.stopping = false
-        this.#push(target, `$ uno run ${args.join(" ")}`, "command")
+        this.#push(target, `$ uno ${args.map(shellQuote).join(" ")}`, "command")
 
         // detached: a group of its own, so that the signals reach the runner and the tools it
         // runs, and so that Ctrl+C on the TUI does not reach them behind its back.
-        const child = spawn(process.execPath, [UNO, "run", ...args], {
+        const child = spawn(process.execPath, [UNO, ...args], {
             cwd: this.cwd,
             detached: true,
             stdio: ["ignore", "pipe", "pipe"],
+            // In colour, though they print to a pipe (see supportsColor of commands/bundle/shared.mjs).
+            env: { ...process.env, FORCE_COLOR: "1" },
         })
         target.process = child
         this.#readLines(target, child.stdout)
@@ -155,7 +169,8 @@ export class Runner extends EventEmitter {
     #push(target, text, kind) {
         // A line redrawn with \r, like a progress bar, shows as its last state.
         const clean = text.replace(ESCAPES, "").split("\r").at(-1).trimEnd()
-        target.lines.push({ text: clean, kind })
+        // plain is the text without colours, which is what is selected and copied.
+        target.lines.push({ text: clean, plain: clean.replace(COLORS, ""), kind })
         if (target.lines.length > MAX_LINES) target.lines.splice(0, target.lines.length - MAX_LINES)
     }
 

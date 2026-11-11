@@ -1,0 +1,270 @@
+import { useEffect, useMemo, useRef, useState } from "react"
+import { Box, Text, useBoxMetrics, useInput, useWindowSize } from "ink"
+import { CommandError, check } from "../../lib/args.js"
+import { toOptions } from "../../lib/prompt.js"
+import { theme } from "../theme.js"
+import { Frame } from "./Frame.jsx"
+import { Select } from "./Select.jsx"
+
+const resolveValue = (value, answers) => (typeof value === "function" ? value(answers) : value)
+
+// The next question for these answers: the first argument, in ARGS order, that is not answered,
+// whose `when` holds and that is asked, like resolveQuestions of lib/args.js does.
+function nextQuestion(ARGS, answers) {
+    for (const [name, arg] of Object.entries(ARGS)) {
+        if (name in answers) continue
+        if (arg.when && !arg.when(answers)) continue
+        if (resolveValue(arg.ask, answers) === false) continue
+        return name
+    }
+    return null
+}
+
+function optionsOf(arg, answers) {
+    return toOptions(resolveValue(arg.options, answers)).filter((option) => !option.when || option.when(answers))
+}
+
+// The questions of a command, from its ARGS (see lib/args.js), one after the other, over the rest
+// of the TUI: the ones answered stay above, with their answer, like on the command line. A
+// question with options is a select; one without is a text, with its default in grey. Esc goes
+// back a question, or closes the dialog from the first one. onSubmit gets the answers.
+// title and note name the dialog and the command, like RUN and uno run.
+// prepare: what a question needs before it is asked, by its name, as { text, run }: run, async,
+// is called each time the dialog reaches it, with text and three dots meanwhile.
+export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onCancel }) {
+    const { columns, rows } = useWindowSize()
+    const ref = useRef(null)
+    const { height } = useBoxMetrics(ref)
+    const [answers, setAnswers] = useState({})
+    const [order, setOrder] = useState([])
+    const [prepared, setPrepared] = useState(() => new Set())
+    const [error, setError] = useState(null)
+    const gutter = Math.max(...Object.values(ARGS).map((arg) => (arg.badge ?? "").length))
+
+    // The current question, or why it cannot be asked: a command fails with a message, like uno
+    // run when there is no simulator, and so does the dialog.
+    const step = useMemo(() => {
+        try {
+            const name = nextQuestion(ARGS, answers)
+            if (!name) return { done: true }
+            if (prepare[name] && !prepared.has(name)) return { name, preparing: prepare[name].text }
+            const arg = ARGS[name]
+            const initial = resolveValue(arg.default, answers)
+            if (arg.options) return { name, options: optionsOf(arg, answers), initial }
+            return { name, text: true, initial: initial ?? "", placeholder: resolveValue(arg.placeholder, answers) }
+        } catch (error) {
+            return { failed: error instanceof CommandError ? error.message : String(error.message ?? error) }
+        }
+    }, [answers, prepared])
+
+    useEffect(() => {
+        if (step.done) onSubmit(answers)
+    }, [step.done])
+
+    useEffect(() => {
+        if (!step.preparing) return
+        let cancelled = false
+        prepare[step.name]
+            .run()
+            .then(() => !cancelled && setPrepared((set) => new Set(set).add(step.name)))
+            .catch((error) => !cancelled && setError(error.message))
+        return () => {
+            cancelled = true
+        }
+    }, [step.name, step.preparing])
+
+    const back = () => {
+        if (order.length === 0) return onCancel()
+        const last = order.at(-1)
+        setOrder(order.slice(0, -1))
+        setAnswers(Object.fromEntries(Object.entries(answers).filter(([name]) => name !== last)))
+        setError(null)
+    }
+
+    useInput((_input, key) => {
+        if (key.escape) back()
+    })
+
+    const answer = (value) => {
+        setAnswers({ ...answers, [step.name]: value })
+        setOrder([...order, step.name])
+    }
+
+    const width = Math.min(76, columns - 4)
+    const failure = error ?? step.failed
+    return (
+        <Box
+            ref={ref}
+            position="absolute"
+            width={width}
+            left={Math.max(0, Math.floor((columns - width) / 2))}
+            top={Math.max(0, Math.floor((rows - (height || 14)) / 2))}
+        >
+            <Frame
+                title={title}
+                right={note}
+                titleColor={theme.text.primary}
+                borderColor={theme.border.strong}
+                backgroundColor={theme.bg.overlay}
+                lineBackground={theme.bg.overlay}
+                flexGrow={1}
+            >
+                <Box flexDirection="column" paddingX={2} paddingY={1} gap={1}>
+                    {order.map((name) => (
+                        <Answered key={name} ARGS={ARGS} gutter={gutter} name={name} answers={answers} />
+                    ))}
+
+                    {failure ? (
+                        <Text color={theme.status.danger}>{failure}</Text>
+                    ) : step.done ? null : (
+                        <Question ARGS={ARGS} gutter={gutter} name={step.name} placeholder={step.placeholder}>
+                            {step.preparing ? (
+                                <Dots text={step.preparing} />
+                            ) : step.options ? (
+                                <Select key={step.name} options={step.options} initial={step.initial} onChoose={answer} />
+                            ) : (
+                                <TextInput
+                                    key={step.name}
+                                    initial={step.initial}
+                                    validate={(value) => check(step.name, ARGS[step.name], value, answers)}
+                                    onSubmit={answer}
+                                />
+                            )}
+                        </Question>
+                    )}
+
+                    <Text color={theme.text.tertiary}>
+                        {!failure && step.options && (
+                            <>
+                                <Text color={theme.text.secondary}>enter</Text> choose ·{" "}
+                            </>
+                        )}
+                        {!failure && step.text && (
+                            <>
+                                <Text color={theme.text.secondary}>enter</Text> accept ·{" "}
+                                {step.initial && (
+                                    <>
+                                        <Text color={theme.text.secondary}>tab</Text> edit the default ·{" "}
+                                    </>
+                                )}
+                            </>
+                        )}
+                        <Text color={theme.text.secondary}>esc</Text> {order.length === 0 ? "close" : "back"}
+                    </Text>
+                </Box>
+            </Frame>
+        </Box>
+    )
+}
+
+// The badge of a question, right-aligned in a gutter as wide as the widest, like lib/style.js
+// does on the command line: grey while it is asked, green once answered.
+function Badge({ ARGS, gutter, name, done }) {
+    const label = (ARGS[name].badge ?? name).padStart(gutter)
+    return (
+        <Text
+            backgroundColor={done ? theme.status.successBg : theme.border.strong}
+            color={done ? theme.status.success : theme.text.primary}
+        >
+            {` ${label} `}
+        </Text>
+    )
+}
+
+// The placeholder is an example, shown only when there is no default, like on the command line.
+function Question({ ARGS, gutter, name, placeholder, children }) {
+    const arg = ARGS[name]
+    return (
+        <Box flexDirection="column">
+            <Text>
+                <Badge ARGS={ARGS} gutter={gutter} name={name} />
+                <Text color={theme.text.primary} bold>
+                    {"  "}
+                    {arg.description}
+                </Text>
+                {placeholder && arg.default === undefined && <Text color={theme.text.tertiary}> (e.g. {placeholder})</Text>}
+            </Text>
+            <Box marginLeft={gutter + 4}>{children}</Box>
+        </Box>
+    )
+}
+
+function Answered({ ARGS, gutter, name, answers }) {
+    const arg = ARGS[name]
+    const option = arg.options && optionsOf(arg, answers).find((option) => option.value === answers[name])
+    return (
+        <Text wrap="truncate-end">
+            <Badge ARGS={ARGS} gutter={gutter} name={name} done />
+            <Text color={theme.text.secondary}>
+                {"  "}
+                {option?.label ?? answers[name]}
+            </Text>
+            {option?.hint && <Text color={theme.text.tertiary}> {option.hint}</Text>}
+        </Text>
+    )
+}
+
+// A line of text, like the text of lib/prompt.js: empty, it shows the default in grey, which
+// Enter takes and Tab writes into it to edit. Enter checks the value with validate, which gives
+// true or a message, shown under it.
+function TextInput({ initial, validate, onSubmit }) {
+    const [value, setValue] = useState("")
+    const [error, setError] = useState(null)
+
+    useInput((input, key) => {
+        if (key.return) {
+            const text = (value || initial).trim()
+            const result = validate(text)
+            if (result === true) onSubmit(text)
+            else setError(result)
+            return
+        }
+        if (key.tab) {
+            if (!value && initial) setValue(initial)
+            return
+        }
+        if (key.backspace || key.delete) {
+            setValue((value) => [...value].slice(0, -1).join(""))
+            setError(null)
+            return
+        }
+        if (key.escape || key.ctrl || key.meta || key.upArrow || key.downArrow || key.leftArrow || key.rightArrow) return
+        // Typed or pasted text, without line breaks.
+        const typed = input.replace(/[\r\n\t\x00-\x1f\x7f]/g, "")
+        if (!typed) return
+        setValue((value) => value + typed)
+        setError(null)
+    })
+
+    return (
+        <Box flexDirection="column">
+            {value ? (
+                <Text>
+                    <Text color={theme.text.primary}>{value}</Text>
+                    <Text inverse> </Text>
+                </Text>
+            ) : (
+                <Text>
+                    <Text inverse>{initial[0] ?? " "}</Text>
+                    <Text color={theme.text.tertiary}>{initial.slice(1)}</Text>
+                </Text>
+            )}
+            {error && <Text color={theme.status.danger}>{error}</Text>}
+        </Box>
+    )
+}
+
+// Text with three dots that come and go, while something is looked up.
+function Dots({ text }) {
+    const [count, setCount] = useState(0)
+    useEffect(() => {
+        const timer = setInterval(() => setCount((count) => (count + 1) % 4), 300)
+        return () => clearInterval(timer)
+    }, [])
+    return (
+        <Text color={theme.text.tertiary}>
+            {text}
+            {".".repeat(count)}
+        </Text>
+    )
+}
