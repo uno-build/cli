@@ -33,8 +33,6 @@ export function DeviceList({ targets, selected, onSelect, onStop, inert = false 
     const index = targets.findIndex((target) => target.key === selected)
     useInput(
         (_input, key) => {
-            // Shift+↑ ↓ scroll the log instead.
-            if (key.shift) return
             if (key.upArrow && index > 0) onSelect(targets[index - 1].key)
             else if (key.downArrow && index < targets.length - 1) onSelect(targets[index + 1].key)
         },

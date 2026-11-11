@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react"
-import { Box, Text, useBoxMetrics, useInput } from "ink"
+import { Box, Text, useBoxMetrics, useFocus, useFocusManager, useInput } from "ink"
 import { parseAnsi, textOn } from "../ansi.js"
 import { copyToClipboard } from "../clipboard.js"
+import { useFocusVisible } from "../focus.js"
 import { boxOf, isInside, useMouse } from "../mouse.js"
 import { palette, theme } from "../theme.js"
 import { Frame } from "./Frame.jsx"
@@ -27,15 +28,19 @@ function baseColor(line) {
 // scrolled to the end while new ones arrive, unless the user scrolled up. Only the lines in view
 // are drawn, one row each, cut at the edge: a log has thousands of lines, and Ink lays out and
 // draws every element it is given on each frame.
-// It takes no focus: there is nothing to do in a log but read it and copy from it, so it is no
-// stop of Tab, and it scrolls whatever has the focus: PgUp PgDn, Home and End, which nothing else
-// of the TUI uses, and Shift+↑ ↓ a line at a time. ↑ ↓ alone are left to what has the focus.
+// It takes the focus, with Tab or a click, which dashes the frame once a key is pressed (see
+// focus.js): with it, ↑ ↓ scroll a line at a time, and Home and End go to the start and the end.
 // Mouse: the wheel over it, a click or a drag on the scrollbar, and a drag over the lines, which
 // selects them and copies them when the button is released: the terminal cannot select while
 // the TUI takes the mouse. Esc or a click lets the selection go.
-// When there are no lines, `empty` shows instead. inert: it takes no keys nor clicks.
+// When there are no lines, `empty` shows instead. inert: it takes no focus, keys nor clicks.
 // source: what it shows, like the key of a target; another one starts again at its end.
-export function LogView({ lines, empty, title, right, source, inert = false, ...box }) {
+// onFocusChange: called with whether it has the focus, for the hints of the screen.
+export function LogView({ lines, empty, title, right, source, inert = false, onFocusChange, ...box }) {
+    const { isFocused } = useFocus({ id: "logs", isActive: !inert })
+    const focusVisible = useFocusVisible()
+    const { focus } = useFocusManager()
+    useEffect(() => onFocusChange?.(isFocused), [isFocused])
     const frameRef = useRef(null)
     const viewportRef = useRef(null)
     const scrollbarRef = useRef(null)
@@ -99,16 +104,13 @@ export function LogView({ lines, empty, title, right, source, inert = false, ...
 
     useInput(
         (_input, key) => {
-            const page = Math.max(1, height - 1)
             if (key.escape) setSelection(null)
-            else if (key.shift && key.upArrow) scrollTo(y - 1)
-            else if (key.shift && key.downArrow) scrollTo(y + 1)
-            else if (key.pageUp) scrollTo(y - page)
-            else if (key.pageDown) scrollTo(y + page)
+            else if (key.upArrow) scrollTo(y - 1)
+            else if (key.downArrow) scrollTo(y + 1)
             else if (key.home) scrollTo(0)
             else if (key.end) scrollTo(maxOffset)
         },
-        { isActive: !inert },
+        { isActive: isFocused && !inert },
     )
 
     useMouse((event) => {
@@ -135,6 +137,7 @@ export function LogView({ lines, empty, title, right, source, inert = false, ...
         if (event.type === "down" && event.button === "left") {
             setSelection(null)
             if (!isInside(frameRef, event)) return
+            focus("logs")
             if (maxOffset > 0 && isInside(scrollbarRef, event)) {
                 draggingRef.current = true
                 setDragging(true)
@@ -156,6 +159,7 @@ export function LogView({ lines, empty, title, right, source, inert = false, ...
             title={title}
             right={copied ?? right}
             rightColor={copied ? theme.status.success : undefined}
+            dashed={isFocused && focusVisible}
             backgroundColor={theme.bg.inset}
             {...box}
         >

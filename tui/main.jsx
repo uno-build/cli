@@ -312,6 +312,7 @@ function ProjectScreen({ dir, quitting, onQuit }) {
     const [tab, setTab] = useState("local")
     const [selected, setSelected] = useState(null)
     const [dialog, setDialog] = useState(false)
+    const [logFocused, setLogFocused] = useState(false)
     const inert = dialog || quitting
 
     // The log shows the target selected, or else the last one run.
@@ -353,6 +354,7 @@ function ProjectScreen({ dir, quitting, onQuit }) {
                         lines={current?.lines ?? []}
                         empty={<NothingRunning />}
                         inert={inert}
+                        onFocusChange={setLogFocused}
                         flexGrow={1}
                     />
 
@@ -394,7 +396,7 @@ function ProjectScreen({ dir, quitting, onQuit }) {
                     <>
                         {tab === "local" && <Hint keys="r">run</Hint>}
                         {tab === "local" && current?.status === "running" && <Hint keys="s">stop</Hint>}
-                        {tab === "local" && current && <Hint keys="pgup pgdn shift+arrows">logs</Hint>}
+                        {tab === "local" && current && logFocused && <Hint keys="arrows">scroll</Hint>}
                         {tab === "local" && current && <Hint keys="drag">copy</Hint>}
                         <Hint keys="tab">focus</Hint>
                         <Hint keys="q">quit</Hint>
