@@ -2,7 +2,8 @@ import { Box, Text } from "ink"
 import { theme } from "../theme.js"
 
 // The logo of uno, as in design/logo/logo.svg: a grid of 22×22 cells, each with its own colour of
-// the gradient, a row each, without the cells that make the letters (------).
+// the gradient, a row each, without the cells that make the letters (------). Each cell of the
+// terminal holds two of them (see Cells).
 const CELLS = `
 21e5fe 2ae3fd 38e3fe 40e2fd 51e5ff 5be4fe 6be3ff 72e2fe 7be3ff 81e4fe 8de4fd 95e4fe 9ce6ff a6e3fe ace4fd b6e5fe bee4fd cae5ff cce3fe d5e3fe dde4ff e3e4fd
 20dcfe 2cddff 35ddff 44ddff 51ddff 5cddff 69dcfe 74ddff 7addfe 83ddfe 8eddfe 96defe 9bddfd a6dfff acdefd b6dfff beddfe c8dcfe ceddfe d9ddff dcddff e6dcff
@@ -27,24 +28,46 @@ const CELLS = `
 222bfe 2c29fe 342bfd 432aff 5029fe 5d2bfd 6b2bfe 722aff 7b2afe 8529ff 8c2afd 952afd 9d2bfd a62bff ad29fe b62bfe bf2bff c929fe d029fe d62cfe db29fe e429fe
 2321ff 2c21ff 3920ff 4021ff 5020ff 5c21ff 6b20ff 7222ff 7c20fe 8420ff 8d20ff 9721ff 9e1ffe a622ff b021ff b621fe be20fe c81ffe ce22fe d421fd dd20ff e420ff
 `
-const GRID = CELLS.trim()
-    .split("\n")
-    .map((row) => row.split(" ").map((cell) => (cell === "------" ? null : `#${cell}`)))
 
-// A cell of the terminal is about twice as tall as wide, so each one holds two cells of the logo,
-// one on top of the other, as ▀ in the colour of the top one over the colour of the bottom one, and
-// the logo comes out square: 22 columns and 11 rows.
-const ROWS = Array.from({ length: GRID.length / 2 }, (_, i) => [GRID[2 * i], GRID[2 * i + 1]])
+// The letters alone, as the SVG keeps them in a hidden layer, with the colours of the gradient
+// where they are: 14×5 cells.
+const LETTERS = `
+4f9dfd ------ ------ 739cfe ------ 849dfd 8b9efe 959cfe 9e9eff ------ ad9dff b59efe bf9dff c79cff
+4f94ff ------ ------ 7396ff ------ 8495ff ------ ------ 9d95fe ------ ae94fe ------ ------ c894ff
+4f8aff ------ ------ 738bfe ------ 838cff ------ ------ 9e8bff ------ ae8dff ------ ------ c78bff
+4f84ff ------ ------ 7283ff ------ 8482fd ------ ------ 9d83fe ------ ae83ff ------ ------ c884ff
+4f7aff 5e7bfe 697aff 717aff ------ 847afd ------ ------ 9d7cff ------ ae7cff b67bfe bf7aff c77bff
+`
 
-export const LOGO_SIZE = { columns: GRID[0].length, rows: ROWS.length }
+// The cells of a table as rows of colours, null where there is none.
+const parse = (table) =>
+    table
+        .trim()
+        .split("\n")
+        .map((row) => row.split(" ").map((cell) => (cell === "------" ? null : `#${cell}`)))
 
-export function Logo() {
+const GRID = parse(CELLS)
+// An empty row above the letters, which are 5 cells high, centres them in 3 rows.
+const LETTERS_GRID = [Array(14).fill(null), ...parse(LETTERS)]
+
+export const LOGO_SIZE = { columns: GRID[0].length, rows: GRID.length / 2 }
+
+// The logo, square: 22 columns and 11 rows.
+export const Logo = () => <Cells grid={GRID} />
+
+// The letters, for the header: 14 columns and 3 rows.
+export const Letters = () => <Cells grid={LETTERS_GRID} />
+
+// A cell of the terminal is about twice as tall as wide, so each one holds two cells of a grid
+// with an even number of rows, one on top of the other, as ▀ in the colour of the top one over the
+// colour of the bottom one, which makes them square.
+function Cells({ grid }) {
     return (
         <Box flexDirection="column" flexShrink={0}>
-            {ROWS.map(([top, bottom], y) => (
+            {Array.from({ length: grid.length / 2 }, (_, y) => (
                 <Text key={y} wrap="truncate">
-                    {top.map((color, x) => (
-                        <Text key={x} color={color ?? theme.bg.page} backgroundColor={bottom[x] ?? theme.bg.page}>
+                    {grid[2 * y].map((top, x) => (
+                        <Text key={x} color={top ?? theme.bg.page} backgroundColor={grid[2 * y + 1][x] ?? theme.bg.page}>
                             ▀
                         </Text>
                     ))}

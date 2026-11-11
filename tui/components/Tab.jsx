@@ -10,7 +10,9 @@ import { line } from "./Frame.jsx"
 // tint, and the colours belong to the mouse: it lightens on hover. The focus is a dashed box
 // inside it, in --brand-ring, once a key is pressed (see focus.js). A click selects it, and so do
 // Enter and Space with focus (Tab). inert: it takes no focus, keys nor clicks.
-export function Tab({ symbol, label, active, onSelect, inert = false }) {
+// disabled: inert, and in the grey of what cannot be used, for a screen where it means nothing.
+export function Tab({ symbol, label, active, onSelect, inert: inertGiven = false, disabled = false }) {
+    const inert = inertGiven || disabled
     const id = useId()
     const { isFocused } = useFocus({ id, isActive: !inert })
     const focusVisible = useFocusVisible()
@@ -27,7 +29,10 @@ export function Tab({ symbol, label, active, onSelect, inert = false }) {
     )
 
     useMouse((event) => {
-        if (inert) return
+        if (inert) {
+            if (hovered) setHovered(false)
+            return
+        }
         const inside = isInside(ref, event)
         if (event.type === "move") setHovered(inside)
         if (event.type === "down" && event.button === "left" && inside) {
@@ -56,8 +61,11 @@ export function Tab({ symbol, label, active, onSelect, inert = false }) {
             <Text color={ring}>{edge("┌", "┐")}</Text>
             <Text>
                 <Text color={ring}>{showsFocus ? " │ " : "   "}</Text>
-                <Text color={active ? theme.brand.text : theme.text.tertiary}>{symbol}</Text>
-                <Text color={active ? theme.text.primary : theme.text.secondary} bold={active}>
+                <Text color={disabled ? theme.text.disabled : active ? theme.brand.text : theme.text.tertiary}>{symbol}</Text>
+                <Text
+                    color={disabled ? theme.text.disabled : active ? theme.text.primary : theme.text.secondary}
+                    bold={active && !disabled}
+                >
                     {" "}
                     {label}
                 </Text>
