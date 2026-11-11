@@ -1,7 +1,7 @@
 // Draws the 32×32 icons of the TUI: node tui/assets/draw-icons.mjs
 // Shapes are signed distance functions sampled 4×4 per pixel; a pixel is solid when most
 // of it is covered, so the PNGs come out as crisp pixel art, which is what the terminal can show
-// (it draws a pixel or not, see Image.jsx). Same stroke for both, painted with the brand gradient.
+// (it draws a pixel or not, see Image.jsx). Painted with the brand gradient.
 import { writeFileSync } from "node:fs"
 import { PNG } from "pngjs"
 
@@ -44,16 +44,6 @@ const outline = (shape, w) => (x, y) => {
     return Math.max(d, -d - w)
 }
 
-// The same band for shapes made of overlapping pieces, whose distance is only exact outside:
-// outline() would also draw the arcs where the pieces overlap. A point is in the band when it is
-// inside and some point within `w` of it is outside.
-function trueOutline(shape, w) {
-    const disc = []
-    for (let dy = -w; dy <= w; dy += 0.25)
-        for (let dx = -w; dx <= w; dx += 0.25) if (Math.hypot(dx, dy) <= w) disc.push([dx, dy])
-    return (x, y) => (shape(x, y) <= 0 && disc.some(([dx, dy]) => shape(x + dx, y + dy) > 0) ? -1 : 1)
-}
-
 function draw(shape, file) {
     const png = new PNG({ width: SIZE, height: SIZE })
     for (let y = 0; y < SIZE; y++) {
@@ -78,11 +68,11 @@ const screen = outline(roundRect(5, 5, 27, 21, 2.5), STROKE)
 const base = subtract(roundRect(1, 23, 31, 27, 1.5), roundRect(12.5, 22, 19.5, 24.5, 1))
 draw(union(screen, base), "./local.png")
 
-// Cloud: three bumps on a flat bottom, as an outline of the same stroke.
+// Cloud: three bumps on a flat bottom, filled.
 const cloud = union(
     circle(10.5, 18, 6.5),
     circle(18.5, 13, 8.5),
-    circle(25, 19.5, 5.5),
+    circle(25, 19, 5),
     roundRect(4, 18, 28, 26, 4),
 )
-draw(trueOutline(cloud, STROKE), "./cloud.png")
+draw(cloud, "./cloud.png")
