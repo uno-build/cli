@@ -102,7 +102,7 @@ export function findKey(dir = path.resolve('secret')) {
 }
 
 // The key to offer: the saved one, or else the .p8 in ./secret (see findKey), or else the one in
-// ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH, the variables release-ios.js reads too.
+// ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH.
 export function defaultCredentials() {
     const saved = savedCredentials()
     if (saved) return saved
