@@ -39,6 +39,8 @@ const LOOKS = {
 // or with a click: it fires when the left button is released over it, like a native button.
 // inert: it takes no focus, keys nor clicks, while something covers it, like a dialog.
 // focusable: false for a button that takes clicks only, when a key does what it does.
+// focused: for one that is not focusable, whether to show it as focused, for a component that
+// keeps the focus for it and does what its keys would, like the Stop of DeviceList.
 // grow: it takes the width of its parent, with the label in the middle.
 // tall: three rows high instead of one, with the label in the middle row, for the main action of
 // a panel; the whole of it takes the clicks.
@@ -51,6 +53,7 @@ export function Button({
     autoFocus = false,
     inert = false,
     focusable = true,
+    focused,
     grow = false,
     tall = false,
 }) {
@@ -58,7 +61,7 @@ export function Button({
     const id = givenId ?? autoId
     const { isFocused } = useFocus({ autoFocus, id, isActive: !inert && focusable })
     const focusVisible = useFocusVisible()
-    const showsFocus = isFocused && focusVisible
+    const showsFocus = (focused ?? isFocused) && focusVisible
     const { focus } = useFocusManager()
     const ref = useRef(null)
     const { width } = useBoxMetrics(ref)

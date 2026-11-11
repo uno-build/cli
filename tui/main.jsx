@@ -32,7 +32,8 @@ const START_DIR = resolve(process.argv[2] ?? process.env.INIT_CWD ?? process.cwd
 // The questions check folders against the current one, like uno create does with --dir.
 process.chdir(START_DIR)
 
-const RIGHT_COLUMN = 34
+// The width of the column of what runs, left of the log.
+const SIDE_COLUMN = 34
 const CLOUD_ICON = new URL("./assets/cloud.png", import.meta.url)
 
 const isProject = (dir) => existsSync(join(dir, "uno.config.json"))
@@ -322,8 +323,9 @@ function ProjectScreen({ dir, quitting, onQuit }) {
         if (inert) return
         if (input === "q") onQuit()
         else if (input === "r" && tab === "local") setDialog(true)
-        // Stop of the selected target, from the keyboard: the Stop buttons take clicks only.
+        // s stops the selected target while it runs, and starts it again once it is not.
         else if (input === "s" && tab === "local" && current?.status === "running") runner.stop(current.key)
+        else if (input === "s" && tab === "local" && current && current.status !== "stopping") runner.start(current)
     })
 
     // Back from the dialog, the focus goes back to Run.
@@ -347,26 +349,17 @@ function ProjectScreen({ dir, quitting, onQuit }) {
 
             {tab === "local" ? (
                 <Box flexGrow={1} flexBasis={0} flexDirection="row" paddingX={2} paddingY={1} gap={2} overflow="hidden">
-                    <LogView
-                        source={current?.key}
-                        title="LOGS"
-                        right={current ? `${current.label} (${current.detail})` : undefined}
-                        lines={current?.lines ?? []}
-                        empty={<NothingRunning />}
-                        inert={inert}
-                        onFocusChange={setLogFocused}
-                        flexGrow={1}
-                    />
-
-                    {/* It ends a row above the logs: their bottom line runs through the middle of
+                    {/* What runs, on the left, and the log of the one selected in it on the right.
+                        It ends a row above the logs: their bottom line runs through the middle of
                         its row, so the Run button lines up with the dark inside of the logs, which
                         ends above that row, instead of sticking out half a row below the line. */}
-                    <Box width={RIGHT_COLUMN} flexShrink={0} flexDirection="column" gap={1} marginBottom={1}>
+                    <Box width={SIDE_COLUMN} flexShrink={0} flexDirection="column" gap={1} marginBottom={1}>
                         <DeviceList
                             targets={targets}
                             selected={current?.key}
                             onSelect={setSelected}
                             onStop={(key) => runner.stop(key)}
+                            onStart={(key) => runner.start(runner.targets.get(key))}
                             inert={inert}
                         />
                         <Box>
@@ -382,6 +375,17 @@ function ProjectScreen({ dir, quitting, onQuit }) {
                             />
                         </Box>
                     </Box>
+
+                    <LogView
+                        source={current?.key}
+                        title="LOGS"
+                        right={current ? `${current.label} (${current.detail})` : undefined}
+                        lines={current?.lines ?? []}
+                        empty={<NothingRunning />}
+                        inert={inert}
+                        onFocusChange={setLogFocused}
+                        flexGrow={1}
+                    />
                 </Box>
             ) : (
                 <ComingSoon />
@@ -395,7 +399,11 @@ function ProjectScreen({ dir, quitting, onQuit }) {
                 ) : (
                     <>
                         {tab === "local" && <Hint keys="r">run</Hint>}
-                        {tab === "local" && current?.status === "running" && <Hint keys="s">stop</Hint>}
+                        {tab === "local" && current && current.status !== "stopping" && (
+                            <Hint keys="s">
+                                {current.status === "running" ? "stop" : current.status === "failed" ? "retry" : "start"}
+                            </Hint>
+                        )}
                         {tab === "local" && current && logFocused && <Hint keys="arrows">scroll</Hint>}
                         {tab === "local" && current && <Hint keys="drag">copy</Hint>}
                         <Hint keys="tab">focus</Hint>
