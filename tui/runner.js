@@ -1,8 +1,10 @@
 // What the TUI runs: each target is a command of uno of its own, the same one types, with every
-// question answered by flags, like "uno run web" for the web, or an iOS simulator or device, and
-// "uno create" for a new project. Each in a process group of its own, with the lines it prints.
+// question answered by flags, like "uno run web" for the web, an iOS simulator or device, or an
+// Android emulator or device, and "uno create" for a new project. Each in a process group of its
+// own, with the lines it prints.
 // Stopping it sends SIGINT to the group, which is what Ctrl+C does in a terminal, so each one
-// closes the way it is meant to: the web one closes its server, and the iOS one closes the app.
+// closes the way it is meant to: the web one closes its server, and the iOS and Android ones close
+// the app.
 import { execFile, spawn } from "node:child_process"
 import { EventEmitter } from "node:events"
 import { fileURLToPath } from "node:url"
@@ -27,10 +29,10 @@ function shellQuote(value) {
     return /^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`
 }
 
-// The devices of uno run, looked up in another process: it takes about a second, and the
-// lookup blocks, which would freeze the TUI.
-export function findIosDevices() {
-    const script = `import { iosDevices } from ${JSON.stringify(DEVICES)}; process.stdout.write(JSON.stringify(iosDevices()))`
+// The devices of uno run for the platform, looked up in another process: it takes about a second,
+// and the lookup blocks, which would freeze the TUI.
+export function findDevices(platform) {
+    const script = `import { devicesOf } from ${JSON.stringify(DEVICES)}; process.stdout.write(JSON.stringify(devicesOf(${JSON.stringify(platform)})))`
     return new Promise((resolve, reject) => {
         execFile(process.execPath, ["--input-type=module", "-e", script], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
             if (error) reject(error)

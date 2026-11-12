@@ -1,26 +1,31 @@
 // Checks that the environment can build for a platform.
 //
 // Usage: uno doctor <android|ios>
-import { existsSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
+import { findAndroidSdk } from './build/android/sdk.mjs'
 
 function hasCommand(command, args = ['--version']) {
     const result = spawnSync(command, args, { stdio: 'ignore' })
     return !result.error && result.status === 0
 }
 
+// The Android Gradle plugin needs a JDK 17 or newer, which Gradle finds with JAVA_HOME or in the PATH.
+function javaVersion() {
+    const java = process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin/java') : 'java'
+    const result = spawnSync(java, ['-version'], { encoding: 'utf8' })
+    return Number(/version "(\d+)/.exec(result.stderr ?? '')?.[1] ?? 0)
+}
+
 function androidChecks() {
-    const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT
+    const sdk = findAndroidSdk()
     return [
-        ['ANDROID_HOME is set', Boolean(sdk)],
-        ['Android SDK directory exists', Boolean(sdk) && existsSync(sdk)],
+        ['Android SDK found, in ANDROID_HOME or its default folder', Boolean(sdk)],
         [
             'adb is available',
-            hasCommand('adb', ['version']) ||
-                (Boolean(sdk) && existsSync(join(sdk, 'platform-tools/adb'))),
+            Boolean(sdk) && hasCommand(join(sdk, 'platform-tools/adb'), ['version']),
         ],
-        ['Java is installed', hasCommand('java', ['-version'])],
+        ['A JDK 17 or newer is installed', javaVersion() >= 17],
     ]
 }
 

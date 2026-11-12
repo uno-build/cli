@@ -11,7 +11,6 @@
 // Usage: node commands/build/android/build.mjs [--config <file>]
 import { existsSync, readdirSync } from 'node:fs'
 import { cp, mkdir, rm, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { spawn } from 'node:child_process'
@@ -21,28 +20,11 @@ import { spinner } from '../../../lib/spinner.js'
 import { colorize, colors, success } from '../../../lib/style.js'
 import { loadUnoConfig } from '../../bundle/config.mjs'
 import { bundleNative, ensureRuntime, exec, readRuntimeVersion } from '../native.mjs'
+import { androidSdk } from './sdk.mjs'
 
 const cwd = process.cwd()
 const USAGE = 'Usage: node commands/build/android/build.mjs [--config <file>]'
 const PROJECT_DIR = path.join(cwd, 'platforms/android')
-
-// Where the command-line tools of each system install the SDK by default, as Android Studio does.
-const DEFAULT_SDK = {
-    darwin: path.join(homedir(), 'Library/Android/sdk'),
-    linux: path.join(homedir(), 'Android/Sdk'),
-    win32: path.join(process.env.LOCALAPPDATA ?? '', 'Android/Sdk'),
-}
-
-function androidSdk() {
-    const sdk =
-        process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || DEFAULT_SDK[process.platform]
-    if (!sdk || !existsSync(sdk)) {
-        fail(
-            'The Android SDK was not found. Install it with the command-line tools of Android and set ANDROID_HOME to it.',
-        )
-    }
-    return sdk
-}
 
 // The Maven repository of build.uno:runtime of the release given, which the zip of the release has as maven/. The jar
 // tool of the JDK, which Gradle needs anyway, extracts it on any system.

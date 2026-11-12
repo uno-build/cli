@@ -10,6 +10,9 @@ import { SourceMap } from 'node:module'
 import { ansi, colorize } from './shared.mjs'
 
 const RECORD_SEPARATOR = '\x1e'
+// A line that ends with it goes on in the next one: hosts whose log cuts long lines, like logcat on
+// Android, write them in pieces.
+const CONTINUED_LINE = '\x1f\n'
 const COLORS = { warn: ansi.yellow, error: ansi.red }
 
 // failureHint, when given, takes the stderr of the command when it fails and returns a line that
@@ -146,12 +149,13 @@ function createMessageRenderer(cwd) {
     }
 }
 
-// Writes each line of the input after `transform`, which leaves out the lines it returns undefined for.
+// Writes each line of the input after `transform`, which leaves out the lines it returns undefined for. The pieces of a
+// line, each but the last ending in CONTINUED_LINE, go as one.
 export function pipeLines(input, output, transform) {
     let pending = ''
     input.setEncoding('utf8')
     input.on('data', (chunk) => {
-        const lines = (pending + chunk).split('\n')
+        const lines = (pending + chunk).replaceAll(CONTINUED_LINE, '').split('\n')
         pending = lines.pop()
         for (const line of lines) {
             const text = transform(line)

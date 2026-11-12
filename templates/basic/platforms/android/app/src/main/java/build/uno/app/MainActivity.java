@@ -5,6 +5,8 @@ import android.content.pm.ActivityInfo;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.system.ErrnoException;
+import android.system.Os;
 import android.util.Log;
 import android.util.SparseArray;
 import android.view.Choreographer;
@@ -41,6 +43,11 @@ public final class MainActivity extends Activity
         }
     }
 
+    // Each line of the console goes to logcat in pieces of at most this many characters, since logcat cuts its entries
+    // at about 4 KB, like the stack of a deep call. Each piece but the last ends with CONTINUED, which uno run joins.
+    private static final int PIECE = 1000;
+    private static final char CONTINUED = 0x1f;
+
     private UnoRuntime runtime;
     // Whether the runtime has the surface of the view, which it takes again when the view creates another one.
     private boolean surfaceTaken;
@@ -61,6 +68,13 @@ public final class MainActivity extends Activity
         root.addView(view);
         setContentView(root);
 
+        // uno run launches the app with the extra uno.cdp, to read its console as messages of the Chrome DevTools
+        // Protocol, which the runtime writes with UNO_CDP=true.
+        try {
+            Os.setenv("UNO_CDP", String.valueOf(getIntent().getBooleanExtra("uno.cdp", false)), true);
+        } catch (ErrnoException error) {
+            throw new IllegalStateException(error);
+        }
         // The app's files are at the root of the assets of the APK.
         runtime = new UnoRuntime(this, "", getFilesDir().getPath());
         keyboard = new KeyboardBar(this, root, runtime);
@@ -97,11 +111,16 @@ public final class MainActivity extends Activity
         super.onDestroy();
     }
 
-    // Writes the output of the console and the errors to logcat, a line at a time, since logcat cuts its entries at
-    // about 4 KB, like the stack of a deep call.
+    // Writes the output of the console and the errors to logcat, a line at a time, each in pieces of PIECE characters.
     private static void write(int priority, String output) {
         for (String line : output.split("\n")) {
-            Log.println(priority, "uno", line);
+            int start = 0;
+            while (line.codePointCount(start, line.length()) > PIECE) {
+                int end = line.offsetByCodePoints(start, PIECE);
+                Log.println(priority, "uno", line.substring(start, end) + CONTINUED);
+                start = end;
+            }
+            Log.println(priority, "uno", line.substring(start));
         }
     }
 

@@ -1,10 +1,16 @@
-// The devices an iOS app can run on: the available simulators, from simctl, and the iPhones and
-// iPads that are connected, by cable or on the local network, from devicectl. Used by uno run to
-// ask where to run, and by run/ios.mjs to find the one given.
+// The devices an app can run on. For iOS, the available simulators, from simctl, and the iPhones
+// and iPads that are connected, by cable or on the local network, from devicectl. For Android, the
+// emulators and devices that adb sees, and the virtual devices of the SDK that are not running.
+// Used by uno run to ask where to run, and by run/ios.mjs and run/android.mjs to find the one given.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { findAndroidSdk } from '../build/android/sdk.mjs'
+
+export function devicesOf(platform) {
+    return platform === 'ios' ? iosDevices() : androidDevices()
+}
 
 // Each one as { udid, name, kind, os, booted, type }: kind is simulator or device, os the
 // version of iOS, booted whether a simulator is running, and type iPhone or iPad. Booted
@@ -85,4 +91,41 @@ function connectedDevices() {
     } finally {
         rmSync(work_dir, { recursive: true, force: true })
     }
+}
+
+// Each one as { udid, name, kind, os, booted }: udid is the serial of adb, or the name of the
+// virtual device when it is not running, which run/android.mjs boots; kind is emulator or device,
+// and os the version of Android of the running ones. The running ones first.
+export function androidDevices() {
+    const sdk = findAndroidSdk()
+    if (!sdk) return []
+    const output = (command, args) => {
+        const result = spawnSync(command, args, { encoding: 'utf8' })
+        return result.status === 0 ? result.stdout.trim() : ''
+    }
+    const adb = path.join(sdk, 'platform-tools/adb')
+    const running = output(adb, ['devices'])
+        .split('\n')
+        .map((line) => line.trim().split(/\s+/))
+        .filter(([, state]) => state === 'device')
+        .map(([serial]) => {
+            const emulator = serial.startsWith('emulator-')
+            const name = emulator
+                ? output(adb, ['-s', serial, 'emu', 'avd', 'name']).split('\n')[0].trim()
+                : output(adb, ['-s', serial, 'shell', 'getprop', 'ro.product.model'])
+            return {
+                udid: serial,
+                name: name || serial,
+                kind: emulator ? 'emulator' : 'device',
+                os: output(adb, ['-s', serial, 'shell', 'getprop', 'ro.build.version.release']),
+                booted: true,
+            }
+        })
+    // The emulator may print notes of its own among the names, which have no spaces.
+    const virtual = output(path.join(sdk, 'emulator/emulator'), ['-list-avds'])
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((name) => /^[\w.-]+$/.test(name) && !running.some((device) => device.name === name))
+        .map((name) => ({ udid: name, name, kind: 'emulator', os: '', booted: false }))
+    return [...running, ...virtual]
 }

@@ -1,7 +1,7 @@
-// The TUI of uno: runs the app of a project on the web and on iOS simulators and devices, like
-// uno run, with the log of each one, and stops them. In a folder without a project, it offers to
-// create one, like uno create, and then opens it. "uno" without a command opens the TUI in the
-// folder it runs in (see bin/uno.js).
+// The TUI of uno: runs the app of a project on the web, on iOS simulators and devices and on
+// Android emulators and devices, like uno run, with the log of each one, and stops them. In a
+// folder without a project, it offers to create one, like uno create, and then opens it. "uno"
+// without a command opens the TUI in the folder it runs in (see bin/uno.js).
 //
 //   node --import ./tui/jsx.js tui/main.jsx [project folder]
 //   npm run tui -- <project folder>      (the folder npm runs in, without one)
@@ -10,7 +10,7 @@ import { join, resolve } from "node:path"
 import { useEffect, useMemo, useState } from "react"
 import { Box, Text, render, useApp, useFocusManager, useInput, useWindowSize } from "ink"
 import { ARGS as CREATE_ARGS } from "../commands/create/args.mjs"
-import { ARGS as RUN_ARGS, findDevice, setIosDevices } from "../commands/run/args.mjs"
+import { ARGS as RUN_ARGS, findDevice, setDevices } from "../commands/run/args.mjs"
 import { Button } from "./components/Button.jsx"
 import { DeviceList } from "./components/DeviceList.jsx"
 import { Image } from "./components/Image.jsx"
@@ -25,7 +25,7 @@ import { Tab } from "./components/Tab.jsx"
 import { FocusVisibility } from "./focus.js"
 import { MouseContext, createMouseInput } from "./mouse.js"
 import { addRecent, readRecent, removeRecent } from "./recent.js"
-import { Runner, findIosDevices, useTargets } from "./runner.js"
+import { Runner, findDevices, useTargets } from "./runner.js"
 import { theme } from "./theme.js"
 
 const START_DIR = resolve(process.argv[2] ?? process.env.INIT_CWD ?? process.cwd())
@@ -38,23 +38,26 @@ const CLOUD_ICON = new URL("./assets/cloud.png", import.meta.url)
 
 const isProject = (dir) => existsSync(join(dir, "uno.config.json"))
 
-// What the questions of uno run need before they are asked: the devices, looked up without
-// blocking the TUI, as they take about a second, and each time the dialog opens, so that an
-// iPhone plugged in meanwhile shows.
+// What the questions of uno run need before they are asked: the devices of the platform, looked up
+// without blocking the TUI, as they take about a second, and each time the dialog opens, so that a
+// device plugged in meanwhile shows.
 const RUN_PREPARE = {
-    device: { text: "Looking for simulators and devices", run: async () => setIosDevices(await findIosDevices()) },
+    device: {
+        text: "Looking for devices",
+        run: async ({ platform }) => setDevices(platform, await findDevices(platform)),
+    },
 }
 
 // What to run for the answers of the run dialog, as a target of the runner: "uno run" with every
 // answer as a flag, so it asks nothing.
 function runTarget({ platform, device, team }) {
     if (platform === "web") return { key: "web", label: "Web", detail: "browser", args: ["run", "web"] }
-    const found = findDevice(device)
+    const found = findDevice(platform, device)
     return {
-        key: `ios:${found.udid}`,
+        key: `${platform}:${found.udid}`,
         label: found.name,
         detail: found.kind,
-        args: ["run", "ios", "--device", found.udid, ...(team ? ["--team", team] : [])],
+        args: ["run", platform, "--device", found.udid, ...(team ? ["--team", team] : [])],
     }
 }
 

@@ -30,7 +30,8 @@ function optionsOf(arg, answers) {
 // back a question, or closes the dialog from the first one. onSubmit gets the answers.
 // title and note name the dialog and the command, like RUN and uno run.
 // prepare: what a question needs before it is asked, by its name, as { text, run }: run, async,
-// is called each time the dialog reaches it, with text and three dots meanwhile.
+// is called with the answers above it each time the dialog reaches it, with text and three dots
+// meanwhile.
 export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onCancel }) {
     const { columns, rows } = useWindowSize()
     const ref = useRef(null)
@@ -65,7 +66,7 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
         if (!step.preparing) return
         let cancelled = false
         prepare[step.name]
-            .run()
+            .run(answers)
             .then(() => !cancelled && setPrepared((set) => new Set(set).add(step.name)))
             .catch((error) => !cancelled && setError(error.message))
         return () => {

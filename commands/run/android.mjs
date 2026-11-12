@@ -1,0 +1,133 @@
+// Builds the app with build/android/build.mjs, installs it on the emulator or the device given, launches it and shows
+// its console; Ctrl+C closes the app. "uno run android" runs it through commands/run.js, which passes its gutter in
+// UNO_GUTTER.
+//
+// A virtual device that is not running boots while the app builds, apart from uno run, so it stays when the app
+// closes. The app gets the extra uno.cdp, for which MainActivity sets UNO_CDP=true, so it sends its console and its
+// errors as messages of the Chrome DevTools Protocol, which the console shows with their positions in the bundle mapped
+// back to the sources. They come from logcat, with the tag uno, and the crashes of the app with the tag AndroidRuntime.
+//
+// Usage: node commands/run/android.mjs --device <serial|virtual device> [--config <file>]
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import process from 'node:process'
+import { spawn, spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import { fail, run } from '../../lib/args.js'
+import { spinner } from '../../lib/spinner.js'
+import { colorize, colors, row } from '../../lib/style.js'
+import { loadUnoConfig } from '../bundle/config.mjs'
+import { runNativeConsole } from '../bundle/console.mjs'
+import { androidSdk } from '../build/android/sdk.mjs'
+import { exec } from '../build/native.mjs'
+import { androidDevices } from './devices.mjs'
+
+const cwd = process.cwd()
+const BUILDER = path.join(
+    path.dirname(fileURLToPath(import.meta.url)),
+    '..',
+    'build',
+    'android',
+    'build.mjs',
+)
+const USAGE =
+    'Usage: node commands/run/android.mjs --device <serial|virtual device> [--config <file>]'
+// The output of Gradle that says which APK it built and its application id.
+const OUTPUT_METADATA = 'platforms/android/app/build/outputs/apk/debug/output-metadata.json'
+// What adb waits for in a device that boots.
+const BOOTED = 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
+
+// Starts the emulator of the virtual device on the first port that no other one has, which gives its serial, and
+// returns a function that waits until it has booted and resolves with that serial.
+async function startEmulator(sdk, adb, name) {
+    const serials = (await exec(adb, ['devices'])).match(/^emulator-\d+/gm) ?? []
+    let port = 5554
+    while (serials.includes(`emulator-${port}`)) port += 2
+    const serial = `emulator-${port}`
+    const emulator = path.join(sdk, 'emulator/emulator')
+    const child = spawn(emulator, ['-avd', name, '-port', String(port)], {
+        detached: true,
+        stdio: 'ignore',
+    })
+    child.unref()
+    const exited = new Promise((resolve) => {
+        child.on('error', (error) => resolve(error.message))
+        child.on('exit', (code) => resolve(`it exited with code ${code}`))
+    })
+    return () =>
+        Promise.race([
+            exec(adb, ['-s', serial, 'wait-for-device', 'shell', BOOTED]).then(() => serial),
+            exited.then((reason) =>
+                fail(
+                    `The emulator of ${name} did not boot: ${reason}. Run "${emulator} -avd ${name}" to see why.`,
+                ),
+            ),
+        ])
+}
+
+async function main() {
+    let options
+    try {
+        options = parseArgs({
+            args: process.argv.slice(2),
+            options: {
+                device: { type: 'string' },
+                config: { type: 'string', default: 'uno.config.json' },
+            },
+        }).values
+    } catch (error) {
+        fail(`${error.message}\n${USAGE}`)
+    }
+    const sdk = androidSdk()
+    const adb = path.join(sdk, 'platform-tools/adb')
+    const device = androidDevices().find((candidate) => candidate.udid === options.device)
+    if (!device)
+        fail(`There is no Android emulator or connected device ${options.device}.\n${USAGE}`)
+    const booted = device.booted ? undefined : await startEmulator(sdk, adb, device.name)
+
+    // The build prints its own steps and its Completed line.
+    const build = spawnSync(process.execPath, [BUILDER, '--config', options.config], {
+        cwd,
+        stdio: 'inherit',
+    })
+    if (build.status !== 0) process.exit(build.status ?? 1)
+
+    const serial = booted ? await spinner(`Booting ${device.name}`, booted) : device.udid
+    const metadata = JSON.parse(readFileSync(path.join(cwd, OUTPUT_METADATA), 'utf8'))
+    const app_id = metadata.applicationId
+    // The build copies the APK, with the name Gradle gives it, into its folder.
+    const uno_config = loadUnoConfig(cwd, options.config)
+    const apk_path = path.join(
+        cwd,
+        uno_config.dist,
+        'build/android',
+        metadata.elements[0].outputFile,
+    )
+    await spinner(`Installing on ${device.name}`, () =>
+        exec(adb, ['-s', serial, 'install', '-r', apk_path]),
+    )
+
+    // am start says what went wrong in its output, and exits with 0.
+    const started = await exec(adb, [
+        ...['-s', serial, 'shell', 'am', 'start', '-S', '-W'],
+        ...['-n', `${app_id}/build.uno.app.MainActivity`, '--ez', 'uno.cdp', 'true'],
+    ])
+    if (/^Error/m.test(started)) fail(started)
+    const pid = spawnSync(adb, ['-s', serial, 'shell', 'pidof', app_id], { encoding: 'utf8' })
+        .stdout.trim()
+        .split(' ')[0]
+    if (!pid) fail(`${app_id} closed as it launched; adb logcat says why.`)
+
+    console.log(
+        `${row(`Launching ${colorize(app_id, colors.cyan)} ${colorize('(Ctrl+C closes the app)', colors.dim)}`)}\n`,
+    )
+    // logcat from the start of the app until it closes. Its lines go as they are, without its format and the lines that
+    // part its buffers, main and crash, where the crashes go.
+    const logcat = `logcat -v raw --pid=${pid} -s uno:V AndroidRuntime:E`
+    const log = `(${logcat} & while [ -d /proc/${pid} ]; do sleep 1; done; kill $!) | grep --line-buffered -v '^--------- beginning of '`
+    runNativeConsole(cwd, adb, ['-s', serial, 'shell', log], process.env)
+    process.on('SIGINT', () => spawnSync(adb, ['-s', serial, 'shell', 'am', 'force-stop', app_id]))
+}
+
+run(main)
