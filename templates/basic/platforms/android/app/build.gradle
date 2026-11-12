@@ -1,0 +1,72 @@
+plugins {
+    id 'com.android.application' version '8.11.0'
+}
+
+// The project of the app, and its config: uno.config.json, or the file of -Puno.config, which uno build passes for
+// --config.
+def project_dir = file('../../..')
+def config = new groovy.json.JsonSlurper().parse(
+    file(providers.gradleProperty('uno.config').getOrElse(new File(project_dir, 'uno.config.json').path)))
+def native_bundle = config.bundles.native
+// The bundle that uno bundles before it builds: with hermes, its Hermes bytecode, next to it with the .hbc extension.
+def bundle = "${config.dist}/${native_bundle.output}".replaceAll('/+', '/')
+if (native_bundle.hermes) {
+    bundle = bundle.replaceFirst(/\.[^.\/]+$/, '.hbc')
+}
+
+// What the runtime reads from the assets of the APK: the bundle, at its path in the project, and the assets of the app
+// in assets/.
+def assets_dir = layout.buildDirectory.dir('uno/assets').get().asFile
+def unoAssets = tasks.register('unoAssets', Sync) {
+    from(project_dir) {
+        include bundle
+    }
+    from(new File(project_dir, config.assets as String)) {
+        into 'assets'
+    }
+    into assets_dir
+}
+tasks.named('preBuild') {
+    dependsOn unoAssets
+    doFirst {
+        if (!new File(project_dir, bundle).exists()) {
+            throw new GradleException("There is no ${bundle}: uno build android bundles the app before it builds.")
+        }
+    }
+}
+
+android {
+    namespace = 'build.uno.app'
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = '{{app-id}}'
+        // Android 9, the first with Vulkan 1.1, which WebGPU needs.
+        minSdk = 28
+        targetSdk = 36
+        versionCode = 1
+        // The version of uno.config.json, which is where it is changed.
+        versionName = config.version ?: '0.1.0'
+        buildConfigField 'String', 'UNO_BUNDLE', "\"${bundle}\""
+        buildConfigField 'String', 'UNO_ORIENTATION', "\"${config.orientation ?: 'any'}\""
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    sourceSets {
+        main {
+            assets.srcDir assets_dir
+        }
+    }
+}
+
+// The APK is named after the project, like the app of iOS.
+base {
+    archivesName = rootProject.name
+}
+
+dependencies {
+    implementation "build.uno:runtime:${gradle.ext.uno_runtime_version}"
+}

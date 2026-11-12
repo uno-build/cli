@@ -1,0 +1,26 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+// The runtime is the AAR build.uno:runtime of the version of @uno.build/runtime in the project, which uno downloads into
+// the Maven repository of ~/.uno/runtime/<version>/android/maven before it builds.
+def runtime_version = new groovy.json.JsonSlurper().parse(file('../../node_modules/@uno.build/runtime/package.json')).version
+gradle.ext.uno_runtime_version = runtime_version
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+        maven {
+            url = new File(System.getProperty('user.home'), ".uno/runtime/${runtime_version}/android/maven")
+        }
+    }
+}
+
+rootProject.name = '{{executable}}'
+include ':app'

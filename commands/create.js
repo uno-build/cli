@@ -1,6 +1,6 @@
 // Creates a new project: copies templates/basic, fills in the files that depend on the options
 // and installs the dependencies. "uno create --help" lists the options, generated from ARGS.
-import { cpSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -28,12 +28,15 @@ const UI_PACKAGES = {
 }
 
 const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'basic')
-// Template files with {{name}}, {{executable}} and {{app-id}} placeholders.
-const TEMPLATED_FILES = [
-    'platforms/ios/Info.plist',
-    'platforms/ios/App.xcodeproj/project.pbxproj',
-    'platforms/ios/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme',
-]
+// Template files with {{name}}, {{executable}} and {{app-id}} placeholders, and how each escapes the name.
+const TEMPLATED_FILES = {
+    'platforms/ios/Info.plist': escapeXml,
+    'platforms/ios/App.xcodeproj/project.pbxproj': escapeXml,
+    'platforms/ios/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme': escapeXml,
+    'platforms/android/settings.gradle': escapeXml,
+    'platforms/android/app/build.gradle': escapeXml,
+    'platforms/android/app/src/main/res/values/strings.xml': escapeAndroidString,
+}
 
 // The uno packages, installed by name with npm install, which saves each one pinned to its
 // current version (^x.y.z). @uno.build/ui only goes with a UI.
@@ -82,6 +85,14 @@ function escapeXml(text) {
     return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 }
 
+// A string resource of Android is XML whose backslashes and quotes escape, and which a leading @ or ? would make a
+// reference.
+function escapeAndroidString(text) {
+    return escapeXml(text)
+        .replace(/[\\'"]/g, '\\$&')
+        .replace(/^[@?]/, '\\$&')
+}
+
 function generatedFiles(args) {
     const pkg = {}
     // version is the version of the app, CFBundleShortVersionString on iOS: build/ios/xcode.mjs writes it.
@@ -126,10 +137,10 @@ function copyTemplate(dir, executable, args) {
     cpSync(TEMPLATE_DIR, dir, { recursive: true })
     // npm drops .gitignore when packing the CLI, so the template ships it as "gitignore".
     renameSync(join(dir, 'gitignore'), join(dir, '.gitignore'))
-    for (const file of TEMPLATED_FILES) {
+    for (const [file, escapeName] of Object.entries(TEMPLATED_FILES)) {
         const path = join(dir, file)
         const content = readFileSync(path, 'utf8')
-            .replaceAll('{{name}}', escapeXml(args.name))
+            .replaceAll('{{name}}', escapeName(args.name))
             .replaceAll('{{executable}}', executable)
             .replaceAll('{{app-id}}', args['app-id'])
         writeFileSync(path, content)
@@ -137,6 +148,8 @@ function copyTemplate(dir, executable, args) {
     for (const [file, content] of Object.entries(generatedFiles(args))) {
         writeFileSync(join(dir, file), content)
     }
+    // npm may drop the mode of the files when packing the CLI, and the Gradle wrapper runs as a command.
+    chmodSync(join(dir, 'platforms/android/gradlew'), 0o755)
     // So that App.xcodeproj builds in Xcode from the start, before any uno command.
     writeXcodeEnv(dir)
 }

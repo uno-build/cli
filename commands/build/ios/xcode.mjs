@@ -20,7 +20,6 @@
 // terminal, before it runs xcodebuild, and imports it from here.
 //
 // Usage: node commands/build/ios/xcode.mjs prepare|resources
-import { createHash } from 'node:crypto'
 import {
     existsSync,
     lstatSync,
@@ -29,24 +28,24 @@ import {
     realpathSync,
     writeFileSync,
 } from 'node:fs'
-import { cp, mkdir, mkdtemp, readFile, rename, rm, symlink } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { cp, mkdir, rm, symlink } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
-import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { fail, run } from '../../../lib/args.js'
-import { spinner } from '../../../lib/spinner.js'
-import { badge, colorize, colors, row } from '../../../lib/style.js'
-import { hermesBytecodePath, loadUnoConfig, resolveBundleArgs } from '../../bundle/config.mjs'
+import { loadUnoConfig } from '../../bundle/config.mjs'
+import {
+    bundleNative,
+    ensureRuntime,
+    exec,
+    homePath,
+    nativeBundlePath,
+    readRuntimeVersion,
+} from '../native.mjs'
 
-const BUNDLER = path.join(
-    path.dirname(fileURLToPath(import.meta.url)),
-    '../..',
-    'bundle',
-    'bundler.mjs',
-)
-const RELEASE_REPOSITORY = 'uno-build/runtime'
+// The other iOS steps run their tools with it.
+export { exec, homePath }
+
 const FRAMEWORK_ASSET = 'uno-ios.xcframework.zip'
 
 // The orientations iOS may launch in, the same ones main.mm allows before it applies the config.
@@ -64,127 +63,16 @@ const LAUNCH_ORIENTATIONS = {
     'landscape-secondary': ['UIInterfaceOrientationLandscapeLeft'],
 }
 
-// Runs a tool and resolves with its stdout. It does not block, so the spinner of the step keeps
-// turning, and its stderr is kept for the error instead of breaking the spinner line.
-export function exec(command, args, { cwd = process.cwd() } = {}) {
-    return new Promise((resolve, reject) => {
-        const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
-        let stdout = ''
-        let stderr = ''
-        child.stdout.on('data', (data) => (stdout += data))
-        child.stderr.on('data', (data) => (stderr += data))
-        child.on('error', (error) =>
-            reject(new Error(`Failed to run ${command}: ${error.message}`)),
-        )
-        child.on('close', (code) => {
-            if (code === 0) return resolve(stdout.trim())
-            const output = stderr.trim() ? `\n${stderr.trim()}` : ''
-            reject(
-                new Error(`${command} ${args.join(' ')} failed with exit code ${code}.${output}`),
-            )
-        })
-    }).catch((error) => fail(error.message))
-}
-
-// A path under the home directory as ~/…, shorter to read.
-export function homePath(file) {
-    const home = homedir()
-    return file.startsWith(`${home}${path.sep}`) ? `~${file.slice(home.length)}` : file
-}
-
-function readRuntimeVersion(root) {
-    const package_json_path = path.join(root, 'node_modules/@uno.build/runtime/package.json')
-    if (!existsSync(package_json_path)) {
-        fail('@uno.build/runtime is not installed. Run `npm install` first.')
-    }
-    return JSON.parse(readFileSync(package_json_path, 'utf8')).version
-}
-
-// The path, relative to the root, of the native bundle the app loads: the bytecode with Hermes.
-function nativeBundlePath(uno_config) {
-    const bundle_args = resolveBundleArgs(uno_config, 'native')
-    const bundle_path = bundle_args[bundle_args.indexOf('--output') + 1]
-    return bundle_args[bundle_args.indexOf('--hermes') + 1] === 'true'
-        ? hermesBytecodePath(bundle_path)
-        : bundle_path
-}
-
-// The bundler prints its own rows, in the gutter of UNO_GUTTER, and a blank line after them.
-// Returns nativeBundlePath.
-function bundleNative(root, uno_config) {
-    const result = spawnSync(
-        process.execPath,
-        [BUNDLER, ...resolveBundleArgs(uno_config, 'native')],
-        { cwd: root, stdio: 'inherit' },
-    )
-    if (result.status !== 0) fail('The native bundle failed.')
-    return nativeBundlePath(uno_config)
-}
-
-// The path of uno.xcframework of the release given, in the cache of ~/.uno/runtime. It downloads
-// the framework into a temporary directory and moves it into the cache at the end, so that an
-// interrupted download never leaves a cache that looks complete.
-// It prints a row like the ones of the bundles: the runtime badge, then where the framework is.
-async function ensureFramework(version) {
-    const cache_dir = path.join(homedir(), '.uno/runtime', version, 'ios')
-    const framework_path = path.join(cache_dir, 'uno.xcframework')
-    const location = (note) => row(colorize(`${homePath(framework_path)}   (${note})`, colors.dim))
-
-    console.log(badge('runtime', 'done', `uno.xcframework ${version}`))
-    if (existsSync(framework_path)) {
-        console.log(`${location('cached')}\n`)
-        return framework_path
-    }
-
-    await spinner(`Downloading from ${RELEASE_REPOSITORY}`, downloadFramework, {
-        done: location('downloaded'),
+// The path of uno.xcframework of the release given, in the cache of ~/.uno/runtime.
+function ensureFramework(version) {
+    return ensureRuntime({
+        version,
+        platform: 'ios',
+        asset: FRAMEWORK_ASSET,
+        name: 'uno.xcframework',
+        label: 'uno.xcframework',
+        unzip: (zip_path, dir) => exec('ditto', ['-x', '-k', zip_path, dir]),
     })
-    console.log()
-    return framework_path
-
-    async function downloadFramework() {
-        await mkdir(cache_dir, { recursive: true })
-        const download_dir = await mkdtemp(path.join(cache_dir, '.download-'))
-
-        try {
-            // gh authenticates against the repository while its releases are not public.
-            await exec('gh', [
-                'release',
-                'download',
-                `v${version}`,
-                '--repo',
-                RELEASE_REPOSITORY,
-                '--pattern',
-                FRAMEWORK_ASSET,
-                '--pattern',
-                `${FRAMEWORK_ASSET}.sha256`,
-                '--dir',
-                download_dir,
-            ])
-
-            const zip_path = path.join(download_dir, FRAMEWORK_ASSET)
-            const [expected_hash] = (await readFile(`${zip_path}.sha256`, 'utf8')).split(/\s+/)
-            const actual_hash = createHash('sha256')
-                .update(await readFile(zip_path))
-                .digest('hex')
-            if (actual_hash !== expected_hash) {
-                fail(
-                    `${FRAMEWORK_ASSET} does not match its checksum: expected ${expected_hash}, got ${actual_hash}.`,
-                )
-            }
-
-            const unzip_dir = path.join(download_dir, 'unzip')
-            await exec('ditto', ['-x', '-k', zip_path, unzip_dir])
-            const unzipped_framework_path = path.join(unzip_dir, 'uno.xcframework')
-            if (!existsSync(unzipped_framework_path)) {
-                fail(`${FRAMEWORK_ASSET} does not contain uno.xcframework.`)
-            }
-
-            await rename(unzipped_framework_path, framework_path)
-        } finally {
-            await rm(download_dir, { recursive: true, force: true })
-        }
-    }
 }
 
 // iOS lays out the launch screen before any code runs, so the orientations it may launch in go

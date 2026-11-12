@@ -4,3 +4,7 @@ secret
 platforms/ios/uno.xcframework
 platforms/ios/.xcode.env.local
 xcuserdata/
+platforms/android/.gradle
+platforms/android/build
+platforms/android/app/build
+platforms/android/local.properties
