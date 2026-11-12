@@ -2,13 +2,17 @@
 // for the emulator and devices, with arm64-v8a and x86_64. "uno build android" runs it, and passes its gutter in
 // UNO_GUTTER.
 //
+// With --abi, for uno run, the APK goes into <dist>/run/android instead, with the native libraries of that ABI only, the
+// one of the device where it runs: half the size, and quicker to install. So the one of <dist>/build/android is always
+// one for every device.
+//
 // It bundles the code and downloads the runtime first, the AAR build.uno:runtime in a Maven repository of the cache
 // of ~/.uno/runtime, which the Gradle project takes from there, and then runs the Gradle wrapper of the project, whose
 // log it keeps in the build folder. It needs no Android Studio: a JDK, which Gradle finds with JAVA_HOME or in the PATH,
 // and the Android SDK, in ANDROID_HOME or where the command-line tools install it by default. Gradle installs the
 // packages of the SDK that the build lacks, once their licenses are accepted.
 //
-// Usage: node commands/build/android/build.mjs [--config <file>]
+// Usage: node commands/build/android/build.mjs [--abi arm64-v8a|x86_64] [--config <file>]
 import { existsSync, readdirSync } from 'node:fs'
 import { cp, mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -23,7 +27,8 @@ import { bundleNative, ensureRuntime, exec, readRuntimeVersion } from '../native
 import { androidSdk } from './sdk.mjs'
 
 const cwd = process.cwd()
-const USAGE = 'Usage: node commands/build/android/build.mjs [--config <file>]'
+const USAGE =
+    'Usage: node commands/build/android/build.mjs [--abi arm64-v8a|x86_64] [--config <file>]'
 const PROJECT_DIR = path.join(cwd, 'platforms/android')
 
 // The Maven repository of build.uno:runtime of the release given, which the zip of the release has as maven/. The jar
@@ -76,7 +81,10 @@ function parseOptions() {
     try {
         return parseArgs({
             args: process.argv.slice(2),
-            options: { config: { type: 'string', default: 'uno.config.json' } },
+            options: {
+                abi: { type: 'string' },
+                config: { type: 'string', default: 'uno.config.json' },
+            },
         }).values
     } catch (error) {
         fail(`${error.message}\n${USAGE}`)
@@ -92,19 +100,20 @@ async function main() {
     const start = performance.now()
     const uno_config = loadUnoConfig(cwd, options.config)
     const sdk = androidSdk()
-    const build_dir = path.join(cwd, uno_config.dist, 'build/android')
+    const build_dir = path.join(cwd, uno_config.dist, options.abi ? 'run/android' : 'build/android')
     await mkdir(build_dir, { recursive: true })
     // The bundle goes first: it is quick and finds the errors in the code before a download.
     bundleNative(cwd, uno_config)
     await ensureRuntimeRepository(readRuntimeVersion(cwd))
 
-    const label = colorize('(debug)', colors.dim)
+    const label = colorize(`(${['debug', options.abi].filter(Boolean).join(', ')})`, colors.dim)
     await spinner(`Compiling with Gradle ${label}`, () =>
         gradle(
             [
                 'assembleDebug',
                 '--console=plain',
                 `-Puno.config=${path.resolve(cwd, options.config)}`,
+                ...(options.abi ? [`-Puno.abi=${options.abi}`] : []),
             ],
             sdk,
             path.join(build_dir, 'gradle.log'),

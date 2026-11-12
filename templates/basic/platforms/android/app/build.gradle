@@ -49,6 +49,13 @@ android {
         versionName = config.version ?: '0.1.0'
         buildConfigField 'String', 'UNO_BUNDLE', "\"${bundle}\""
         buildConfigField 'String', 'UNO_ORIENTATION', "\"${config.orientation ?: 'any'}\""
+        // uno run packages only the ABI of the device where it runs, with -Puno.abi; the others are for every device.
+        def abi = providers.gradleProperty('uno.abi').orNull
+        if (abi) {
+            ndk {
+                abiFilters abi
+            }
+        }
     }
 
     buildFeatures {

@@ -35,6 +35,8 @@ const USAGE =
     'Usage: node commands/run/android.mjs --device <serial|virtual device> [--config <file>]'
 // The output of Gradle that says which APK it built and its application id.
 const OUTPUT_METADATA = 'platforms/android/app/build/outputs/apk/debug/output-metadata.json'
+// The ABIs of the runtime, which the app has.
+const ABIS = ['arm64-v8a', 'x86_64']
 // What adb waits for in a device that boots.
 const BOOTED = 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
 
@@ -66,6 +68,21 @@ async function startEmulator(sdk, adb, name) {
         ])
 }
 
+// The ABI of the runtime that the device runs, the first of the ones it supports. An emulator that is not running yet
+// runs the one of this computer, the only one its virtual devices can have.
+function deviceAbi(adb, device) {
+    if (!device.booted) return process.arch === 'arm64' ? 'arm64-v8a' : 'x86_64'
+    const supported = spawnSync(
+        adb,
+        ['-s', device.udid, 'shell', 'getprop', 'ro.product.cpu.abilist'],
+        { encoding: 'utf8' },
+    ).stdout.trim()
+    return (
+        supported.split(',').find((abi) => ABIS.includes(abi)) ??
+        fail(`${device.name} supports ${supported}, and the runtime is for ${ABIS.join(' and ')}.`)
+    )
+}
+
 async function main() {
     let options
     try {
@@ -84,10 +101,11 @@ async function main() {
     const device = androidDevices().find((candidate) => candidate.udid === options.device)
     if (!device)
         fail(`There is no Android emulator or connected device ${options.device}.\n${USAGE}`)
+    const abi = deviceAbi(adb, device)
     const booted = device.booted ? undefined : await startEmulator(sdk, adb, device.name)
 
     // The build prints its own steps and its Completed line.
-    const build = spawnSync(process.execPath, [BUILDER, '--config', options.config], {
+    const build = spawnSync(process.execPath, [BUILDER, '--abi', abi, '--config', options.config], {
         cwd,
         stdio: 'inherit',
     })
@@ -96,14 +114,9 @@ async function main() {
     const serial = booted ? await spinner(`Booting ${device.name}`, booted) : device.udid
     const metadata = JSON.parse(readFileSync(path.join(cwd, OUTPUT_METADATA), 'utf8'))
     const app_id = metadata.applicationId
-    // The build copies the APK, with the name Gradle gives it, into its folder.
+    // The build copies the APK, with the name Gradle gives it, into run/android, since it has the ABI of the device only.
     const uno_config = loadUnoConfig(cwd, options.config)
-    const apk_path = path.join(
-        cwd,
-        uno_config.dist,
-        'build/android',
-        metadata.elements[0].outputFile,
-    )
+    const apk_path = path.join(cwd, uno_config.dist, 'run/android', metadata.elements[0].outputFile)
     await spinner(`Installing on ${device.name}`, () =>
         exec(adb, ['-s', serial, 'install', '-r', apk_path]),
     )

@@ -1,8 +1,10 @@
-// Checks that the environment can build for a platform.
+// Checks that the environment can build for iOS and for Android.
 //
-// Usage: uno doctor <android|ios>
+// Usage: uno doctor
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
+import { fail, run } from '../lib/args.js'
+import { error, section, success } from '../lib/style.js'
 import { findAndroidSdk } from './build/android/sdk.mjs'
 
 function hasCommand(command, args = ['--version']) {
@@ -37,22 +39,24 @@ function iosChecks() {
     ]
 }
 
-const CHECKS = { android: androidChecks, ios: iosChecks }
+const PLATFORMS = [
+    ['iOS', iosChecks],
+    ['Android', androidChecks],
+]
 
 function main() {
-    const [platform] = process.argv.slice(2)
-    const checks = CHECKS[platform]
-    if (!checks) {
-        console.error(`Usage: uno doctor <${Object.keys(CHECKS).join('|')}>`)
-        process.exit(1)
+    console.log(section('doctor', { background: 'lilac', bold: true }))
+    const failed = []
+    for (const [platform, checks] of PLATFORMS) {
+        console.log(`${section(platform)}\n`)
+        for (const [label, passed] of checks()) {
+            console.log(passed ? success(label) : error(label))
+            if (!passed && !failed.includes(platform)) failed.push(platform)
+        }
     }
-    let ok = true
-    for (const [label, passed] of checks()) {
-        console.log(`${passed ? '✔' : '✖'} ${label}`)
-        ok &&= passed
-    }
-    console.log(ok ? `\nReady to build for ${platform}.` : `\nSome checks failed for ${platform}.`)
-    process.exit(ok ? 0 : 1)
+    console.log()
+    if (failed.length > 0) fail(`Some checks failed for ${failed.join(' and ')}.`)
+    console.log(`${success('Ready to build for iOS and Android.')}\n`)
 }
 
-main()
+run(main)
