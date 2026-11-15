@@ -36,7 +36,7 @@ const USAGE =
 // The output of Gradle that says which APK it built and its application id.
 const OUTPUT_METADATA = 'platforms/android/app/build/outputs/apk/debug/output-metadata.json'
 // The ABIs of the runtime, which the app has.
-const ABIS = ['arm64-v8a', 'x86_64']
+const ABIS = ['arm64-v8a', 'armeabi-v7a', 'x86_64']
 // What adb waits for in a device that boots.
 const BOOTED = 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
 
@@ -79,7 +79,7 @@ function deviceAbi(adb, device) {
     ).stdout.trim()
     return (
         supported.split(',').find((abi) => ABIS.includes(abi)) ??
-        fail(`${device.name} supports ${supported}, and the runtime is for ${ABIS.join(' and ')}.`)
+        fail(`${device.name} supports ${supported}, and the runtime is for ${ABIS.join(', ')}.`)
     )
 }
 
@@ -121,10 +121,20 @@ async function main() {
         exec(adb, ['-s', serial, 'install', '-r', apk_path]),
     )
 
+    // The launcher activity that the APK declares, which the last line of resolve-activity names as package/class.
+    const activity = (
+        await exec(adb, [
+            ...['-s', serial, 'shell', 'cmd', 'package', 'resolve-activity', '--brief'],
+            ...['-a', 'android.intent.action.MAIN'],
+            ...['-c', 'android.intent.category.LAUNCHER', app_id],
+        ])
+    )
+        .split('\n')
+        .pop()
     // am start says what went wrong in its output, and exits with 0.
     const started = await exec(adb, [
         ...['-s', serial, 'shell', 'am', 'start', '-S', '-W'],
-        ...['-n', `${app_id}/build.uno.app.MainActivity`, '--ez', 'uno.cdp', 'true'],
+        ...['-n', activity, '--ez', 'uno.cdp', 'true'],
     ])
     if (/^Error/m.test(started)) fail(started)
     const pid = spawnSync(adb, ['-s', serial, 'shell', 'pidof', app_id], { encoding: 'utf8' })

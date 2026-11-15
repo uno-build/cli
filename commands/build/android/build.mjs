@@ -1,6 +1,6 @@
 // Builds the app for Android with Gradle, from the project of platforms/android, into <dist>/build/android: a debug APK
-// for the emulator and devices, with arm64-v8a and x86_64. "uno build android" runs it, and passes its gutter in
-// UNO_GUTTER.
+// for the emulator and devices, with arm64-v8a, armeabi-v7a and x86_64. "uno build android" runs it, and passes its
+// gutter in UNO_GUTTER.
 //
 // With --abi, for uno run, the APK goes into <dist>/run/android instead, with the native libraries of that ABI only, the
 // one of the device where it runs: half the size, and quicker to install. So the one of <dist>/build/android is always
@@ -12,7 +12,7 @@
 // and the Android SDK, in ANDROID_HOME or where the command-line tools install it by default. Gradle installs the
 // packages of the SDK that the build lacks, once their licenses are accepted.
 //
-// Usage: node commands/build/android/build.mjs [--abi arm64-v8a|x86_64] [--config <file>]
+// Usage: node commands/build/android/build.mjs [--abi arm64-v8a|armeabi-v7a|x86_64] [--config <file>]
 import { existsSync, readdirSync } from 'node:fs'
 import { cp, mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -28,7 +28,7 @@ import { androidSdk } from './sdk.mjs'
 
 const cwd = process.cwd()
 const USAGE =
-    'Usage: node commands/build/android/build.mjs [--abi arm64-v8a|x86_64] [--config <file>]'
+    'Usage: node commands/build/android/build.mjs [--abi arm64-v8a|armeabi-v7a|x86_64] [--config <file>]'
 const PROJECT_DIR = path.join(cwd, 'platforms/android')
 
 // The Maven repository of build.uno:runtime of the release given, which the zip of the release has as maven/. The jar
