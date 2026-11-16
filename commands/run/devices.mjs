@@ -1,7 +1,8 @@
 // The devices an app can run on. For iOS, the available simulators, from simctl, and the iPhones
 // and iPads that are connected, by cable or on the local network, from devicectl. For Android, the
 // emulators and devices that adb sees, and the virtual devices of the SDK that are not running.
-// Used by uno run to ask where to run, and by run/ios.mjs and run/android.mjs to find the one given.
+// Listed by uno devices, and used by uno run for the default device and by run/ios.mjs and
+// run/android.mjs to find the one given.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'

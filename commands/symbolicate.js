@@ -1,4 +1,6 @@
 // Maps the bundle positions in a stack trace or log back to the sources with the bundle's source map.
+// Each line, mapped, is an output event of source symbolicate, and its result has the source map
+// and how many lines it read.
 //
 // Usage: uno symbolicate [<file>] [--sourcemap <file>]
 //
@@ -8,12 +10,23 @@ import path from 'node:path'
 import process from 'node:process'
 import { createReadStream, existsSync, readFileSync } from 'node:fs'
 import { SourceMap } from 'node:module'
-import { fail } from './bundle/shared.mjs'
+import { defineArgs, fail, firstAsFlag, parseFlags, resolveArgs, run } from '../lib/args.js'
+import { eachLine, emit } from '../lib/output.js'
 import { hermesBytecodePath, loadUnoConfig } from './bundle/config.mjs'
-import { pipeLines } from './bundle/console.mjs'
 
 const cwd = process.cwd()
-const USAGE = 'Usage: uno symbolicate [<file>] [--sourcemap <file>]'
+
+const ARGS = defineArgs({
+    file: {
+        description: 'The stack trace or log to map; standard input when it is not given',
+        default: '',
+        validate: (value) => !value || existsSync(value) || `File not found: ${value}`,
+    },
+    sourcemap: {
+        description: 'The source map; the one of the native bundle in uno.config.json by default',
+        default: () => nativeMapPath(),
+    },
+})
 
 // Rewrites `<bundle>:<line>:<column>` with the original position from the bundle's source map. The bundle is the
 // map's file without `.map`, matched with any directory in front, since device logs show it under the app's path.
@@ -43,54 +56,51 @@ function createStackTranslator(cwd, map_path) {
         })
 }
 
-function parseArgs() {
-    const args = process.argv.slice(2)
-    let input_path
-    let map_path
-
-    for (let index = 0; index < args.length; index++) {
-        const arg = args[index]
-        if (arg === '--sourcemap') {
-            map_path = args[++index]
-            if (map_path === undefined) {
-                fail(USAGE)
-            }
-        } else if (arg.startsWith('--') || input_path !== undefined) {
-            fail(USAGE)
-        } else {
-            input_path = arg
-        }
-    }
-
-    return { input_path, map_path }
-}
-
 function nativeMapPath() {
     const uno_config = loadUnoConfig(cwd)
     const output = uno_config.bundles?.native?.output
     if (typeof output !== 'string' || output.length === 0) {
-        fail('`uno.config.json` must define `bundles.native.output`, or pass `--sourcemap <file>`.')
+        fail(
+            '`uno.config.json` must define `bundles.native.output`, or pass `--sourcemap <file>`.',
+            {
+                code: 'invalid_config',
+            },
+        )
     }
 
     const bundle_path = uno_config.bundles.native.hermes ? hermesBytecodePath(output) : output
     return path.join(uno_config.dist, `${bundle_path}.map`)
 }
 
-function main() {
-    const { input_path, map_path = nativeMapPath() } = parseArgs()
-    if (input_path !== undefined && !existsSync(input_path)) {
-        fail(`File not found: ${input_path}`)
-    }
+async function main() {
+    const args = resolveArgs(
+        ARGS,
+        parseFlags(ARGS, {
+            description:
+                "Maps the bundle positions in a stack trace or log back to the sources with the bundle's source map.",
+            argv: firstAsFlag(process.argv.slice(2), 'file'),
+        }),
+    )
+    const sourcemap = path.resolve(cwd, args.sourcemap)
 
     let translate
     try {
-        translate = createStackTranslator(cwd, path.resolve(cwd, map_path))
+        translate = createStackTranslator(cwd, sourcemap)
     } catch (error) {
-        fail(error.message)
+        fail(error.message, { code: 'invalid_arg', exitCode: 2, arg: 'sourcemap' })
     }
 
-    const input = input_path === undefined ? process.stdin : createReadStream(input_path)
-    pipeLines(input, process.stdout, translate)
+    const input = args.file ? createReadStream(args.file) : process.stdin
+    let lines = 0
+    await new Promise((resolve, reject) => {
+        input.on('error', reject)
+        input.on('end', resolve)
+        eachLine(input, (line) => {
+            lines++
+            emit('output', { source: 'symbolicate', stream: 'stdout', text: translate(line) })
+        })
+    })
+    return { sourcemap, lines }
 }
 
-main()
+run(main)

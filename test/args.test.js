@@ -124,7 +124,10 @@ describe('missing_arg', () => {
         const args = {
             device: {
                 description: 'The device',
-                options: () => [{ value: 'A1', label: 'iPhone', hint: '(booted)', aliases: ['iPhone'] }, 'B2'],
+                options: () => [
+                    { value: 'A1', label: 'iPhone', hint: '(booted)', aliases: ['iPhone'] },
+                    'B2',
+                ],
             },
         }
         const error = throws(() => resolve([], { args }), /--device is required/, {
@@ -227,7 +230,10 @@ describe('options', () => {
 
     test('aliases of an option are valid flags', () => {
         const args = {
-            engine: { description: 'The engine', options: () => [{ value: 'three', aliases: ['3'] }] },
+            engine: {
+                description: 'The engine',
+                options: () => [{ value: 'three', aliases: ['3'] }],
+            },
         }
         assert.equal(resolve(['--engine', '3'], { args }).engine, '3')
     })
@@ -264,7 +270,10 @@ describe('--help', () => {
 
     test('lists every option, those with a when that is false too', () => {
         const args = {
-            action: { description: 'The action', options: ['create', { value: 'forget', when: () => false }] },
+            action: {
+                description: 'The action',
+                options: ['create', { value: 'forget', when: () => false }],
+            },
         }
         assert.deepEqual(
             usage(args).args[0].options.map((option) => option.value),

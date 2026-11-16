@@ -1,7 +1,7 @@
 // The questions of uno run: the platform, and for iOS and Android where it runs. For iOS, a
 // simulator or a connected iPhone or iPad, which says what to build for, and for a device also the
 // team of Xcode that signs it. For Android, an emulator, running or not, or a connected device.
-// commands/run.js asks them on the command line, and the TUI in a dialog of its own, so both ask
+// commands/run.js takes them as flags, and the TUI asks them in a dialog of its own, so both take
 // the same.
 import { defineArgs, fail } from '../../lib/args.js'
 import { CONFIG_ARG, teamArg } from '../build/ios/args.mjs'

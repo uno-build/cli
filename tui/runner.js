@@ -12,7 +12,6 @@ import { useEffect, useState } from "react"
 import { parseEvent } from "../lib/output.js"
 
 const UNO = fileURLToPath(new URL("../bin/uno.js", import.meta.url))
-const DEVICES = new URL("../commands/run/devices.mjs", import.meta.url).href
 
 // Lines kept for each target; older ones are dropped.
 const MAX_LINES = 5000
@@ -30,14 +29,16 @@ function shellQuote(value) {
     return /^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`
 }
 
-// The devices of uno run for the platform, looked up in another process: it takes about a second,
-// and the lookup blocks, which would freeze the TUI.
+// The devices of uno run for the platform, from "uno devices", in another process: it takes about
+// a second, and the lookup blocks, which would freeze the TUI.
 export function findDevices(platform) {
-    const script = `import { devicesOf } from ${JSON.stringify(DEVICES)}; process.stdout.write(JSON.stringify(devicesOf(${JSON.stringify(platform)})))`
     return new Promise((resolve, reject) => {
-        execFile(process.execPath, ["--input-type=module", "-e", script], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
-            if (error) reject(error)
-            else resolve(JSON.parse(stdout))
+        execFile(process.execPath, [UNO, "devices", "--platform", platform], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
+            const events = stdout.split("\n").map(parseEvent).filter(Boolean)
+            const result = events.find((event) => event.type === "result")
+            const failed = events.find((event) => event.type === "error")
+            if (result) resolve(result.data.devices)
+            else reject(new Error(failed?.message ?? error?.message ?? "uno devices printed no result"))
         })
     })
 }
@@ -212,6 +213,10 @@ export class Runner extends EventEmitter {
             case "error":
                 target.error = event
                 this.#push(target, `✖ ${event.message}`, "error")
+                // Each error of a bundle that has more than one, past the first, which the message has.
+                for (const { text, file, line, column } of (event.errors ?? []).slice(1)) {
+                    this.#push(target, `  ${file ? `${file}:${line}:${column}: ` : ""}${text}`, "error")
+                }
                 for (const text of String(event.output ?? "").split("\n").filter(Boolean)) this.#push(target, `  ${text}`, "out")
                 if (event.hint) this.#push(target, `  ${event.hint}`, "note")
                 return

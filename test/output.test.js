@@ -193,12 +193,15 @@ describe('exec', () => {
             out.filter((event) => event.stream === 'stdout').map((event) => event.text),
             ['one', 'two'],
         )
-        assert.deepEqual(out.find((event) => event.stream === 'stderr'), {
-            type: 'output',
-            source: 'node',
-            stream: 'stderr',
-            text: 'oops',
-        })
+        assert.deepEqual(
+            out.find((event) => event.stream === 'stderr'),
+            {
+                type: 'output',
+                source: 'node',
+                stream: 'stderr',
+                text: 'oops',
+            },
+        )
     })
 
     test('a line redrawn with \\r is its last state, and hide leaves a secret out', async () => {

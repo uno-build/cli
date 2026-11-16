@@ -2,37 +2,44 @@
 import path from 'node:path'
 import { fail, loadJsonConfig } from './shared.mjs'
 
+// uno.config.json says something it cannot: an invalid_config error.
+function invalidConfig(message) {
+    fail(message, { code: 'invalid_config' })
+}
+
 const BUNDLE_FORMATS = new Set(['cjs', 'esm'])
 const BUNDLE_COMPONENTS = new Set(['solid', 'react', 'vue'])
 
 export function resolveBundleArgs(uno_config, target_platform) {
     const bundle_config = uno_config.bundles?.[target_platform]
     if (!bundle_config || typeof bundle_config !== 'object' || Array.isArray(bundle_config)) {
-        fail(`\`uno.config.json\` must define a \`bundles.${target_platform}\` object.`)
+        invalidConfig(`\`uno.config.json\` must define a \`bundles.${target_platform}\` object.`)
     }
 
     const output = bundle_config.output
     if (typeof output !== 'string' || output.length === 0) {
-        fail(
+        invalidConfig(
             `\`uno.config.json\` must define a non-empty string \`bundles.${target_platform}.output\`.`,
         )
     }
 
     const { format = 'esm' } = bundle_config
     if (!BUNDLE_FORMATS.has(format)) {
-        fail(
+        invalidConfig(
             `\`bundles.${target_platform}.format\` must be "cjs" or "esm" when specified in \`uno.config.json\`.`,
         )
     }
 
     const minify = bundle_config.minify
     if (typeof minify !== 'boolean') {
-        fail(`\`uno.config.json\` must define a boolean \`bundles.${target_platform}.minify\`.`)
+        invalidConfig(
+            `\`uno.config.json\` must define a boolean \`bundles.${target_platform}.minify\`.`,
+        )
     }
 
     const { hermes = false } = bundle_config
     if (typeof hermes !== 'boolean') {
-        fail(
+        invalidConfig(
             `\`bundles.${target_platform}.hermes\` must be a boolean when specified in \`uno.config.json\`.`,
         )
     }
@@ -67,13 +74,13 @@ export function loadUnoConfig(cwd, config_path = 'uno.config.json') {
     const uno_config = loadJsonConfig(cwd, path.resolve(cwd, config_path), config_path)
 
     if (typeof uno_config.entry !== 'string' || uno_config.entry.length === 0) {
-        fail('`uno.config.json` must define a non-empty string `entry`.')
+        invalidConfig('`uno.config.json` must define a non-empty string `entry`.')
     }
     if (uno_config.components !== undefined && !BUNDLE_COMPONENTS.has(uno_config.components)) {
-        fail('`uno.config.json` must define `components` as "solid", "react" or "vue".')
+        invalidConfig('`uno.config.json` must define `components` as "solid", "react" or "vue".')
     }
     if (typeof uno_config.dist !== 'string' || uno_config.dist.length === 0) {
-        fail('`uno.config.json` must define a non-empty string `dist`.')
+        invalidConfig('`uno.config.json` must define a non-empty string `dist`.')
     }
 
     return uno_config

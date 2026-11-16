@@ -1,0 +1,169 @@
+// The commands as an agent runs them: the events they print, one JSON per line, and their exit
+// codes. Each one runs in a process of its own, in a project made for the test.
+import { after, describe, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const UNO = join(import.meta.dirname, '../bin/uno.js')
+
+// Its real path, as process.cwd() of the commands has it: /var of macOS is a link to /private/var.
+const dir = realpathSync(mkdtempSync(join(tmpdir(), 'uno-commands-')))
+after(() => rmSync(dir, { recursive: true, force: true }))
+
+// Runs uno with args in cwd; returns { code, events, stderr }. Every line of stdout must be an
+// event.
+function uno(args, { cwd = dir, input } = {}) {
+    const result = spawnSync(process.execPath, [UNO, ...args], { cwd, input, encoding: 'utf8' })
+    const events = result.stdout
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => {
+            const event = JSON.parse(line)
+            assert.equal(typeof event.type, 'string', line)
+            return event
+        })
+    return { code: result.status, events, stderr: result.stderr }
+}
+
+// A project with a web bundle of src/main.ts.
+function project(name, main) {
+    const root = join(dir, name)
+    mkdirSync(join(root, 'src'), { recursive: true })
+    writeFileSync(join(root, 'src/main.ts'), main)
+    writeFileSync(
+        join(root, 'uno.config.json'),
+        JSON.stringify({
+            entry: 'src/main.ts',
+            dist: 'dist',
+            // Relative to dist.
+            bundles: { web: { output: 'web.js', minify: false } },
+        }),
+    )
+    writeFileSync(join(root, 'package.json'), '{ "name": "game" }')
+    return root
+}
+
+describe('uno', () => {
+    test('--help is a result with the commands', () => {
+        const { code, events } = uno(['--help'])
+        assert.equal(code, 0)
+        assert.equal(events.length, 1)
+        assert.equal(events[0].type, 'result')
+        assert.ok(events[0].data.commands.includes('uno devices'))
+    })
+
+    test('an unknown command is a usage error with exit code 2', () => {
+        const { code, events } = uno(['nope'])
+        assert.equal(code, 2)
+        assert.deepEqual(
+            events.map((event) => [event.type, event.code]),
+            [['error', 'usage']],
+        )
+    })
+
+    test('without a terminal, no command is the help', () => {
+        const { code, events } = uno([])
+        assert.equal(code, 0)
+        assert.equal(events[0].type, 'result')
+    })
+})
+
+describe('uno <command> --help', () => {
+    test('is a result with the usage, generated from its ARGS', () => {
+        const { code, events } = uno(['run', '--help'])
+        assert.equal(code, 0)
+        assert.equal(events[0].data.command, 'uno run')
+        assert.ok(events[0].data.args.some((arg) => arg.flag === '--platform'))
+    })
+})
+
+describe('uno bundle', () => {
+    test('has a step for the bundle, and its files and packages in the result', () => {
+        const root = project('ok', 'export const answer: number = 42\nconsole.log(answer)\n')
+        const { code, events } = uno(['bundle', '--platform', 'web'], { cwd: root })
+        assert.equal(code, 0)
+        assert.deepEqual(
+            events.filter((event) => event.type === 'step').map((event) => event.status),
+            ['start', 'done'],
+        )
+        const result = events.at(-1)
+        assert.equal(result.type, 'result')
+        const [bundle] = result.data.bundles
+        assert.equal(bundle.platform, 'web')
+        assert.deepEqual(
+            bundle.files.map((file) => file.file),
+            [join(root, 'dist/web.js'), join(root, 'dist/web.js.map')],
+        )
+        assert.ok(bundle.files[0].size > 0)
+        assert.equal(bundle.packages[0].name, 'app')
+    })
+
+    test('a syntax error is a bundle_failed error with each error of esbuild', () => {
+        const root = project('broken', 'const answer: number =\n')
+        const { code, events } = uno(['bundle', '--platform', 'web'], { cwd: root })
+        assert.equal(code, 1)
+        const error = events.at(-1)
+        assert.equal(error.type, 'error')
+        assert.equal(error.code, 'bundle_failed')
+        assert.equal(error.errors[0].file, 'src/main.ts')
+        assert.equal(error.errors[0].line, 2)
+        assert.equal(events.filter((event) => event.type === 'error').length, 1)
+    })
+
+    test('a config file that does not exist is an invalid_arg error with exit code 2', () => {
+        const { code, events } = uno(['bundle', '--config', 'nope.json'])
+        assert.equal(code, 2)
+        assert.equal(events.at(-1).code, 'invalid_arg')
+    })
+
+    test('an invalid uno.config.json is an invalid_config error', () => {
+        const root = project('no-output', '')
+        writeFileSync(
+            join(root, 'uno.config.json'),
+            JSON.stringify({ entry: 'src/main.ts', dist: 'dist', bundles: { web: {} } }),
+        )
+        const { code, events } = uno(['bundle', '--platform', 'web'], { cwd: root })
+        assert.equal(code, 1)
+        assert.equal(events.at(-1).code, 'invalid_config')
+    })
+})
+
+describe('uno symbolicate', () => {
+    // A source map of one line, whose first column comes from line 7, column 3 of src/game.ts.
+    const map = join(dir, 'game.js.map')
+    writeFileSync(
+        map,
+        JSON.stringify({ version: 3, sources: ['src/game.ts'], names: [], mappings: 'AAMEA' }),
+    )
+
+    test('maps each line of stdin as an output event, and counts them in the result', () => {
+        const { code, events } = uno(['symbolicate', '--sourcemap', map], {
+            input: 'Error: boom\n    at play (/app/game.js:1:1)\n',
+        })
+        assert.equal(code, 0)
+        assert.deepEqual(
+            events.filter((event) => event.type === 'output').map((event) => event.text),
+            ['Error: boom', '    at play (src/game.ts:7:3)'],
+        )
+        assert.deepEqual(events.at(-1), { type: 'result', data: { sourcemap: map, lines: 2 } })
+    })
+
+    test('a file that does not exist is an invalid_arg error', () => {
+        const { code, events } = uno(['symbolicate', 'missing.log', '--sourcemap', map])
+        assert.equal(code, 2)
+        assert.equal(events.at(-1).arg, 'file')
+    })
+})
+
+describe('uno doctor', () => {
+    test('has every check in its result or in its not_ready error', () => {
+        const { code, events } = uno(['doctor'])
+        const last = events.at(-1)
+        const checks = code === 0 ? last.data.checks : last.checks
+        assert.ok(code === 0 ? last.type === 'result' : last.code === 'not_ready')
+        assert.deepEqual([...new Set(checks.map((check) => check.platform))], ['ios', 'android'])
+    })
+})

@@ -1,6 +1,9 @@
+import path from 'node:path'
 import process from 'node:process'
-import { spawn } from 'node:child_process'
 import ts from 'typescript'
+import { exec, fail } from '../../lib/output.js'
+
+export { fail }
 
 // Colours go to a terminal, unless NO_COLOR is set. FORCE_COLOR, other than 0 or false, puts them
 // on a pipe too, for a program that shows the output in colour, like the TUI of uno.
@@ -17,11 +20,6 @@ export const ansi = {
     green: '\u001b[32m',
     yellow: '\u001b[33m',
     blue: '\u001b[34m',
-}
-
-export function fail(message) {
-    console.error(message)
-    process.exit(1)
 }
 
 export function colorize(text, color) {
@@ -43,11 +41,8 @@ export function createDiagnosticsHost(cwd) {
 export function loadJsonConfig(cwd, filePath, label) {
     const readResult = ts.readConfigFile(filePath, ts.sys.readFile)
     if (readResult.error) {
-        const message = ts.formatDiagnosticsWithColorAndContext(
-            [readResult.error],
-            createDiagnosticsHost(cwd),
-        )
-        fail(`Failed to read ${label}:\n${message}`)
+        const message = ts.formatDiagnostics([readResult.error], createDiagnosticsHost(cwd))
+        fail(`Failed to read ${label}: ${message.trim()}`)
     }
 
     return readResult.config
@@ -58,11 +53,8 @@ export function loadTsOptions(cwd, tsconfigPath) {
     const parsed = ts.parseJsonConfigFileContent(tsconfig, ts.sys, cwd)
 
     if (parsed.errors.length > 0) {
-        const message = ts.formatDiagnosticsWithColorAndContext(
-            parsed.errors,
-            createDiagnosticsHost(cwd),
-        )
-        fail(`Invalid tsconfig.json:\n${message}`)
+        const message = ts.formatDiagnostics(parsed.errors, createDiagnosticsHost(cwd))
+        fail(`Invalid tsconfig.json: ${message.trim()}`)
     }
 
     return parsed.options
@@ -95,42 +87,9 @@ export function resolveEsbuildTarget(tsTarget) {
     return esbuildTarget
 }
 
-export function runCommand(cwd, command, args) {
-    return new Promise((resolve, reject) => {
-        const child = spawn(command, args, {
-            cwd,
-            stdio: 'inherit',
-        })
-
-        child.on('error', reject)
-        child.on('close', (code) => {
-            if (code === 0) {
-                resolve()
-                return
-            }
-
-            reject(new Error(`Command failed with exit code ${code}: ${command}`))
-        })
-    })
-}
-
-// The badges of the bundles, one per platform and hbc for the Hermes bytecode of native. The
-// bundler fits the gutter to them; a command that runs it can widen it with UNO_GUTTER.
-export const BUNDLE_BADGES = ['web', 'native', 'hbc']
-
-export function formatBytes(size) {
-    if (size < 1024) {
-        return `${size} B`
-    }
-
-    const units = ['KB', 'MB', 'GB']
-    let value = size / 1024
-    let unitIndex = 0
-
-    while (value >= 1024 && unitIndex < units.length - 1) {
-        value /= 1024
-        unitIndex += 1
-    }
-
-    return `${value.toFixed(1)} ${units[unitIndex]}`
+// Runs a tool with its output as output events (see exec of lib/output.js), and fails when it
+// does.
+export async function runCommand(cwd, command, args, { source = path.basename(command) } = {}) {
+    const { code } = await exec(command, args, { cwd, source })
+    if (code !== 0) fail(`${source} failed with exit code ${code}.`)
 }

@@ -1,4 +1,6 @@
 // Internal: bundles one entry for one platform, with every option given. `uno bundle` runs it with the options in uno.config.json.
+// Its result has the files it wrote, with their sizes, the bytes each package adds to the bundle,
+// and with Hermes the files of the bytecode, in bytecodeFiles.
 //
 // Usage: node commands/bundle/bundler.mjs --platform <web|native> --entry <file> --output <file> --format <esm|cjs>
 //                                        --minify <true|false> --components <solid|react|vue|none> --hermes <true|false>
@@ -13,21 +15,12 @@ import { gzipSync } from 'node:zlib'
 import { build } from 'esbuild'
 import sourceMap from 'source-map'
 import ts from 'typescript'
-import { badge, colorize, colors, fitGutter, row } from '../../lib/style.js'
-import {
-    BUNDLE_BADGES,
-    fail,
-    formatBytes,
-    loadJsonConfig,
-    loadTsOptions,
-    resolveEsbuildTarget,
-    runCommand,
-} from './shared.mjs'
+import { emit, fail, run, step } from '../../lib/output.js'
+import { loadJsonConfig, loadTsOptions, resolveEsbuildTarget, runCommand } from './shared.mjs'
 import { hermesBytecodePath } from './config.mjs'
 import { createWgslMinifyPlugin, transformWgslTemplates } from './wgsl.mjs'
 
 const { SourceMapConsumer, SourceMapGenerator } = sourceMap
-fitGutter(BUNDLE_BADGES)
 const cwd = process.cwd()
 const args = process.argv.slice(2)
 const tsconfigPath = path.join(cwd, 'tsconfig.json')
@@ -322,10 +315,20 @@ function parseArgs() {
         const value = args[index + 1]
 
         if (!(name in OPTIONS) || name in options || value === undefined) {
-            fail(USAGE)
+            fail(`Invalid arguments: ${args.join(' ')}`, {
+                code: 'usage',
+                exitCode: 2,
+                hint: USAGE,
+            })
         }
         if (OPTIONS[name] && !OPTIONS[name].includes(value)) {
-            fail(`\`--${name}\` must be one of: ${OPTIONS[name].join(', ')}.\n${USAGE}`)
+            fail(`\`--${name}\` must be one of: ${OPTIONS[name].join(', ')}.`, {
+                code: 'invalid_arg',
+                exitCode: 2,
+                arg: name,
+                value,
+                options: OPTIONS[name].map((option) => ({ value: option })),
+            })
         }
 
         options[name] = value
@@ -333,15 +336,29 @@ function parseArgs() {
 
     const missing = Object.keys(OPTIONS).filter((name) => !(name in options))
     if (missing.length > 0) {
-        fail(`Missing ${missing.map((name) => `\`--${name}\``).join(', ')}.\n${USAGE}`)
+        fail(`Missing ${missing.map((name) => `\`--${name}\``).join(', ')}.`, {
+            code: 'missing_arg',
+            exitCode: 2,
+            arg: missing[0],
+            hint: USAGE,
+        })
     }
 
     const entryPath = path.resolve(cwd, options.entry)
     if (!ts.sys.fileExists(entryPath)) {
-        fail(`Entry file not found: ${options.entry}`)
+        fail(`Entry file not found: ${options.entry}`, {
+            code: 'invalid_arg',
+            exitCode: 2,
+            arg: 'entry',
+            value: options.entry,
+        })
     }
     if (options.hermes === 'true' && options.platform !== 'native') {
-        fail('`--hermes true` only applies to `--platform native`.')
+        fail('`--hermes true` only applies to `--platform native`.', {
+            code: 'arg_not_applicable',
+            exitCode: 2,
+            arg: 'hermes',
+        })
     }
 
     return {
@@ -447,8 +464,8 @@ function resolveInputGroup(input_path) {
 }
 
 // What the bundle is made of: the bytes each package adds to output_path, largest first, with the
-// project's own code as "app".
-function bundleGroups(output_path, metafile) {
+// project's own code as "app", as { name, size }.
+function bundlePackages(output_path, metafile) {
     const output_entry = Object.entries(metafile.outputs).find(
         ([metafile_output_path]) => path.resolve(cwd, metafile_output_path) === output_path,
     )
@@ -459,10 +476,13 @@ function bundleGroups(output_path, metafile) {
         groups.set(group, (groups.get(group) ?? 0) + input.bytesInOutput)
     }
 
-    return [...groups].sort((left, right) => right[1] - left[1])
+    return [...groups]
+        .sort((left, right) => right[1] - left[1])
+        .map(([name, size]) => ({ name, size }))
 }
 
-// The files written for one bundle: the output, with its gzip size, and its source map.
+// The files written for one bundle, with their sizes in bytes: the output, with its gzip size,
+// and its source map.
 async function bundleFiles(outputPath) {
     const sourceMapPath = `${outputPath}.map`
     const [output, { size: sourceMapSize }] = await Promise.all([
@@ -475,51 +495,11 @@ async function bundleFiles(outputPath) {
     ]
 }
 
-const NAME_COLUMN = 28
-
-// One bundle, laid out like the questions of uno create:
-//
-//    web   src/main.ts                                the badge and what was bundled
-//          dist/bundle/web.js       4.2 KB  2.0 KB gzip   in grey, the files written
-//          dist/bundle/web.js.map  17.3 KB
-//            app                    2.5 KB  62%          and the bytes each package adds to it
-function printBundle(label, entryPath, files, groups = []) {
-    const total = groups.reduce((sum, [, size]) => sum + size, 0)
-    const rows = [
-        ...files.map(({ file, size, gzip }) => [
-            path.relative(cwd, file),
-            size,
-            gzip === undefined ? '' : `${formatBytes(gzip)} gzip`,
-        ]),
-        ...groups.map(([group, size]) => [
-            `  ${group}`,
-            size,
-            total > 0 ? `${Math.round((size / total) * 100)}%` : '',
-        ]),
-    ]
-    // Each bundle runs in its own process, so the sizes of different bundles only line up while
-    // their names fit in NAME_COLUMN.
-    const width = Math.max(NAME_COLUMN, ...rows.map(([name]) => name.length + 2))
-
-    console.log(badge(label, 'done', path.relative(cwd, entryPath)))
-    for (const [name, size, note] of rows) {
-        console.log(
-            row(
-                colorize(
-                    `${name.padEnd(width)}${formatBytes(size).padStart(8)}${note ? `  ${note}` : ''}`,
-                    colors.dim,
-                ),
-            ),
-        )
-    }
-    console.log()
-}
-
 // hermesc comes from the hermes-compiler version that @uno.build/runtime pins, so the bytecode matches the Hermes of its release.
 function resolveHermesCompiler() {
     const compiler = HERMES_COMPILERS[process.platform]
     if (!compiler) {
-        fail(`Hermes has no compiler for ${process.platform}.`)
+        fail(`Hermes has no compiler for ${process.platform}.`, { code: 'unsupported' })
     }
 
     const runtimeRequire = createRequire(projectRequire.resolve('@uno.build/runtime'))
@@ -571,41 +551,76 @@ async function runHermes(outputPath) {
         outputPath,
     ]
 
-    await runCommand(cwd, resolveHermesCompiler(), hermesArgs)
+    await runCommand(cwd, resolveHermesCompiler(), hermesArgs, { source: 'hermesc' })
 
     const hermesSourceMapPath = `${hermesOutputPath}.map`
     await composeHermesSourceMap(outputPath, hermesSourceMapPath)
 
-    printBundle('hbc', outputPath, await bundleFiles(hermesOutputPath))
+    return bundleFiles(hermesOutputPath)
+}
+
+// A message of esbuild, as it goes in an event: { text, file, line, column, lineText }.
+function esbuildMessage({ text, location }) {
+    if (!location) return { text }
+    const { file, line, column, lineText } = location
+    return { text, file, line, column: column + 1, lineText }
+}
+
+// Bundles with esbuild, which prints nothing: its warnings are warn events and its errors the
+// error event, with each one in errors.
+async function bundle(options) {
+    let result
+    try {
+        result = await build({ ...options, logLevel: 'silent' })
+    } catch (error) {
+        if (!Array.isArray(error.errors)) throw error
+        const errors = error.errors.map(esbuildMessage)
+        const first = errors[0]
+        const where = first?.file ? `${first.file}:${first.line}:${first.column}: ` : ''
+        fail(
+            `The bundle has ${errors.length} error${errors.length === 1 ? '' : 's'}: ${where}${first?.text ?? error.message}`,
+            {
+                code: 'bundle_failed',
+                errors,
+            },
+        )
+    }
+    for (const warning of result.warnings.map(esbuildMessage)) {
+        const where = warning.file ? `${warning.file}:${warning.line}:${warning.column}: ` : ''
+        emit('warn', { text: `${where}${warning.text}`, ...warning })
+    }
+    return result
 }
 
 async function main() {
     const { platform, entryPath, outputPath, format, minify, components, hermes, version } =
         parseArgs()
-    const { metafile } = await build(
-        await esbuildOptions({
-            platform,
-            components,
-            entryPath,
-            outputPath,
-            format,
-            minify,
-            version,
-            tsOptions: projectTsOptions(),
-        }),
-    )
-    printBundle(
+    const options = await esbuildOptions({
         platform,
+        components,
         entryPath,
-        await bundleFiles(outputPath),
-        bundleGroups(outputPath, metafile),
-    )
-
-    if (hermes) {
-        await runHermes(outputPath)
+        outputPath,
+        format,
+        minify,
+        version,
+        tsOptions: projectTsOptions(),
+    })
+    const entry = path.relative(cwd, entryPath)
+    const { metafile } = await step(`Bundling ${entry} for ${platform}`, () => bundle(options))
+    return {
+        platform,
+        entry: entryPath,
+        files: await bundleFiles(outputPath),
+        packages: bundlePackages(outputPath, metafile),
+        ...(hermes
+            ? {
+                  bytecodeFiles: await step('Compiling to Hermes bytecode', () =>
+                      runHermes(outputPath),
+                  ),
+              }
+            : {}),
     }
 }
 
 // Only as a script: run/web.mjs imports it for esbuildOptions.
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-    await main()
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) run(main)

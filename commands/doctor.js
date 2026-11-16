@@ -1,10 +1,11 @@
-// Checks that the environment can build for iOS and for Android.
+// Checks that the environment can build for iOS and for Android. Its result has each check, as
+// { platform, label, passed }, and the platforms that are ready; when a check fails, it is a
+// not_ready error with the same checks.
 //
 // Usage: uno doctor
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
-import { fail, run } from '../lib/args.js'
-import { error, section, success } from '../lib/style.js'
+import { fail, parseFlags, resolveArgs, run } from '../lib/args.js'
 import { findAndroidSdk } from './build/android/sdk.mjs'
 
 function hasCommand(command, args = ['--version']) {
@@ -40,23 +41,35 @@ function iosChecks() {
 }
 
 const PLATFORMS = [
-    ['iOS', iosChecks],
-    ['Android', androidChecks],
+    ['ios', iosChecks],
+    ['android', androidChecks],
 ]
 
 function main() {
-    console.log(section('doctor', { background: 'lilac', bold: true }))
-    const failed = []
-    for (const [platform, checks] of PLATFORMS) {
-        console.log(`${section(platform)}\n`)
-        for (const [label, passed] of checks()) {
-            console.log(passed ? success(label) : error(label))
-            if (!passed && !failed.includes(platform)) failed.push(platform)
-        }
+    resolveArgs(
+        {},
+        parseFlags(
+            {},
+            { description: 'Checks that the environment can build for iOS and for Android.' },
+        ),
+    )
+    const checks = PLATFORMS.flatMap(([platform, platformChecks]) =>
+        platformChecks().map(([label, passed]) => ({ platform, label, passed })),
+    )
+    const failed = [
+        ...new Set(checks.filter((check) => !check.passed).map((check) => check.platform)),
+    ]
+    const ready = PLATFORMS.map(([platform]) => platform).filter(
+        (platform) => !failed.includes(platform),
+    )
+    if (failed.length > 0) {
+        fail(`Some checks failed for ${failed.join(' and ')}.`, {
+            code: 'not_ready',
+            checks,
+            ready,
+        })
     }
-    console.log()
-    if (failed.length > 0) fail(`Some checks failed for ${failed.join(' and ')}.`)
-    console.log(`${success('Ready to build for iOS and Android.')}\n`)
+    return { checks, ready }
 }
 
 run(main)

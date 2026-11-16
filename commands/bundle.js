@@ -72,12 +72,15 @@ async function main() {
     // All are validated before the first bundle runs.
     const platform_args = platforms.map((platform) => resolveBundleArgs(uno_config, platform))
 
-    // Each bundle runs in its own process, with its events.
+    // Each bundle runs in its own process, with its events, and its result has the files it wrote
+    // and what the bundle is made of.
+    const bundles = []
     for (const [index, bundle_args] of platform_args.entries()) {
-        await forward(BUNDLER, bundle_args, { failure: `The ${platforms[index]} bundle failed.` })
+        const bundled = await forward(BUNDLER, bundle_args, {
+            failure: `The ${platforms[index]} bundle failed.`,
+        })
+        bundles.push({ ...bundleOptions(bundle_args), ...bundled })
     }
-
-    const bundles = platform_args.map(bundleOptions)
     return { ...args, config: resolve(args.config), bundles }
 }
 
