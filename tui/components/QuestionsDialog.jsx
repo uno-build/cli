@@ -157,8 +157,8 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
     )
 }
 
-// The badge of a question, right-aligned in a gutter as wide as the widest, like lib/style.js
-// does on the command line: grey while it is asked, green once answered.
+// The badge of a question, right-aligned in a gutter as wide as the widest: grey while it is
+// asked, green once answered.
 function Badge({ ARGS, gutter, name, done }) {
     const label = (ARGS[name].badge ?? name).padStart(gutter)
     return (
@@ -204,7 +204,7 @@ function Answered({ ARGS, gutter, name, answers }) {
     )
 }
 
-// A line of text, like the text of lib/prompt.js: empty, it shows the default in grey, which
+// A line of text: empty, it shows the default in grey, which
 // Enter takes and Tab writes into it to edit. Enter checks the value with validate, which gives
 // true or a message, shown under it.
 function TextInput({ initial, validate, onSubmit }) {

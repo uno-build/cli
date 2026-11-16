@@ -1,34 +1,8 @@
 import path from 'node:path'
-import process from 'node:process'
 import ts from 'typescript'
 import { exec, fail } from '../../lib/output.js'
 
 export { fail }
-
-// Colours go to a terminal, unless NO_COLOR is set. FORCE_COLOR, other than 0 or false, puts them
-// on a pipe too, for a program that shows the output in colour, like the TUI of uno.
-const forceColor = process.env.FORCE_COLOR
-export const supportsColor =
-    forceColor !== undefined && forceColor !== '0' && forceColor !== 'false'
-        ? true
-        : Boolean(process.stdout.isTTY && process.env.NO_COLOR === undefined)
-export const ansi = {
-    reset: '\u001b[0m',
-    dim: '\u001b[2m',
-    red: '\u001b[31m',
-    cyan: '\u001b[36m',
-    green: '\u001b[32m',
-    yellow: '\u001b[33m',
-    blue: '\u001b[34m',
-}
-
-export function colorize(text, color) {
-    if (!supportsColor) {
-        return text
-    }
-
-    return `${color}${text}${ansi.reset}`
-}
 
 export function createDiagnosticsHost(cwd) {
     return {

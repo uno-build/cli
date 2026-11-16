@@ -3,7 +3,7 @@ import { Box, Text, useInput } from "ink"
 import { boxOf, useMouse } from "../mouse.js"
 import { palette, theme } from "../theme.js"
 
-// One of a list of options, { value, label, hint }, like the select of lib/prompt.js: the one
+// One of a list of options, { value, label, hint }, as the options of ARGS (see lib/args.js): the one
 // under the cursor has › and the brand tint, and every one its hint after it, in grey.
 // Keys: ↑ ↓ (or k j), PgUp PgDn, Home End, and Enter chooses. Mouse: hovering moves the cursor,
 // the wheel too, and a click chooses. A long list shows `rows` at a time, with a scrollbar.

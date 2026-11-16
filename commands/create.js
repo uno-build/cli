@@ -113,7 +113,7 @@ function generatedFiles(args) {
     }
 }
 
-// Runs npm with its output captured, so it does not clash with the spinner. Resolves with what it
+// Runs npm with its output captured, so that stdout has only the events. Resolves with what it
 // printed to stdout, and rejects with all its output when it fails.
 function npm(dir, args) {
     return new Promise((resolvePromise, reject) => {

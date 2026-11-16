@@ -29,7 +29,6 @@
         "tui": "node --import ./tui/jsx.js tui/main.jsx"
     },
     "dependencies": {
-        "@clack/core": "^1.5.1",
         "esbuild": "^0.27.7",
         "ink": "^8.0.0",
         "node-forge": "^1.4.3",
