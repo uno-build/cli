@@ -1,15 +1,15 @@
 // Builds the app for the iOS simulator or a device with xcodebuild, from the Xcode project of
 // platforms/ios, App.xcodeproj, into <dist>/build/ios/<target>. "uno build ios" and "uno run ios"
-// run it, and pass their gutter in UNO_GUTTER.
+// run it. Its result is { platform, target, app, dsyms, log }.
 //
 // With --device, for uno run on a device, the app goes into <dist>/run/ios/device instead: Xcode
 // builds it for that device only, with the images of its model, which the App Store does not take.
 // So the one of <dist>/build/ios/device is always one to publish.
 //
 // The project runs the steps that are uno's own as build phases (see xcode.mjs). This script
-// runs the first, prepare, itself, so that the rows of the bundle and of the runtime show here,
-// and tells xcodebuild to skip it. Xcode compiles and copies the resources; the log of xcodebuild
-// is kept in the build folder.
+// runs the first, prepare, itself, so that the steps of the bundle and of the runtime are its own,
+// and tells xcodebuild to skip it. Xcode compiles and copies the resources; xcodebuild prints
+// nothing: its log is kept in the build folder, and when it fails, the error has its errors.
 //
 // A device build is signed in one of two ways:
 //   --team       Xcode signs, with the account of the team in Xcode → Settings → Accounts, which
@@ -31,9 +31,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { spawn } from 'node:child_process'
 import { parseArgs } from 'node:util'
-import { fail, run } from '../../../lib/args.js'
-import { spinner } from '../../../lib/spinner.js'
-import { colorize, colors, success } from '../../../lib/style.js'
+import { CommandError, fail, run, step } from '../../../lib/output.js'
 import { loadUnoConfig } from '../../bundle/config.mjs'
 import { signApp, signerName, signingProfile } from './sign.mjs'
 import { exec as execIn, prepare, writeXcodeEnv } from './xcode.mjs'
@@ -61,23 +59,49 @@ const TARGETS = {
     },
 }
 
-// Runs xcodebuild with its output in log_path. When it fails, the error says what Xcode said,
-// its lines with "error:", and where the whole log is.
+// An error line of xcodebuild, as the errors of an event: { text, file, line, column } when it
+// says where, like "main.mm:12:5: error: …", or else { text }.
+function xcodeError(line) {
+    const where = /^(.+?):(\d+):(\d+): (?:fatal )?error: (.*)$/.exec(line)
+    if (!where) return { text: line.replace(/^.*?\berror: /, '') }
+    const [, file, line_number, column, text] = where
+    return {
+        text,
+        file: path.relative(cwd, file),
+        line: Number(line_number),
+        column: Number(column),
+    }
+}
+
+// Runs xcodebuild with its output in log_path. When it fails, the error has what Xcode said, its
+// lines with "error:", the first in its message and all of them in errors, and the log.
 function xcodebuild(args, log_path) {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
         const child = spawn('xcodebuild', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
         let output = ''
         child.stdout.on('data', (data) => (output += data))
         child.stderr.on('data', (data) => (output += data))
-        child.on('error', (error) => fail(`Failed to run xcodebuild: ${error.message}`))
+        child.on('error', (error) =>
+            reject(new CommandError(`Failed to run xcodebuild: ${error.message}`)),
+        )
         child.on('close', async (code) => {
             await writeFile(log_path, output)
             if (code === 0) return resolve()
             const errors = [
                 ...new Set(output.split('\n').filter((line) => /\berror:/.test(line))),
-            ].map((line) => line.trim())
-            fail(
-                `xcodebuild failed with exit code ${code}.\n${errors.slice(0, 10).join('\n')}\nThe whole log is in ${path.relative(cwd, log_path)}.`,
+            ].map((line) => xcodeError(line.trim()))
+            const first = errors[0]
+            const where = first?.file ? `${first.file}:${first.line}:${first.column}: ` : ''
+            reject(
+                new CommandError(
+                    `xcodebuild failed with exit code ${code}${first ? `: ${where}${first.text}` : '.'}`,
+                    {
+                        code: 'build_failed',
+                        errors,
+                        log: log_path,
+                        hint: `The whole log is in ${path.relative(cwd, log_path)}.`,
+                    },
+                ),
             )
         })
     })
@@ -104,7 +128,9 @@ function builtApp(products_dir) {
     const apps = existsSync(products_dir)
         ? readdirSync(products_dir).filter((file) => file.endsWith('.app'))
         : []
-    if (apps.length === 0) fail(`Xcode built no app in ${path.relative(cwd, products_dir)}.`)
+    if (apps.length === 0) {
+        fail(`Xcode built no app in ${path.relative(cwd, products_dir)}.`, { code: 'build_failed' })
+    }
     const modified = (file) => statSync(path.join(products_dir, file)).mtimeMs
     return apps.sort((a, b) => modified(b) - modified(a))[0]
 }
@@ -117,8 +143,10 @@ function buildDir(uno_config, { target, device }) {
         : path.join(cwd, uno_config.dist, 'build/ios', target)
 }
 
+// Resolves to { app, dsyms, log }: the paths of the app, of its dSYMs and of the log of xcodebuild.
 async function buildApp(uno_config, options, build_dir) {
     const target_options = TARGETS[options.target]
+    const log_path = path.join(build_dir, 'xcodebuild.log')
     // Kept between builds, so that Xcode only builds again what changed.
     const derived_dir = path.join(cwd, uno_config.dist, 'build/ios/xcode')
 
@@ -128,8 +156,7 @@ async function buildApp(uno_config, options, build_dir) {
         ...(options.team ? [`team ${options.team}`] : []),
         ...(options.unsigned ? ['unsigned'] : []),
     ]
-    const label = colorize(`(${details.join(', ')})`, colors.dim)
-    await spinner(`Compiling with Xcode ${label}`, () =>
+    await step(`Compiling with Xcode (${details.join(', ')})`, () =>
         xcodebuild(
             [
                 '-project',
@@ -157,7 +184,7 @@ async function buildApp(uno_config, options, build_dir) {
                     : []),
                 ...signingArgs(options),
             ],
-            path.join(build_dir, 'xcodebuild.log'),
+            log_path,
         ),
     )
 
@@ -189,8 +216,11 @@ async function buildApp(uno_config, options, build_dir) {
         }
     }
     await cp(path.join(products_dir, app), app_path, { recursive: true })
+    const copied = []
     for (const [from, file] of dsyms) {
-        if (existsSync(from)) await cp(from, path.join(build_dir, file), { recursive: true })
+        if (!existsSync(from)) continue
+        await cp(from, path.join(build_dir, file), { recursive: true })
+        copied.push(path.join(build_dir, file))
     }
 
     // Signed with --identity: the profile is checked for the bundle id the app has, which Xcode
@@ -203,10 +233,13 @@ async function buildApp(uno_config, options, build_dir) {
             path.join(app_path, 'Info.plist'),
         ])
         const profile = await signingProfile(options, bundle_id, build_dir)
-        const signer = colorize(`(${signerName(options)})`, colors.dim)
-        await spinner(`Signing ${signer}`, () => signApp(app_path, options, profile))
+        await step(`Signing (${signerName(options)})`, () => signApp(app_path, options, profile))
     }
-    return app_path
+    return { app: app_path, dsyms: copied, log: log_path }
+}
+
+function usageError(message) {
+    fail(message, { code: 'usage', exitCode: 2, hint: USAGE })
 }
 
 function parseOptions() {
@@ -226,36 +259,42 @@ function parseOptions() {
             },
         }).values
     } catch (error) {
-        fail(`${error.message}\n${USAGE}`)
+        usageError(error.message)
     }
     if (!(options.target in TARGETS)) {
-        fail(`Invalid target: ${options.target} (options: ${Object.keys(TARGETS).join(', ')})`)
+        fail(`Invalid target: ${options.target} (options: ${Object.keys(TARGETS).join(', ')})`, {
+            code: 'invalid_arg',
+            exitCode: 2,
+            arg: 'target',
+            value: options.target,
+            options: Object.keys(TARGETS).map((value) => ({ value })),
+        })
     }
     if (options.identity && options['identity-p12']) {
-        fail('Pass --identity or --identity-p12, not both.')
+        usageError('Pass --identity or --identity-p12, not both.')
     }
     const identity = options.identity || options['identity-p12']
     if (options.target === 'device' && !identity && !options.team && !options.unsigned) {
-        fail(
-            `A device build needs --team, or --identity or --identity-p12, or --unsigned.\n${USAGE}`,
-        )
+        usageError('A device build needs --team, or --identity or --identity-p12, or --unsigned.')
     }
     if (options.unsigned && (identity || options.profile || options.team)) {
-        fail('--unsigned builds without signing: pass it without --team, --identity or --profile.')
+        usageError(
+            '--unsigned builds without signing: pass it without --team, --identity or --profile.',
+        )
     }
     if (options.team && (identity || options.profile)) {
-        fail(
+        usageError(
             'Pass --team, for Xcode to sign, or --identity, --identity-p12 and --profile, not both.',
         )
     }
     if (options.device && !options.team) {
-        fail('--device only applies with --team: Xcode registers it in the team.')
+        usageError('--device only applies with --team: Xcode registers it in the team.')
     }
     if (
         options.target === 'simulator' &&
         (identity || options.profile || options.team || options.device || options.unsigned)
     ) {
-        fail(
+        usageError(
             '--team, --device, --identity, --identity-p12, --profile and --unsigned only apply with --target device.',
         )
     }
@@ -265,13 +304,14 @@ function parseOptions() {
 async function main() {
     const options = parseOptions()
     if (process.platform !== 'darwin') {
-        fail('Building for iOS requires macOS with Xcode.')
+        fail('Building for iOS requires macOS with Xcode.', { code: 'unsupported' })
     }
     if (!existsSync(PROJECT_PATH)) {
-        fail(`The Xcode project was not found: ${path.relative(cwd, PROJECT_PATH)}`)
+        fail(`The Xcode project was not found: ${path.relative(cwd, PROJECT_PATH)}`, {
+            code: 'no_platform',
+        })
     }
 
-    const start = performance.now()
     const uno_config = loadUnoConfig(cwd, options.config)
     const build_dir = buildDir(uno_config, options)
     await mkdir(build_dir, { recursive: true })
@@ -279,10 +319,8 @@ async function main() {
     writeXcodeEnv(cwd)
     // The bundle goes first: it is quick and finds the errors in the code before a download.
     await prepare(cwd, uno_config)
-    const app_path = await buildApp(uno_config, options, build_dir)
-
-    console.log(success(path.relative(cwd, app_path)))
-    console.log(`\n${success(`Completed in ${Math.round(performance.now() - start)} ms`)}\n`)
+    const built = await buildApp(uno_config, options, build_dir)
+    return { platform: 'ios', target: options.target, ...built }
 }
 
 run(main)

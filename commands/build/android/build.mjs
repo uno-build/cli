@@ -1,6 +1,6 @@
 // Builds the app for Android with Gradle, from the project of platforms/android, into <dist>/build/android: a debug APK
-// for the emulator and devices, with arm64-v8a, armeabi-v7a and x86_64. "uno build android" runs it, and passes its
-// gutter in UNO_GUTTER.
+// for the emulator and devices, with arm64-v8a, armeabi-v7a and x86_64. "uno build android" runs it. Its result is
+// { platform, apk, abi, log }.
 //
 // With --abi, for uno run, the APK goes into <dist>/run/android instead, with the native libraries of that ABI only, the
 // one of the device where it runs: half the size, and quicker to install. So the one of <dist>/build/android is always
@@ -10,7 +10,8 @@
 // of ~/.uno/runtime, which the Gradle project takes from there, and then runs the Gradle wrapper of the project, whose
 // log it keeps in the build folder. It needs no Android Studio: a JDK, which Gradle finds with JAVA_HOME or in the PATH,
 // and the Android SDK, in ANDROID_HOME or where the command-line tools install it by default. Gradle installs the
-// packages of the SDK that the build lacks, once their licenses are accepted.
+// packages of the SDK that the build lacks, once their licenses are accepted. Gradle prints nothing: its log goes into
+// gradle.log, and when it fails, the error has what went wrong.
 //
 // Usage: node commands/build/android/build.mjs [--abi arm64-v8a|armeabi-v7a|x86_64] [--config <file>]
 import { existsSync, readdirSync } from 'node:fs'
@@ -19,9 +20,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { spawn } from 'node:child_process'
 import { parseArgs } from 'node:util'
-import { fail, run } from '../../../lib/args.js'
-import { spinner } from '../../../lib/spinner.js'
-import { colorize, colors, success } from '../../../lib/style.js'
+import { CommandError, fail, run, step } from '../../../lib/output.js'
 import { loadUnoConfig } from '../../bundle/config.mjs'
 import { bundleNative, ensureRuntime, exec, readRuntimeVersion } from '../native.mjs'
 import { androidSdk } from './sdk.mjs'
@@ -45,8 +44,8 @@ function ensureRuntimeRepository(version) {
     })
 }
 
-// Runs the Gradle wrapper with its output in log_path. When it fails, the error says what Gradle said, its section
-// "What went wrong", and where the whole log is.
+// Runs the Gradle wrapper with its output in log_path. When it fails, the error has what Gradle said, its section
+// "What went wrong", as its output, and the log.
 function gradle(args, sdk, log_path) {
     const [command, command_args] =
         process.platform === 'win32' ? ['gradlew.bat', args] : ['sh', ['gradlew', ...args]]
@@ -61,7 +60,7 @@ function gradle(args, sdk, log_path) {
         child.stdout.on('data', (data) => (output += data))
         child.stderr.on('data', (data) => (output += data))
         child.on('error', (error) =>
-            reject(new Error(`Failed to run the Gradle wrapper: ${error.message}`)),
+            reject(new CommandError(`Failed to run the Gradle wrapper: ${error.message}`)),
         )
         child.on('close', async (code) => {
             await writeFile(log_path, output)
@@ -69,12 +68,15 @@ function gradle(args, sdk, log_path) {
             const wrong = output.match(/\* What went wrong:\n([\s\S]*?)\n\* Try:/)
             const reason = wrong ? wrong[1].trim() : output.trim().split('\n').slice(-10).join('\n')
             reject(
-                new Error(
-                    `Gradle failed with exit code ${code}.\n${reason}\nThe whole log is in ${path.relative(cwd, log_path)}.`,
-                ),
+                new CommandError(`Gradle failed with exit code ${code}.`, {
+                    code: 'build_failed',
+                    output: reason,
+                    log: log_path,
+                    hint: `The whole log is in ${path.relative(cwd, log_path)}.`,
+                }),
             )
         })
-    }).catch((error) => fail(error.message))
+    })
 }
 
 function parseOptions() {
@@ -87,27 +89,29 @@ function parseOptions() {
             },
         }).values
     } catch (error) {
-        fail(`${error.message}\n${USAGE}`)
+        fail(error.message, { code: 'usage', exitCode: 2, hint: USAGE })
     }
 }
 
 async function main() {
     const options = parseOptions()
     if (!existsSync(PROJECT_DIR)) {
-        fail(`The Gradle project was not found: ${path.relative(cwd, PROJECT_DIR)}`)
+        fail(`The Gradle project was not found: ${path.relative(cwd, PROJECT_DIR)}`, {
+            code: 'no_platform',
+        })
     }
 
-    const start = performance.now()
     const uno_config = loadUnoConfig(cwd, options.config)
     const sdk = androidSdk()
     const build_dir = path.join(cwd, uno_config.dist, options.abi ? 'run/android' : 'build/android')
     await mkdir(build_dir, { recursive: true })
     // The bundle goes first: it is quick and finds the errors in the code before a download.
-    bundleNative(cwd, uno_config)
+    await bundleNative(cwd, uno_config)
     await ensureRuntimeRepository(readRuntimeVersion(cwd))
 
-    const label = colorize(`(${['debug', options.abi].filter(Boolean).join(', ')})`, colors.dim)
-    await spinner(`Compiling with Gradle ${label}`, () =>
+    const log_path = path.join(build_dir, 'gradle.log')
+    const label = `(${['debug', options.abi].filter(Boolean).join(', ')})`
+    await step(`Compiling with Gradle ${label}`, () =>
         gradle(
             [
                 'assembleDebug',
@@ -116,7 +120,7 @@ async function main() {
                 ...(options.abi ? [`-Puno.abi=${options.abi}`] : []),
             ],
             sdk,
-            path.join(build_dir, 'gradle.log'),
+            log_path,
         ),
     )
 
@@ -128,8 +132,12 @@ async function main() {
     }
     await cp(path.join(outputs_dir, apk), path.join(build_dir, apk))
 
-    console.log(success(path.relative(cwd, path.join(build_dir, apk))))
-    console.log(`\n${success(`Completed in ${Math.round(performance.now() - start)} ms`)}\n`)
+    return {
+        platform: 'android',
+        apk: path.join(build_dir, apk),
+        abi: options.abi ?? null,
+        log: log_path,
+    }
 }
 
 run(main)

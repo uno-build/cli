@@ -22,8 +22,9 @@ export function findAndroidSdk() {
 export function androidSdk() {
     return (
         findAndroidSdk() ??
-        fail(
-            'The Android SDK was not found. Install it with the command-line tools of Android and set ANDROID_HOME to it.',
-        )
+        fail('The Android SDK was not found.', {
+            code: 'not_installed',
+            hint: 'Install it with the command-line tools of Android and set ANDROID_HOME to it.',
+        })
     )
 }

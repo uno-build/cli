@@ -1,20 +1,18 @@
 // Builds the app for the web into <dist>/build/web: the page of platforms/web, the assets and the
 // web bundle, in the folders the page and the code load them from, so that the folder is the
-// whole site to serve. "uno build web" runs it, and passes its gutter in UNO_GUTTER.
+// whole site to serve. "uno build web" runs it. Its result is { platform, dir }.
 //
 // The bundle goes first, with the options of bundles.web in uno.config.json, so that the build is
 // always of the code as it is. Its source map stays in <dist>/bundle, out of the site.
 //
 // Usage: node commands/build/web/build.mjs [--config <file>]
-import { spawnSync } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
 import { cp, mkdir, readdir, rm } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { fail, run } from '../../../lib/args.js'
-import { success } from '../../../lib/style.js'
+import { fail, forward, run, step } from '../../../lib/output.js'
 import { loadUnoConfig, resolveBundleArgs } from '../../bundle/config.mjs'
 
 const cwd = process.cwd()
@@ -24,15 +22,11 @@ const BUNDLER = fileURLToPath(new URL('../../bundle/bundler.mjs', import.meta.ur
 // The files macOS leaves in folders, which the site does not need.
 const copyOptions = { recursive: true, filter: (from) => path.basename(from) !== '.DS_Store' }
 
-// The bundler prints its own rows, in the gutter of UNO_GUTTER, and a blank line after them.
-// Returns the path of the bundle, relative to the root.
-function bundleWeb(uno_config) {
+// Bundles the web code, with the steps of the bundler. Resolves to the path of the bundle,
+// relative to the root.
+async function bundleWeb(uno_config) {
     const bundle_args = resolveBundleArgs(uno_config, 'web')
-    const result = spawnSync(process.execPath, [BUNDLER, ...bundle_args], {
-        cwd,
-        stdio: 'inherit',
-    })
-    if (result.status !== 0) fail('The web bundle failed.')
+    await forward(BUNDLER, bundle_args, { cwd, failure: 'The web bundle failed.' })
     return bundle_args[bundle_args.indexOf('--output') + 1]
 }
 
@@ -67,27 +61,30 @@ function parseOptions() {
             options: { config: { type: 'string', default: 'uno.config.json' } },
         }).values
     } catch (error) {
-        fail(`${error.message}\n${USAGE}`)
+        fail(error.message, { code: 'usage', exitCode: 2, hint: USAGE })
     }
 }
 
 async function main() {
     const options = parseOptions()
     if (!existsSync(SOURCES_DIR) || !statSync(SOURCES_DIR).isDirectory()) {
-        fail(`The web platform was not found: ${path.relative(cwd, SOURCES_DIR)}`)
+        fail(`The web platform was not found: ${path.relative(cwd, SOURCES_DIR)}`, {
+            code: 'no_platform',
+        })
     }
     if (!existsSync(path.join(SOURCES_DIR, 'index.html'))) {
-        fail(`There is no index.html in ${path.relative(cwd, SOURCES_DIR)}.`)
+        fail(`There is no index.html in ${path.relative(cwd, SOURCES_DIR)}.`, {
+            code: 'no_platform',
+        })
     }
 
-    const start = performance.now()
     const uno_config = loadUnoConfig(cwd, options.config)
     const build_dir = path.join(cwd, uno_config.dist, 'build/web')
-    const bundle_path = bundleWeb(uno_config)
-    await copySite(uno_config, bundle_path, build_dir)
-
-    console.log(success(path.relative(cwd, build_dir)))
-    console.log(`\n${success(`Completed in ${Math.round(performance.now() - start)} ms`)}\n`)
+    const bundle_path = await bundleWeb(uno_config)
+    await step(`Copying the site into ${path.relative(cwd, build_dir)}`, () =>
+        copySite(uno_config, bundle_path, build_dir),
+    )
+    return { platform: 'web', dir: build_dir }
 }
 
 run(main)

@@ -16,8 +16,11 @@
 // Xcode gives the phases its build settings as variables of their environment: SRCROOT, the
 // folder of the project, and where the app goes. Two are uno's own, which xcodebuild can set:
 // UNO_CONFIG names another config than uno.config.json, as --config does, and UNO_SKIP_PREPARE=YES
-// skips prepare. "uno build ios" (build/ios/build.mjs) runs prepare itself, with its rows in the
-// terminal, before it runs xcodebuild, and imports it from here.
+// skips prepare. "uno build ios" (build/ios/build.mjs) runs prepare itself, with its steps as its
+// own events, before it runs xcodebuild, and imports it from here.
+//
+// As a build phase it prints for Xcode, not NDJSON: Xcode shows the lines that start with error:
+// and warning: as the issues of the build, and the rest in its log (see xcodeOutput).
 //
 // Usage: node commands/build/ios/xcode.mjs prepare|resources
 import {
@@ -31,8 +34,9 @@ import {
 import { cp, mkdir, rm, symlink } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
+import { Writable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
-import { fail, run } from '../../../lib/args.js'
+import { fail, parseEvent, run, setOutput } from '../../../lib/output.js'
 import { loadUnoConfig } from '../../bundle/config.mjs'
 import {
     bundleNative,
@@ -82,6 +86,7 @@ function launchOrientations(uno_config) {
     if (!orientations) {
         fail(
             `\`uno.config.json\` must define \`orientation\` as one of: ${Object.keys(LAUNCH_ORIENTATIONS).join(', ')}.`,
+            { code: 'invalid_config' },
         )
     }
     return orientations
@@ -97,6 +102,7 @@ function appVersion(uno_config) {
     if (typeof version !== 'string' || !/^\d+(\.\d+){0,2}$/.test(version)) {
         fail(
             `The \`version\` of uno.config.json must be up to three numbers separated by periods for iOS, like 1.2.3: ${version}`,
+            { code: 'invalid_config' },
         )
     }
     return version
@@ -184,7 +190,9 @@ async function linkFramework(root, framework_path) {
     })()
     if (linked === framework_path) return
     if (linked === null) {
-        fail(`${link_path} is not a link: uno links it to the runtime, so remove it.`)
+        fail(`${link_path} is not a link: uno links it to the runtime, so remove it.`, {
+            code: 'failed',
+        })
     }
     if (linked !== undefined) await rm(link_path)
     await symlink(framework_path, link_path)
@@ -216,11 +224,11 @@ async function embedFramework(app_path) {
 }
 
 // Bundles the code and links platforms/ios/uno.xcframework to the runtime, downloaded when it is
-// not in the cache. Prints the rows of the bundle and of the runtime. It checks the version of
-// uno.config.json first, which the resources phase writes, so that a wrong one fails before Xcode.
+// not in the cache, with the steps of both. It checks the version of uno.config.json first, which
+// the resources phase writes, so that a wrong one fails before Xcode.
 export async function prepare(root, uno_config) {
     appVersion(uno_config)
-    bundleNative(root, uno_config)
+    await bundleNative(root, uno_config)
     await linkFramework(root, await ensureFramework(readRuntimeVersion(root)))
 }
 
@@ -235,7 +243,9 @@ const PHASES = {
     async resources(root, config_path, uno_config) {
         const bundle_path = nativeBundlePath(uno_config)
         if (!existsSync(path.join(root, bundle_path))) {
-            fail(`There is no ${bundle_path}: the prepare phase makes it before this one.`)
+            fail(`There is no ${bundle_path}: the prepare phase makes it before this one.`, {
+                code: 'failed',
+            })
         }
         const app_path = path.join(env('TARGET_BUILD_DIR'), env('WRAPPER_NAME'))
         await copyUnoResources(root, { config_path, uno_config, bundle_path, app_path })
@@ -243,9 +253,53 @@ const PHASES = {
     },
 }
 
+// The events of a phase as Xcode reads them, on stdout: an error and a warn are an issue of the
+// build, with error: and warning:, and the steps, the output of tools and the notes go to its log.
+function xcodeLine(event) {
+    switch (event.type) {
+        case 'error': {
+            const errors = (event.errors ?? [])
+                .slice(1)
+                .map(({ text, file, line, column }) =>
+                    file ? `${file}:${line}:${column}: error: ${text}` : `error: ${text}`,
+                )
+            const hint = event.hint ? ` ${event.hint}` : ''
+            return [`error: ${event.message}${hint}`, ...errors, event.output].filter(Boolean)
+        }
+        case 'warn':
+            return [`warning: ${event.text}`]
+        case 'step':
+            return event.status === 'start' ? [] : [`${event.title}: ${event.status}`]
+        case 'output':
+        case 'info':
+            return [event.text]
+        default:
+            return []
+    }
+}
+
+function xcodeOutput() {
+    return new Writable({
+        write(chunk, _encoding, done) {
+            for (const line of String(chunk).split('\n').filter(Boolean)) {
+                const event = parseEvent(line)
+                for (const text of event ? xcodeLine(event) : [line]) {
+                    process.stdout.write(`${text}\n`)
+                }
+            }
+            done()
+        },
+    })
+}
+
 async function main() {
     const phase = PHASES[process.argv[2]]
-    if (!phase) fail(`Usage: node commands/build/ios/xcode.mjs ${Object.keys(PHASES).join('|')}`)
+    if (!phase) {
+        fail(`Usage: node commands/build/ios/xcode.mjs ${Object.keys(PHASES).join('|')}`, {
+            code: 'usage',
+            exitCode: 2,
+        })
+    }
     // platforms/ios is two folders below the root of the project.
     const root = path.resolve(env('SRCROOT'), '../..')
     const config_path = process.env.UNO_CONFIG || 'uno.config.json'
@@ -253,4 +307,7 @@ async function main() {
 }
 
 // Only as a build phase: build/ios/build.mjs and create.js import it.
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) run(main)
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+    setOutput(xcodeOutput())
+    run(main)
+}

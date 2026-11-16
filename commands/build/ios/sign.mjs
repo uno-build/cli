@@ -55,7 +55,9 @@ export async function readProfile(profile_path, bundle_id, build_dir) {
 
     const label = homePath(profile_path)
     if (new Date(expiration) < new Date()) {
-        fail(`The provisioning profile ${label} expired on ${expiration}.`)
+        fail(`The provisioning profile ${label} expired on ${expiration}.`, {
+            code: 'signing_failed',
+        })
     }
     const team = app_id.split('.')[0]
     const pattern = app_id.slice(team.length + 1)
@@ -63,7 +65,9 @@ export async function readProfile(profile_path, bundle_id, build_dir) {
         ? bundle_id.startsWith(pattern.slice(0, -1))
         : pattern === bundle_id
     if (!covers) {
-        fail(`The provisioning profile ${label} is for ${app_id}, not for ${team}.${bundle_id}.`)
+        fail(`The provisioning profile ${label} is for ${app_id}, not for ${team}.${bundle_id}.`, {
+            code: 'signing_failed',
+        })
     }
 
     await exec('plutil', [
@@ -83,7 +87,11 @@ async function identityHash(identity) {
     const found = [...output.matchAll(/^\s*\d+\)\s+([0-9A-F]{40})\s+"(.+)"$/gm)].find(
         ([, , name]) => name === identity,
     )
-    if (!found) fail(`There is no signing identity ${identity} in the keychain.`)
+    if (!found) {
+        fail(`There is no signing identity ${identity} in the keychain.`, {
+            code: 'signing_failed',
+        })
+    }
     return found[1]
 }
 
@@ -95,7 +103,8 @@ function checkProfileHas(profile, hash, identity) {
         ? 'Create it again with: uno credentials ios --action profile'
         : 'Pass a --profile that includes it, or leave --profile out to use the one of uno credentials.'
     fail(
-        `The provisioning profile ${homePath(profile.path)} does not include the identity ${identity}.\n${fix}`,
+        `The provisioning profile ${homePath(profile.path)} does not include the identity ${identity}.`,
+        { code: 'signing_failed', hint: fix },
     )
 }
 
@@ -134,9 +143,10 @@ async function deviceProfile(options, bundle_id, build_dir) {
     const saved = !options.profile
     const profile_path = saved ? profilePath(bundle_id) : path.resolve(cwd, options.profile)
     if (!existsSync(profile_path)) {
-        fail(
-            `There is no provisioning profile for ${bundle_id}. Create it with: uno credentials ios --action profile`,
-        )
+        fail(`There is no provisioning profile for ${bundle_id}.`, {
+            code: 'signing_failed',
+            hint: 'Create it with: uno credentials ios --action profile',
+        })
     }
     return { ...(await readProfile(profile_path, bundle_id, build_dir)), path: profile_path, saved }
 }

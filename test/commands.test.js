@@ -3,7 +3,7 @@
 import { after, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -128,6 +128,91 @@ describe('uno bundle', () => {
         const { code, events } = uno(['bundle', '--platform', 'web'], { cwd: root })
         assert.equal(code, 1)
         assert.equal(events.at(-1).code, 'invalid_config')
+    })
+})
+
+describe('uno build web', () => {
+    test('bundles and copies the site, whose folder is its result', () => {
+        const root = project('site', 'console.log(1)\n')
+        mkdirSync(join(root, 'platforms/web'), { recursive: true })
+        writeFileSync(join(root, 'platforms/web/index.html'), '<script src="web.js"></script>')
+        const { code, events } = uno(['build', 'web'], { cwd: root })
+        assert.equal(code, 0)
+        assert.deepEqual(
+            events.filter((event) => event.type === 'step' && event.status === 'done').length,
+            2,
+        )
+        assert.deepEqual(events.at(-1), {
+            type: 'result',
+            data: { platform: 'web', dir: join(root, 'dist/build/web') },
+        })
+        assert.ok(existsSync(join(root, 'dist/build/web/index.html')))
+        assert.ok(existsSync(join(root, 'dist/build/web/web.js')))
+    })
+
+    test('without platforms/web is a no_platform error', () => {
+        const root = project('no-site', '')
+        const { code, events } = uno(['build', 'web'], { cwd: root })
+        assert.equal(code, 1)
+        assert.equal(events.at(-1).code, 'no_platform')
+        assert.equal(events.filter((event) => event.type === 'error').length, 1)
+    })
+})
+
+describe('the iOS builder', () => {
+    const BUILDER = join(import.meta.dirname, '../commands/build/ios/build.mjs')
+
+    // Runs the builder as uno build ios does, in the project root.
+    function builder(args) {
+        const result = spawnSync(process.execPath, [BUILDER, ...args], {
+            cwd: dir,
+            encoding: 'utf8',
+        })
+        return { code: result.status, last: JSON.parse(result.stdout.trim().split('\n').at(-1)) }
+    }
+
+    test('options that do not go together are a usage error, before anything is built', () => {
+        for (const args of [
+            ['--target', 'device'],
+            ['--target', 'device', '--team', 'T', '--identity', 'I'],
+            ['--team', 'T'],
+            ['--target', 'device', '--device', 'D', '--identity', 'I'],
+        ]) {
+            const { code, last } = builder(args)
+            assert.equal(code, 2, args.join(' '))
+            assert.equal(last.code, 'usage', args.join(' '))
+            assert.match(last.hint, /^Usage:/)
+        }
+    })
+
+    test('an unknown target is an invalid_arg error with the targets', () => {
+        const { code, last } = builder(['--target', 'tv'])
+        assert.equal(code, 2)
+        assert.equal(last.code, 'invalid_arg')
+        assert.deepEqual(
+            last.options.map((option) => option.value),
+            ['simulator', 'device'],
+        )
+    })
+})
+
+describe('the build phases of Xcode', () => {
+    const XCODE = join(import.meta.dirname, '../commands/build/ios/xcode.mjs')
+
+    test('print for Xcode, with error: for an issue, not NDJSON', () => {
+        const result = spawnSync(process.execPath, [XCODE, 'nope'], { encoding: 'utf8' })
+        assert.equal(result.status, 2)
+        assert.equal(
+            result.stdout,
+            'error: Usage: node commands/build/ios/xcode.mjs prepare|resources\n',
+        )
+    })
+
+    test('fail with error: when they do not run in Xcode', () => {
+        const env = { ...process.env, SRCROOT: '' }
+        const result = spawnSync(process.execPath, [XCODE, 'prepare'], { encoding: 'utf8', env })
+        assert.equal(result.status, 1)
+        assert.match(result.stdout, /^error: SRCROOT is not set/)
     })
 })
 
