@@ -1,7 +1,7 @@
 // What the TUI runs: each target is a command of uno of its own, the same one types, with every
 // question answered by flags, like "uno run web" for the web, an iOS simulator or device, or an
 // Android emulator or device, and "uno create" for a new project. Each in a process group of its
-// own, with the lines it prints.
+// own, with the lines of its events (see events.js).
 // Stopping it sends SIGINT to the group, which is what Ctrl+C does in a terminal, so each one
 // closes the way it is meant to: the web one closes its server, and the iOS and Android ones close
 // the app.
@@ -10,6 +10,7 @@ import { EventEmitter } from "node:events"
 import { fileURLToPath } from "node:url"
 import { useEffect, useState } from "react"
 import { parseEvent } from "../lib/output.js"
+import { eventLines, line, resultLines, stepLine } from "./events.js"
 
 const UNO = fileURLToPath(new URL("../bin/uno.js", import.meta.url))
 
@@ -18,22 +19,14 @@ const MAX_LINES = 5000
 // After SIGINT, how long a target has to close before SIGTERM, and then before SIGKILL.
 const TERM_AFTER = 5000
 const KILL_AFTER = 8000
-// Escape codes but colours, like cursor moves, which a log has no use for. Colours (SGR, ESC [ … m)
-// stay: the commands print them with FORCE_COLOR, and LogView draws them (see ansi.js).
-const ESCAPES = /\x1b\[(?![0-9;]*m)[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
-const COLORS = /\x1b\[[0-9;]*m/g
+// Escape codes, of colours or of cursor moves, which a tool may print and a log has no use for:
+// the look of the lines is that of their events.
+const ESCAPES = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
 
 // A value as the shell takes it, for the command shown at the top of a log: My Game → 'My Game'.
 function shellQuote(value) {
     const text = String(value)
     return /^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`
-}
-
-// A time in milliseconds since the epoch as hh:mm:ss.mmm of the local time.
-function timeText(time) {
-    const date = new Date(time)
-    const pad = (value, length = 2) => String(value).padStart(length, "0")
-    return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`
 }
 
 // The devices of uno run for the platform, from "uno devices", in another process: it takes about
@@ -52,9 +45,9 @@ export function findDevices(platform) {
 
 // A target is { key, label, detail, args, status, code, lines, result, error }: status is
 // running, stopping, stopped (by stop), exited (by itself, with code 0) or failed; lines are
-// { text, plain, kind }: text with its colour codes, plain without them, and kind being command,
-// out, note, warn, success or error. result is the data of the result event of the command, and
-// error its error event. Emits "change" whenever something changes.
+// { pieces, plain, kind } (see events.js), plain being their text, which is what is selected and
+// copied, and kind command, out, note, warn, success or error. result is the data of the result
+// event of the command, and error its error event. Emits "change" whenever something changes.
 export class Runner extends EventEmitter {
     // Every runner made, so that what they run dies with the TUI (see killAll).
     static all = new Set()
@@ -96,8 +89,6 @@ export class Runner extends EventEmitter {
             cwd: this.cwd,
             detached: true,
             stdio: ["ignore", "pipe", "pipe"],
-            // In colour, though they print to a pipe (see supportsColor of commands/bundle/shared.mjs).
-            env: { ...process.env, FORCE_COLOR: "1" },
         })
         target.process = child
         this.#readLines(target, child.stdout, (line) => this.#line(target, line))
@@ -157,7 +148,9 @@ export class Runner extends EventEmitter {
             this.#push(target, "Exited", "note")
         } else {
             target.status = "failed"
-            this.#push(target, signal ? `Ended by ${signal}` : `Failed with exit code ${code}`, "error")
+            // An error event says what went wrong already.
+            if (signal) this.#push(target, `Ended by ${signal}`, "error")
+            else if (!target.error) this.#push(target, `Failed with exit code ${code}`, "error")
         }
         if (target.restart) {
             target.restart = false
@@ -173,7 +166,7 @@ export class Runner extends EventEmitter {
         stream.on("data", (chunk) => {
             const lines = (pending + chunk).split("\n")
             pending = lines.pop()
-            for (const line of lines) onLine(line)
+            for (const text of lines) onLine(text)
             this.#changed()
         })
         stream.on("end", () => {
@@ -183,82 +176,44 @@ export class Runner extends EventEmitter {
     }
 
     // A line of stdout: an event of the command (see lib/output.js), as the lines it shows, or
-    // else a line as it is printed, from a command that prints text still.
-    #line(target, line) {
-        const event = parseEvent(line)
-        if (!event) return this.#push(target, line, "out")
-        switch (event.type) {
-            case "step": {
-                // A step is one line, which changes when it ends.
-                const shown = target.steps.get(event.id)
-                if (event.status === "start" || !shown) {
-                    target.steps.set(event.id, this.#push(target, `… ${event.title}`, "note"))
-                }
-                const step = target.steps.get(event.id)
-                if (event.status === "done") this.#set(step, `✔ ${event.title}`, "success")
-                if (event.status === "fail") this.#set(step, `✖ ${event.title}`, "error")
-                return
-            }
-            case "output":
-            case "info":
-                return this.#push(target, event.text ?? "", "out")
-            case "log": {
-                // As the console of the app: its time, its level when it is not a plain log, the text, and the frames
-                // of its stack and of its causes.
-                const kind = event.level === "error" ? "error" : event.level === "warn" ? "warn" : "out"
-                const level = ["log", "info"].includes(event.level) ? "" : `[${event.level}] `
-                const prefix = event.prefix ? `${event.prefix} ` : ""
-                this.#push(target, `${event.time ? `${timeText(event.time)} ` : ""}${prefix}${level}${event.text}`, kind)
-                const frames = (stack) => {
-                    for (const frame of stack ?? []) {
-                        const where = frame.native ? "native" : `${frame.file}:${frame.line}:${frame.column}`
-                        this.#push(target, `    at ${frame.function} (${where})`, kind)
-                    }
-                }
-                frames(event.stack)
-                for (const cause of event.causes ?? []) {
-                    this.#push(target, `  Caused by: ${cause.text}`, kind)
-                    frames(cause.stack)
-                }
-                return
-            }
-            case "warn":
-                this.#push(target, `! ${event.text}`, "warn")
-                if (event.hint) this.#push(target, `  ${event.hint}`, "note")
-                return
-            case "url":
-                return this.#push(target, `${event.url}${event.secure === false ? "   (network, without WebGPU: not a secure context)" : ""}`, "out")
-            case "result":
-                target.result = event.data
-                return
-            case "error":
-                target.error = event
-                this.#push(target, `✖ ${event.message}`, "error")
-                // Each error of a bundle that has more than one, past the first, which the message has.
-                for (const { text, file, line, column } of (event.errors ?? []).slice(1)) {
-                    this.#push(target, `  ${file ? `${file}:${line}:${column}: ` : ""}${text}`, "error")
-                }
-                for (const text of String(event.output ?? "").split("\n").filter(Boolean)) this.#push(target, `  ${text}`, "out")
-                if (event.hint) this.#push(target, `  ${event.hint}`, "note")
-                return
-            default:
-                return this.#push(target, line, "out")
+    // else a line as it is printed, like the output of a tool that is not an event.
+    #line(target, text) {
+        const event = parseEvent(text)
+        if (!event) return this.#push(target, text, "out")
+        if (event.type === "step") {
+            // A step is one line, which changes when it ends.
+            const shown = target.steps.get(event.id)
+            if (shown && event.status !== "start") Object.assign(shown, this.#styled(stepLine(event)))
+            else target.steps.set(event.id, this.#add(target, stepLine(event)))
+            return
         }
+        if (event.type === "result") {
+            target.result = event.data
+            for (const shown of resultLines(target.args[0], event.data, this.cwd)) this.#add(target, shown)
+            return
+        }
+        if (event.type === "error") target.error = event
+        for (const shown of eventLines(event)) this.#add(target, shown)
     }
 
-    // Adds a line and returns it, for a step to change it when it ends.
+    // Adds a line of text of a kind, and returns it.
     #push(target, text, kind) {
-        const line = this.#set({}, text, kind)
-        target.lines.push(line)
-        if (target.lines.length > MAX_LINES) target.lines.splice(0, target.lines.length - MAX_LINES)
-        return line
-    }
-
-    #set(line, text, kind) {
         // A line redrawn with \r, like a progress bar, shows as its last state.
         const clean = text.replace(ESCAPES, "").split("\r").at(-1).trimEnd()
-        // plain is the text without colours, which is what is selected and copied.
-        return Object.assign(line, { text: clean, plain: clean.replace(COLORS, ""), kind })
+        return this.#add(target, line(kind, clean))
+    }
+
+    // Adds a line of pieces (see events.js), and returns it, for a step to change it when it ends.
+    #add(target, shown) {
+        const added = this.#styled(shown)
+        target.lines.push(added)
+        if (target.lines.length > MAX_LINES) target.lines.splice(0, target.lines.length - MAX_LINES)
+        return added
+    }
+
+    // plain is the text of its pieces, which is what is selected and copied.
+    #styled({ kind, pieces }) {
+        return { kind, pieces, plain: pieces.map((piece) => piece.text).join("") }
     }
 
     #changed() {

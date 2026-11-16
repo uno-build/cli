@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react"
 import { Box, Text, useBoxMetrics, useFocus, useFocusManager, useInput } from "ink"
-import { parseAnsi, textOn } from "../ansi.js"
 import { copyToClipboard } from "../clipboard.js"
 import { useFocusVisible } from "../focus.js"
 import { boxOf, isInside, useMouse } from "../mouse.js"
@@ -10,9 +9,8 @@ import { Frame } from "./Frame.jsx"
 const WHEEL_STEP = 3
 const SELECTION = palette.brand[800]
 
-// The colour of each kind of line, for the text that its colour codes leave without one: what
-// was run, what the command prints, and the notes of the TUI. A line without codes that starts
-// with ✖, the mark of the CLI for an error, takes the colour of errors.
+// The colour of each kind of line, for its pieces without one of their own (see events.js): what
+// was run, what the command prints, its notes, warnings, what went well and errors.
 const KIND_COLORS = {
     command: theme.text.tertiary,
     out: theme.text.secondary,
@@ -21,12 +19,8 @@ const KIND_COLORS = {
     success: theme.status.success,
     error: theme.status.danger,
 }
-function baseColor(line) {
-    if (line.kind === "out" && line.text === line.plain && /^\s*✖/.test(line.plain)) return theme.status.danger
-    return KIND_COLORS[line.kind]
-}
 
-// The lines of a log in a Frame with `title` and `right`, in their colours (see ansi.js),
+// The lines of a log in a Frame with `title` and `right`, in their colours (see events.js),
 // scrolled to the end while new ones arrive, unless the user scrolled up. Only the lines in view
 // are drawn, one row each, cut at the edge: a log has thousands of lines, and Ink lays out and
 // draws every element it is given on each frame.
@@ -211,8 +205,7 @@ function selectedText(lines, selection) {
 
 // A line in its colours, with the part in the selection, if any, on the colour of the selection.
 function LogLine({ line, range }) {
-    line.pieces ??= parseAnsi(line.text)
-    const base = baseColor(line)
+    const base = KIND_COLORS[line.kind]
     const pieces = range ? split(line.pieces, range) : line.pieces
     if (pieces.length === 0) return <Text backgroundColor={range ? SELECTION : undefined}> </Text>
     return (
@@ -220,12 +213,8 @@ function LogLine({ line, range }) {
             {pieces.map((piece, i) => (
                 <Text
                     key={i}
-                    color={
-                        piece.selected
-                            ? theme.text.primary
-                            : (piece.fg ?? (piece.bg ? textOn(piece.bg) : piece.dim ? theme.text.tertiary : base))
-                    }
-                    backgroundColor={piece.selected ? SELECTION : piece.bg}
+                    color={piece.selected ? theme.text.primary : (piece.fg ?? base)}
+                    backgroundColor={piece.selected ? SELECTION : undefined}
                     bold={piece.bold}
                 >
                     {piece.text}
