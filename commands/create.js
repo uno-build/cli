@@ -2,12 +2,11 @@
 // and installs the dependencies. "uno create --help" lists the options, generated from ARGS.
 import { chmodSync, cpSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { CommandError, fail, parseFlags, resolveQuestions, run } from '../lib/args.js'
-import { spinner } from '../lib/spinner.js'
+import { CommandError, fail, parseFlags, resolveArgs, run } from '../lib/args.js'
+import { step } from '../lib/output.js'
 import { slug } from '../lib/text.js'
-import { colorize, colors, command, indented, section, success } from '../lib/style.js'
 import { writeXcodeEnv } from './build/ios/xcode.mjs'
 import { ARGS } from './create/args.mjs'
 
@@ -156,56 +155,37 @@ function copyTemplate(dir, executable, args) {
 
 async function main() {
     const flags = parseFlags(ARGS, {
-        description:
-            'Creates a new project. With --auto, prints the options and the project directory as JSON.',
+        description: 'Creates a new project. Its result has the options and the project directory.',
     })
-    // With --auto, stdout carries only the JSON.
-    const { auto } = flags
-    if (!auto) {
-        console.log('')
-        console.log(`${section("    Let's create a game!    ", { background: 'lilac' })}\n`)
-        console.log('')
-    }
-    const args = await resolveQuestions(ARGS, flags)
+    const args = resolveArgs(ARGS, flags)
 
     // The iOS executable is named after the game, whatever the directory is called.
     const executable = slug(args.name)
-    if (!executable) fail(`The name needs at least one letter or digit: ${args.name}`)
+    if (!executable) {
+        fail(`The name needs at least one letter or digit: ${args.name}`, {
+            code: 'invalid_arg',
+            exitCode: 2,
+            arg: 'name',
+        })
+    }
     const dir = resolve(args.dir)
 
-    if (!auto) console.log(`${section('Creating the project')}\n`)
-    await spinner('Copying template', async () => copyTemplate(dir, executable, args), {
-        silent: auto,
-    })
+    await step('Copying template', async () => copyTemplate(dir, executable, args))
 
     const packages = unoPackages(args)
     try {
-        await spinner('Installing dependencies', () => installDependencies(dir, args), {
-            silent: auto,
-        })
+        await step('Installing dependencies', () => installDependencies(dir, args))
     } catch (installError) {
-        // A missing version is our own error, already worded; anything else comes from npm.
+        // A missing version is our own error, already worded; anything else comes from npm,
+        // whose output says what went wrong. The project is not usable without its dependencies.
         if (installError instanceof CommandError) throw installError
-        // npm's own output says what went wrong; the project is not usable without its dependencies.
-        console.error(`\n${indented(colorize(installError.message, colors.red))}\n`)
-        fail(
-            `npm install failed. Run "npm install ${packages.join(' ')}" in ${dir} when the problem is fixed.`,
-        )
+        fail('npm install failed.', {
+            hint: `Run "npm install ${packages.join(' ')}" in ${dir} when the problem is fixed.`,
+            output: installError.message,
+        })
     }
 
-    if (auto) {
-        console.log(JSON.stringify({ ...args, dir }, null, 4))
-        return
-    }
-    console.log(success(`${args.name} created successfully`))
-
-    console.log(`${section('Next steps')}\n`)
-    // In the current directory there is nothing to cd into.
-    const path = relative(process.cwd(), dir)
-    const cd = /[\s'"]/.test(path) ? `'${path.replaceAll("'", `'\\''`)}'` : path
-    if (cd) console.log(command(`cd ${cd}`))
-    console.log(command('uno run'))
-    console.log('')
+    return { ...args, dir }
 }
 
 run(main)

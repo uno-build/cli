@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Driver: picks the command script in commands/ and runs it with the remaining arguments, or
-// opens the TUI when there is no command.
+// opens the TUI when there is no command. Like the commands, it prints NDJSON (see lib/output.js).
 //
 //   uno                             → tui/main.jsx, in the current folder  (in a terminal)
 //   uno <command> <subcommand> ...  → commands/<command>-<subcommand>.js ...  (if it exists)
@@ -9,29 +9,41 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { emit } from '../lib/output.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const COMMANDS_DIR = join(ROOT, 'commands')
 const TUI_DIR = join(ROOT, 'tui')
 
-function printHelp() {
-    const commands = readdirSync(COMMANDS_DIR)
+function commands() {
+    return readdirSync(COMMANDS_DIR)
         .filter((file) => file.endsWith('.js'))
         .map((file) => file.slice(0, -3).replace('-', ' '))
-    console.log(
-        `Usage: uno [<command> [args...]]\n\nWithout a command, uno opens its TUI in the current folder.\n\nCommands:\n${commands.map((c) => `  ${c}`).join('\n')}`,
-    )
+}
+
+function printHelp() {
+    emit('result', {
+        data: {
+            command: 'uno',
+            description:
+                'Without a command, in a terminal, uno opens its TUI in the current folder. "uno <command> --help" gives the options of each command.',
+            commands: commands().map((name) => `uno ${name}`),
+        },
+    })
+}
+
+// Runs a script and exits with its code. Ctrl+C reaches the script too, which closes the way it
+// is meant to, so uno waits for it instead of ending before it.
+function runAndExit(args) {
+    process.on('SIGINT', () => {})
+    const result = spawnSync(process.execPath, args, { stdio: 'inherit' })
+    process.exit(result.status ?? 1)
 }
 
 // The TUI is JSX, which tui/jsx.js compiles while Node loads it; it runs in the folder given.
 function openTui() {
     const loader = pathToFileURL(join(TUI_DIR, 'jsx.js')).href
-    const result = spawnSync(
-        process.execPath,
-        ['--import', loader, join(TUI_DIR, 'main.jsx'), process.cwd()],
-        { stdio: 'inherit' },
-    )
-    process.exit(result.status ?? 1)
+    runAndExit(['--import', loader, join(TUI_DIR, 'main.jsx'), process.cwd()])
 }
 
 function resolveCommand([command, subcommand, ...rest]) {
@@ -59,17 +71,22 @@ function main() {
         return
     }
     if (args[0] === '-v' || args[0] === '--version') {
-        console.log(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version)
+        const { version } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
+        emit('result', { data: { version } })
         return
     }
     const [script, scriptArgs] = resolveCommand(args)
     if (!script) {
-        console.error(`Unknown command: ${args.join(' ')}\n`)
-        printHelp()
-        process.exit(1)
+        emit('error', {
+            code: 'usage',
+            message: `Unknown command: ${args.join(' ')}`,
+            commands: commands().map((name) => `uno ${name}`),
+            hint: 'Run "uno --help" to see the commands.',
+        })
+        process.exitCode = 2
+        return
     }
-    const result = spawnSync(process.execPath, [script, ...scriptArgs], { stdio: 'inherit' })
-    process.exit(result.status ?? 1)
+    runAndExit([script, ...scriptArgs])
 }
 
 main()

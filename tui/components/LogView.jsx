@@ -17,6 +17,8 @@ const KIND_COLORS = {
     command: theme.text.tertiary,
     out: theme.text.secondary,
     note: theme.text.tertiary,
+    warn: theme.status.warning,
+    success: theme.status.success,
     error: theme.status.danger,
 }
 function baseColor(line) {

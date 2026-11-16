@@ -2,11 +2,10 @@
 // uno.config.json or in the file given with --config. Its paths are relative to the current
 // directory. "uno bundle --help" lists the options, generated from ARGS.
 import { existsSync, statSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { defineArgs, fail, parseFlags, resolveQuestions, run } from '../lib/args.js'
-import { gutterEnv, section, success } from '../lib/style.js'
+import { defineArgs, parseFlags, resolveArgs, run } from '../lib/args.js'
+import { forward } from '../lib/output.js'
 import { hermesBytecodePath, loadUnoConfig, resolveBundleArgs } from './bundle/config.mjs'
 
 const BUNDLER = join(dirname(fileURLToPath(import.meta.url)), 'bundle', 'bundler.mjs')
@@ -39,7 +38,7 @@ export const ARGS = defineArgs({
     },
 })
 
-// The flags resolveBundleArgs builds for the bundler, as the options of the JSON of --auto.
+// The flags resolveBundleArgs builds for the bundler, as the options in the result.
 function bundleOptions(bundle_args) {
     const options = {}
     for (let index = 0; index < bundle_args.length; index += 2) {
@@ -64,39 +63,22 @@ function bundleOptions(bundle_args) {
 async function main() {
     const flags = parseFlags(ARGS, {
         description:
-            'Bundles the app with the options in uno.config.json. With --auto, prints the options and the bundles as JSON.',
+            'Bundles the app with the options in uno.config.json. Its result has the options and the bundles.',
     })
-    // With --auto, stdout carries only the JSON.
-    const { auto } = flags
-    const args = await resolveQuestions(ARGS, flags)
+    const args = resolveArgs(ARGS, flags)
 
     const uno_config = loadUnoConfig(process.cwd(), args.config)
     const platforms = args.platform === 'all' ? PLATFORMS : [args.platform]
     // All are validated before the first bundle runs.
     const platform_args = platforms.map((platform) => resolveBundleArgs(uno_config, platform))
 
-    // Each bundle runs in its own process and prints its rows under the section, in this gutter.
-    if (!auto) {
-        console.log(`${section('bundle', { background: 'lilac', bold: true })}\n`)
-    }
-    const start = performance.now()
+    // Each bundle runs in its own process, with its events.
     for (const [index, bundle_args] of platform_args.entries()) {
-        // The bundler's report goes to stdout, left out with --auto; its errors always show.
-        const result = spawnSync(process.execPath, [BUNDLER, ...bundle_args], {
-            stdio: ['inherit', auto ? 'ignore' : 'inherit', 'inherit'],
-            env: gutterEnv(),
-        })
-        if (result.status !== 0) fail(`The ${platforms[index]} bundle failed.`)
-    }
-    if (!auto) {
-        console.log(success(`Completed in ${Math.round(performance.now() - start)} ms`))
-        console.log()
+        await forward(BUNDLER, bundle_args, { failure: `The ${platforms[index]} bundle failed.` })
     }
 
-    if (auto) {
-        const bundles = platform_args.map(bundleOptions)
-        console.log(JSON.stringify({ ...args, config: resolve(args.config), bundles }, null, 4))
-    }
+    const bundles = platform_args.map(bundleOptions)
+    return { ...args, config: resolve(args.config), bundles }
 }
 
 run(main)

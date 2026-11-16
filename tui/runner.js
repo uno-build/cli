@@ -9,6 +9,7 @@ import { execFile, spawn } from "node:child_process"
 import { EventEmitter } from "node:events"
 import { fileURLToPath } from "node:url"
 import { useEffect, useState } from "react"
+import { parseEvent } from "../lib/output.js"
 
 const UNO = fileURLToPath(new URL("../bin/uno.js", import.meta.url))
 const DEVICES = new URL("../commands/run/devices.mjs", import.meta.url).href
@@ -41,9 +42,11 @@ export function findDevices(platform) {
     })
 }
 
-// A target is { key, label, detail, args, status, code, lines }: status is running, stopping,
-// stopped (by stop), exited (by itself, with code 0) or failed; lines are { text, plain, kind }:
-// text with its colour codes, plain without them, and kind being command, out, note or error. Emits "change" whenever something changes.
+// A target is { key, label, detail, args, status, code, lines, result, error }: status is
+// running, stopping, stopped (by stop), exited (by itself, with code 0) or failed; lines are
+// { text, plain, kind }: text with its colour codes, plain without them, and kind being command,
+// out, note, warn, success or error. result is the data of the result event of the command, and
+// error its error event. Emits "change" whenever something changes.
 export class Runner extends EventEmitter {
     // Every runner made, so that what they run dies with the TUI (see killAll).
     static all = new Set()
@@ -74,6 +77,9 @@ export class Runner extends EventEmitter {
         target.status = "running"
         target.code = null
         target.stopping = false
+        target.result = null
+        target.error = null
+        target.steps = new Map()
         this.#push(target, `$ uno ${args.map(shellQuote).join(" ")}`, "command")
 
         // detached: a group of its own, so that the signals reach the runner and the tools it
@@ -86,8 +92,8 @@ export class Runner extends EventEmitter {
             env: { ...process.env, FORCE_COLOR: "1" },
         })
         target.process = child
-        this.#readLines(target, child.stdout)
-        this.#readLines(target, child.stderr)
+        this.#readLines(target, child.stdout, (line) => this.#line(target, line))
+        this.#readLines(target, child.stderr, (line) => this.#push(target, line, "out"))
         child.on("error", (error) => this.#push(target, `Could not run uno: ${error.message}`, "error"))
         // close, not exit: it waits for the output, which the runner may still be printing.
         child.on("close", (code, signal) => this.#closed(target, code, signal))
@@ -153,27 +159,80 @@ export class Runner extends EventEmitter {
         this.#changed()
     }
 
-    #readLines(target, stream) {
+    #readLines(target, stream, onLine) {
         let pending = ""
         stream.setEncoding("utf8")
         stream.on("data", (chunk) => {
             const lines = (pending + chunk).split("\n")
             pending = lines.pop()
-            for (const line of lines) this.#push(target, line, "out")
+            for (const line of lines) onLine(line)
             this.#changed()
         })
         stream.on("end", () => {
-            if (pending) this.#push(target, pending, "out")
+            if (pending) onLine(pending)
             pending = ""
         })
     }
 
+    // A line of stdout: an event of the command (see lib/output.js), as the lines it shows, or
+    // else a line as it is printed, from a command that prints text still.
+    #line(target, line) {
+        const event = parseEvent(line)
+        if (!event) return this.#push(target, line, "out")
+        switch (event.type) {
+            case "step": {
+                // A step is one line, which changes when it ends.
+                const shown = target.steps.get(event.id)
+                if (event.status === "start" || !shown) {
+                    target.steps.set(event.id, this.#push(target, `… ${event.title}`, "note"))
+                }
+                const step = target.steps.get(event.id)
+                if (event.status === "done") this.#set(step, `✔ ${event.title}`, "success")
+                if (event.status === "fail") this.#set(step, `✖ ${event.title}`, "error")
+                return
+            }
+            case "output":
+            case "info":
+                return this.#push(target, event.text ?? "", "out")
+            case "log": {
+                const level = event.level === "error" ? "error" : event.level === "warn" ? "warn" : "out"
+                this.#push(target, event.text ?? "", level)
+                for (const frame of String(event.stack ?? "").split("\n").filter(Boolean)) this.#push(target, `  ${frame}`, level)
+                return
+            }
+            case "warn":
+                this.#push(target, `! ${event.text}`, "warn")
+                if (event.hint) this.#push(target, `  ${event.hint}`, "note")
+                return
+            case "url":
+                return this.#push(target, `${event.kind ? `${event.kind}: ` : ""}${event.url}`, "out")
+            case "result":
+                target.result = event.data
+                return
+            case "error":
+                target.error = event
+                this.#push(target, `✖ ${event.message}`, "error")
+                for (const text of String(event.output ?? "").split("\n").filter(Boolean)) this.#push(target, `  ${text}`, "out")
+                if (event.hint) this.#push(target, `  ${event.hint}`, "note")
+                return
+            default:
+                return this.#push(target, line, "out")
+        }
+    }
+
+    // Adds a line and returns it, for a step to change it when it ends.
     #push(target, text, kind) {
+        const line = this.#set({}, text, kind)
+        target.lines.push(line)
+        if (target.lines.length > MAX_LINES) target.lines.splice(0, target.lines.length - MAX_LINES)
+        return line
+    }
+
+    #set(line, text, kind) {
         // A line redrawn with \r, like a progress bar, shows as its last state.
         const clean = text.replace(ESCAPES, "").split("\r").at(-1).trimEnd()
         // plain is the text without colours, which is what is selected and copied.
-        target.lines.push({ text: clean, plain: clean.replace(COLORS, ""), kind })
-        if (target.lines.length > MAX_LINES) target.lines.splice(0, target.lines.length - MAX_LINES)
+        return Object.assign(line, { text: clean, plain: clean.replace(COLORS, ""), kind })
     }
 
     #changed() {

@@ -6,21 +6,12 @@
 // Usage: uno credentials [ios] [--action identity|profile|revoke|forget]
 //                        [--type development|distribution] [--bundle-id <id>]
 //                        [--identity <id|sha1|name>] [--confirm yes]
-//                        [--asc-issuer-id <id> --asc-key-id <id> --asc-key <file.p8>] [--auto]
-import { spawnSync } from 'node:child_process'
+//                        [--asc-issuer-id <id> --asc-key-id <id> --asc-key <file.p8>]
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import {
-    defineArgs,
-    fail,
-    firstAsFlag,
-    parseFlags,
-    resolveQuestions,
-    run,
-    wasAsked,
-} from '../lib/args.js'
+import { defineArgs, firstAsFlag, parseFlags, resolveArgs, run } from '../lib/args.js'
+import { forward } from '../lib/output.js'
 import { spinner } from '../lib/spinner.js'
-import { gutterEnv, section } from '../lib/style.js'
 import {
     checkCredentials,
     checkKey,
@@ -160,24 +151,15 @@ async function main() {
         description: 'Manages the credentials the app is signed with, kept in ~/.uno/credentials.',
         argv: firstAsFlag(process.argv.slice(2), 'platform'),
     })
-    console.log(`${section('Credentials...')}\n`)
-    const args = await resolveQuestions(ARGS, flags, { printCommand: false })
-    if (wasAsked(args)) console.log()
+    const args = resolveArgs(ARGS, flags)
 
-    // The platform prints its steps in this gutter, so they line up with the questions.
     const { platform, ...rest } = args
     const script_args = Object.entries(rest)
         .filter(([, value]) => value !== '')
         .flatMap(([name, value]) => [`--${name}`, value])
-    const result = spawnSync(
-        process.execPath,
-        [join(PLATFORMS, `${platform}.mjs`), ...script_args],
-        {
-            stdio: 'inherit',
-            env: gutterEnv(),
-        },
-    )
-    if (result.status !== 0) fail(`The ${platform} credentials failed.`)
+    return forward(join(PLATFORMS, `${platform}.mjs`), script_args, {
+        failure: `The ${platform} credentials failed.`,
+    })
 }
 
 run(main)

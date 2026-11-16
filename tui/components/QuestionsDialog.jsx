@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Box, Text, useBoxMetrics, useInput, useWindowSize } from "ink"
-import { CommandError, check } from "../../lib/args.js"
-import { toOptions } from "../../lib/prompt.js"
+import { CommandError, check, toOptions } from "../../lib/args.js"
 import { theme } from "../theme.js"
 import { Frame } from "./Frame.jsx"
 import { Select } from "./Select.jsx"
@@ -9,7 +8,7 @@ import { Select } from "./Select.jsx"
 const resolveValue = (value, answers) => (typeof value === "function" ? value(answers) : value)
 
 // The next question for these answers: the first argument, in ARGS order, that is not answered,
-// whose `when` holds and that is asked, like resolveQuestions of lib/args.js does.
+// whose `when` holds and that is asked (see the ask property in lib/args.js).
 function nextQuestion(ARGS, answers) {
     for (const [name, arg] of Object.entries(ARGS)) {
         if (name in answers) continue
