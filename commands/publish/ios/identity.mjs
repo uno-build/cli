@@ -7,7 +7,7 @@ import { chmod, writeFile } from 'node:fs/promises'
 import process from 'node:process'
 import { parseArgs } from 'node:util'
 import forge from 'node-forge'
-import { fail } from '../../../lib/args.js'
+import { fail } from '../../../lib/output.js'
 
 // A new RSA key and a certificate signing request for it, both PEM. The key is made by node:crypto,
 // much faster than node-forge, and node-forge makes the request, which node:crypto cannot.
@@ -72,14 +72,16 @@ export function readP12(der, password) {
             password,
         )
     } catch {
-        fail('The .p12 could not be opened with the password given.')
+        fail('The .p12 could not be opened with the password given.', { code: 'signing_failed' })
     }
     const bag = (type) => p12.getBags({ bagType: type })[type]?.[0]
     const certificate = bag(forge.pki.oids.certBag)?.cert
     const key = (bag(forge.pki.oids.pkcs8ShroudedKeyBag) ?? bag(forge.pki.oids.keyBag))?.key
-    if (!certificate || !key) fail('The .p12 does not have a certificate and its key.')
+    if (!certificate || !key) {
+        fail('The .p12 does not have a certificate and its key.', { code: 'signing_failed' })
+    }
     if (certificate.publicKey.n.compareTo(key.n) !== 0) {
-        fail('The key of the .p12 is not the one of its certificate.')
+        fail('The key of the .p12 is not the one of its certificate.', { code: 'signing_failed' })
     }
     return { serialNumber: serialNumber(certificate.serialNumber) }
 }
@@ -99,14 +101,26 @@ export function parseOptions(names, { files = [], usage }) {
             options: Object.fromEntries(names.map((name) => [name, { type: 'string' }])),
         }).values
     } catch (error) {
-        fail(`${error.message}\n${usage}`)
+        fail(error.message, { code: 'usage', exitCode: 2, hint: usage })
     }
     const missing = names.filter((name) => !options[name])
     if (missing.length > 0) {
-        fail(`Missing ${missing.map((name) => `--${name}`).join(', ')}.\n${usage}`)
+        fail(`Missing ${missing.map((name) => `--${name}`).join(', ')}.`, {
+            code: 'missing_arg',
+            exitCode: 2,
+            arg: missing[0],
+            hint: usage,
+        })
     }
     for (const name of files) {
-        if (!existsSync(options[name])) fail(`--${name} not found: ${options[name]}`)
+        if (!existsSync(options[name])) {
+            fail(`--${name} not found: ${options[name]}`, {
+                code: 'invalid_arg',
+                exitCode: 2,
+                arg: name,
+                value: options[name],
+            })
+        }
     }
     return options
 }

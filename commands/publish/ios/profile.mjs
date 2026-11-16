@@ -7,14 +7,14 @@
 // It knows nothing of where credentials are kept, nor whether there is a profile already: each
 // run makes the profile again, and the command that runs it decides when. The one it made before
 // for the same app and certificate, which has the same name, is deleted first, so that profiles do
-// not pile up in the team. It writes the profile into --output, and prints what it made as JSON on
-// stdout; its errors go to stderr. It runs on any system.
+// not pile up in the team. It writes the profile into --output, and prints NDJSON (see
+// lib/output.js), whose result event has what it made. It runs on any system.
 //
 // Usage: node commands/publish/ios/profile.mjs --p8 <AuthKey_XXXX.p8> --issuer-id <id> --key-id <id>
 //                                              --bundle-id <id> --p12 <file.p12> --password <file>
 //                                              --output <dir>
 //
-// Prints:
+// Its result:
 //   {
 //     "team": "<team id>",
 //     "bundleId": { "identifier": "<bundle id>", "registered": true|false },
@@ -23,8 +23,8 @@
 //   }
 import { mkdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { fail, run } from '../../../lib/args.js'
-import { api, createToken, ensureBundleId } from '../../credentials/apple.mjs'
+import { fail, run } from '../../../lib/output.js'
+import { api, createToken, ensureBundleId } from '../../../lib/apple.js'
 import { parseOptions, readCertificate, readP12, serialNumber, writePrivate } from './identity.mjs'
 
 const USAGE =
@@ -44,6 +44,7 @@ async function findCertificate(token, serial_number) {
     if (!found) {
         fail(
             'The certificate of the .p12 is not a distribution certificate of the team: it was revoked, it expired, or it is of another team.',
+            { code: 'signing_failed' },
         )
     }
     return found
@@ -65,11 +66,7 @@ async function main() {
     const password = (await readFile(options.password, 'utf8')).trim()
     const { serialNumber: serial_number } = readP12(await readFile(options.p12), password)
 
-    // Nothing to show: the JSON is the output.
-    const quiet = (_text, task) => task()
-    const { resource: bundle_resource, registered } = await ensureBundleId(token, bundle_id, {
-        spinner: quiet,
-    })
+    const { resource: bundle_resource, registered } = await ensureBundleId(token, bundle_id)
     const certificate = await findCertificate(token, serial_number)
     const { sha1, team } = readCertificate(
         Buffer.from(certificate.attributes.certificateContent, 'base64'),
@@ -111,7 +108,7 @@ async function main() {
             path: profile_path,
         },
     }
-    console.log(JSON.stringify(result, null, 4))
+    return result
 }
 
 run(main)

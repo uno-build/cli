@@ -252,3 +252,32 @@ describe('uno doctor', () => {
         assert.deepEqual([...new Set(checks.map((check) => check.platform))], ['ios', 'android'])
     })
 })
+
+describe('the scripts of publish/ios', () => {
+    // Each one with the flags it needs, all of them missing.
+    const SCRIPTS = {
+        build: ['config'],
+        certificate: ['p8', 'issuer-id', 'key-id', 'output'],
+        profile: ['p8', 'issuer-id', 'key-id', 'bundle-id', 'p12', 'password', 'output'],
+        sign: ['app', 'p12', 'password', 'profile', 'output'],
+        status: ['p8', 'issuer-id', 'key-id', 'delivery-id'],
+        upload: ['p8', 'issuer-id', 'key-id', 'ipa'],
+    }
+
+    for (const [name, flags] of Object.entries(SCRIPTS)) {
+        test(`${name} without its flags is a missing_arg error with the usage, in NDJSON`, () => {
+            const script = join(import.meta.dirname, `../commands/publish/ios/${name}.mjs`)
+            const result = spawnSync(process.execPath, [script], { encoding: 'utf8' })
+            assert.equal(result.status, 2)
+            assert.equal(result.stderr, '')
+            const [event] = result.stdout
+                .trim()
+                .split('\n')
+                .map((line) => JSON.parse(line))
+            assert.equal(event.type, 'error')
+            assert.equal(event.code, 'missing_arg')
+            assert.equal(event.arg, flags[0])
+            assert.match(event.hint, new RegExp(`^Usage: node commands/publish/ios/${name}.mjs`))
+        })
+    }
+})

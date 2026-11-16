@@ -5,14 +5,14 @@
 // each upload.
 //
 // It knows nothing of where the files come from: it takes every path, signs a copy of the app,
-// leaves the app given as it was, and prints what it made as JSON on stdout; its errors go to
-// stderr. It runs on macOS only, where codesign and keychains are.
+// leaves the app given as it was, and prints NDJSON (see lib/output.js), whose result event has
+// what it made. It runs on macOS only, where codesign and keychains are.
 //
 // Usage: node commands/publish/ios/sign.mjs --app <App.app> --p12 <file.p12> --password <file>
 //                                           --profile <file.mobileprovision> --output <App.ipa>
 //                                           [--build-number <n>] [--version <x.y.z>]
 //
-// Prints:
+// Its result:
 //   {
 //     "ipa": "<path>", "bundleId": "<bundle id>", "version": "<x.y.z>", "buildNumber": "<n>",
 //     "team": "<team id>", "identity": "<SHA-1 of the certificate>",
@@ -24,10 +24,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { parseArgs } from 'node:util'
-import { fail, run } from '../../../lib/args.js'
+import { fail, run } from '../../../lib/output.js'
 import { readProfile } from '../../build/ios/sign.mjs'
 import { exec } from '../../build/ios/xcode.mjs'
-import { withP12Identity } from '../../credentials/apple.mjs'
+import { withP12Identity } from '../../../lib/apple.js'
 
 const USAGE =
     'Usage: node commands/publish/ios/sign.mjs --app <App.app> --p12 <file.p12> --password <file> --profile <file.mobileprovision> --output <App.ipa> [--build-number <n>] [--version <x.y.z>]'
@@ -62,24 +62,53 @@ function parseOptions() {
             },
         }).values
     } catch (error) {
-        fail(`${error.message}\n${USAGE}`)
+        fail(error.message, { code: 'usage', exitCode: 2, hint: USAGE })
     }
     const required = ['app', 'p12', 'password', 'profile', 'output']
     const missing = required.filter((name) => !options[name])
     if (missing.length > 0) {
-        fail(`Missing ${missing.map((name) => `--${name}`).join(', ')}.\n${USAGE}`)
+        fail(`Missing ${missing.map((name) => `--${name}`).join(', ')}.`, {
+            code: 'missing_arg',
+            exitCode: 2,
+            arg: missing[0],
+            hint: USAGE,
+        })
     }
     for (const name of ['app', 'p12', 'password', 'profile']) {
-        if (!existsSync(options[name])) fail(`--${name} not found: ${options[name]}`)
+        if (!existsSync(options[name])) {
+            fail(`--${name} not found: ${options[name]}`, {
+                code: 'invalid_arg',
+                exitCode: 2,
+                arg: name,
+                value: options[name],
+            })
+        }
     }
     if (!statSync(options.app).isDirectory() || !options.app.replace(/\/$/, '').endsWith('.app')) {
-        fail(`--app is not an .app: ${options.app}`)
+        fail(`--app is not an .app: ${options.app}`, {
+            code: 'invalid_arg',
+            exitCode: 2,
+            arg: 'app',
+            value: options.app,
+        })
     }
-    if (!options.output.endsWith('.ipa')) fail(`--output is not an .ipa: ${options.output}`)
+    if (!options.output.endsWith('.ipa')) {
+        fail(`--output is not an .ipa: ${options.output}`, {
+            code: 'invalid_arg',
+            exitCode: 2,
+            arg: 'output',
+            value: options.output,
+        })
+    }
     // Apple takes up to three numbers separated by periods for both.
     for (const name of ['build-number', 'version']) {
         if (options[name] !== undefined && !/^\d+(\.\d+){0,2}$/.test(options[name])) {
-            fail(`--${name} must be up to three numbers separated by periods: ${options[name]}`)
+            fail(`--${name} must be up to three numbers separated by periods: ${options[name]}`, {
+                code: 'invalid_arg',
+                exitCode: 2,
+                arg: name,
+                value: options[name],
+            })
         }
     }
     return options
@@ -87,7 +116,9 @@ function parseOptions() {
 
 async function main() {
     const options = parseOptions()
-    if (process.platform !== 'darwin') fail('Signing an iOS app requires macOS.')
+    if (process.platform !== 'darwin') {
+        fail('Signing an iOS app requires macOS.', { code: 'unsupported' })
+    }
     const ipa_path = path.resolve(options.output)
     const work_dir = await mkdtemp(path.join(tmpdir(), 'uno-ios-sign-'))
     try {
@@ -130,6 +161,7 @@ async function main() {
                 if (!profile.certificates.has(identity)) {
                     fail(
                         `The provisioning profile ${profile.name} was not made with the certificate of ${options.p12}.`,
+                        { code: 'signing_failed' },
                     )
                 }
                 const args = [
@@ -172,7 +204,7 @@ async function main() {
             identity,
             profile: { name: profile.name, type: profile.type },
         }
-        console.log(JSON.stringify(result, null, 4))
+        return result
     } finally {
         await rm(work_dir, { recursive: true, force: true })
     }

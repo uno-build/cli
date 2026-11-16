@@ -5,8 +5,9 @@
 //
 // It knows nothing of where credentials are kept, nor whether there is one already: each run
 // creates a certificate, and the command that runs it decides when. It writes into --output the
-// .p12 and its password, in a .password file next to it, as uno credentials keeps them, and prints
-// what it made as JSON on stdout; its errors go to stderr. It runs on any system.
+// .p12 and its password, in a .password file next to it, which is where uno build looks for it,
+// and prints NDJSON (see lib/output.js), whose result event has what it made. It runs on any
+// system.
 //
 // If anything fails after the certificate is created, it is revoked, so that a failed run does
 // not take one.
@@ -14,7 +15,7 @@
 // Usage: node commands/publish/ios/certificate.mjs --p8 <AuthKey_XXXX.p8> --issuer-id <id>
 //                                                  --key-id <id> --output <dir>
 //
-// Prints:
+// Its result:
 //   {
 //     "team": "<team id>",
 //     "certificate": { "id", "name", "sha1", "expires" },
@@ -23,8 +24,8 @@
 import { randomBytes } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
-import { run } from '../../../lib/args.js'
-import { api, createToken } from '../../credentials/apple.mjs'
+import { emit, run } from '../../../lib/output.js'
+import { api, createToken } from '../../../lib/apple.js'
 import {
     createKeyAndRequest,
     createP12,
@@ -41,9 +42,10 @@ async function revoke(token, certificate) {
     try {
         await api(token, 'DELETE', `/certificates/${certificate.id}`)
     } catch (error) {
-        console.error(
-            `The certificate ${certificate.id} could not be revoked: revoke it in Certificates, Identifiers & Profiles. ${error.message}`,
-        )
+        emit('warn', {
+            text: `The certificate ${certificate.id} could not be revoked: ${error.message}`,
+            hint: 'Revoke it in Certificates, Identifiers & Profiles.',
+        })
     }
 }
 
@@ -81,7 +83,7 @@ async function main() {
             p12: p12_path,
             password: password_path,
         }
-        console.log(JSON.stringify(result, null, 4))
+        return result
     } catch (error) {
         await revoke(token, created)
         throw error

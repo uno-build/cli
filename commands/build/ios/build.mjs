@@ -16,7 +16,8 @@
 //                may be a free one. It creates what it needs, and registers the device of
 //                --device. For uno run on a device.
 //   --identity   Xcode builds unsigned, and sign.mjs signs with the identity, of the keychain or of
-//                a .p12 with --identity-p12, and the profile of --profile or of uno credentials.
+//                a .p12 with --identity-p12, and the profile of --profile or the one kept in
+//                ~/.uno/credentials/apple/profiles for the app (see profilePath of lib/apple.js).
 //                For CI, where the identity is not in the keychains of the user.
 //   --unsigned   Xcode builds unsigned, and nothing signs: for publish/ios/build.mjs, whose app
 //                publish/ios/sign.mjs signs for each upload.

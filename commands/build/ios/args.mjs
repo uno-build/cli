@@ -4,7 +4,7 @@
 import { existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fail } from '../../../lib/args.js'
-import { signingIdentities } from '../../credentials/apple.mjs'
+import { signingIdentities } from '../../../lib/apple.js'
 import { xcodeTeams } from '../../run/teams.mjs'
 
 function checkConfig(file) {
@@ -19,7 +19,8 @@ function checkP12(file) {
     return file.endsWith('.p12') ? true : `Not a .p12 file: ${file}`
 }
 
-// Empty when there is none: the one of uno credentials is used then.
+// Empty when there is none: the one kept for the app is used then (see profilePath of
+// lib/apple.js).
 function checkProfile(file) {
     if (!file) return true
     const path = resolve(file)
@@ -83,10 +84,9 @@ export function signingArgs(forDevice) {
     const withIdentity = (args) => Boolean(args['identity-p12'] || args.identity || args.profile)
     return {
         // On a machine without an Apple account in Xcode, like a build server, the app is signed
-        // with an identity and a provisioning profile that includes it, which "uno credentials"
-        // makes. The identity is one of the keychain, or comes in a .p12, which "uno credentials"
-        // leaves in ~/.uno/credentials/apple/identities; its password goes in
-        // UNO_IDENTITY_PASSWORD, out of the command line. Never asked.
+        // with an identity and a provisioning profile that includes it. The identity is one of
+        // the keychain, or comes in a .p12, whose password goes in UNO_IDENTITY_PASSWORD, out of
+        // the command line, or in a .password file next to it. Never asked.
         'identity-p12': {
             description: 'For a device: a .p12 with the signing identity, instead of --team',
             default: () => process.env.UNO_IDENTITY_P12 ?? '',
@@ -102,10 +102,10 @@ export function signingArgs(forDevice) {
             ask: false,
             when: (args) => forDevice(args) && !args['identity-p12'],
         },
-        // Without it, the build uses the one "uno credentials" made for the app.
+        // Without it, the build uses the one kept for the app in ~/.uno/credentials/apple/profiles.
         profile: {
             description:
-                'For a device with --identity: a provisioning profile, instead of the one of uno credentials',
+                'For a device with --identity: a provisioning profile, instead of the one kept for the app',
             default: '',
             validate: checkProfile,
             ask: false,

@@ -3,7 +3,7 @@
 // not a script.
 import { spawn } from 'node:child_process'
 import path from 'node:path'
-import { fail } from '../../../lib/args.js'
+import { CommandError } from '../../../lib/output.js'
 
 // Runs altool with the key given, and resolves with its stdout and stderr, whatever it exits
 // with. Its output is JSON unless json is false: the --build-status of altool crashes writing its
@@ -18,7 +18,7 @@ export function altool(args, { p8, issuerId, keyId, json = true }) {
         path.resolve(p8),
         ...(json ? ['--output-format', 'json'] : []),
     ]
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
         const child = spawn('xcrun', ['altool', ...args, ...key_args], {
             stdio: ['ignore', 'pipe', 'pipe'],
         })
@@ -26,7 +26,9 @@ export function altool(args, { p8, issuerId, keyId, json = true }) {
         let stderr = ''
         child.stdout.on('data', (data) => (stdout += data))
         child.stderr.on('data', (data) => (stderr += data))
-        child.on('error', (error) => fail(`Failed to run altool: ${error.message}`))
+        child.on('error', (error) =>
+            reject(new CommandError(`Failed to run altool: ${error.message}`)),
+        )
         child.on('close', (code) => resolve({ code, stdout, stderr }))
     })
 }

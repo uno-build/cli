@@ -7,8 +7,7 @@
 //                  [--profile <file>] [--config <file>]
 //
 // A device build is signed by Xcode with the team asked, as uno run does. On CI, without an Apple
-// account in Xcode, --identity or --identity-p12 and --profile sign it instead, with the
-// identities and profiles of "uno credentials".
+// account in Xcode, --identity or --identity-p12 and --profile sign it instead.
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineArgs, firstAsFlag, parseFlags, resolveArgs, run } from '../lib/args.js'

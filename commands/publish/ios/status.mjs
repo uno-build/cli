@@ -3,15 +3,15 @@
 // once, through altool with an App Store Connect key; the command that runs it decides whether to
 // ask again until Apple is done.
 //
-// It prints what Apple says as JSON on stdout: the state of the build, the errors of processing
-// when it failed, and the other values of the answer. altool answers in text: its
-// --output-format json crashes for --build-status. Its errors go to stderr.
+// It prints NDJSON (see lib/output.js), whose result event has what Apple says: the state of the
+// build, the errors of processing when it failed, and the other values of the answer. altool
+// answers in text: its --output-format json crashes for --build-status.
 // It runs on macOS only, where altool is, with Xcode.
 //
 // Usage: node commands/publish/ios/status.mjs --p8 <AuthKey_XXXX.p8> --issuer-id <id> --key-id <id>
 //                                             --delivery-id <id>
 //
-// Prints:
+// Its result:
 //   {
 //     "deliveryId": "<id>", "state": "<BUILD-STATUS of Apple, or null>",
 //     "errors": [{ "code", "message" }],
@@ -21,7 +21,7 @@ import { existsSync, realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { fail, run } from '../../../lib/args.js'
+import { fail, run } from '../../../lib/output.js'
 import { altool, altoolErrors } from './altool.mjs'
 
 const USAGE =
@@ -74,29 +74,45 @@ function parseOptions() {
             },
         }).values
     } catch (error) {
-        fail(`${error.message}\n${USAGE}`)
+        fail(error.message, { code: 'usage', exitCode: 2, hint: USAGE })
     }
     const missing = ['p8', 'issuer-id', 'key-id', 'delivery-id'].filter((name) => !options[name])
     if (missing.length > 0) {
-        fail(`Missing ${missing.map((name) => `--${name}`).join(', ')}.\n${USAGE}`)
+        fail(`Missing ${missing.map((name) => `--${name}`).join(', ')}.`, {
+            code: 'missing_arg',
+            exitCode: 2,
+            arg: missing[0],
+            hint: USAGE,
+        })
     }
-    if (!existsSync(options.p8)) fail(`--p8 not found: ${options.p8}`)
+    if (!existsSync(options.p8)) {
+        fail(`--p8 not found: ${options.p8}`, {
+            code: 'invalid_arg',
+            exitCode: 2,
+            arg: 'p8',
+            value: options.p8,
+        })
+    }
     return options
 }
 
 async function main() {
     const options = parseOptions()
-    if (process.platform !== 'darwin')
-        fail('Asking for the status of an upload requires macOS with Xcode.')
+    if (process.platform !== 'darwin') {
+        fail('Asking for the status of an upload requires macOS with Xcode.', {
+            code: 'unsupported',
+        })
+    }
 
     const { code, stdout, stderr } = await altool(
         ['--build-status', '--delivery-id', options['delivery-id']],
         { p8: options.p8, issuerId: options['issuer-id'], keyId: options['key-id'], json: false },
     )
     if (code !== 0) {
-        fail(
-            `App Store Connect did not say where the upload ${options['delivery-id']} is.\n${altoolErrors(stdout, stderr).join('\n')}`,
-        )
+        fail(`App Store Connect did not say where the upload ${options['delivery-id']} is.`, {
+            code: 'api_failed',
+            errors: altoolErrors(stdout, stderr).map((text) => ({ text })),
+        })
     }
 
     const { values, errors } = parseBuildStatus(`${stdout}\n${stderr}`)
@@ -107,7 +123,7 @@ async function main() {
         errors,
         details: values,
     }
-    console.log(JSON.stringify(result, null, 4))
+    return result
 }
 
 // Only when it is run: the tests import parseBuildStatus.

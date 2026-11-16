@@ -1,6 +1,6 @@
 // Signs a device build of build/ios/build.mjs, which Xcode builds unsigned, with --identity, an
 // identity of the keychain, or --identity-p12, one of a .p12 in a keychain of its own, and
-// --profile, or else the profile uno credentials made for the app. Xcode would want the profile
+// --profile, or else the profile kept for the app (see profilePath of lib/apple.js). Xcode would want the profile
 // installed and the identity in the keychains of the user, which a CI machine does not have.
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -8,7 +8,7 @@ import { cp, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { fail } from '../../../lib/args.js'
-import { p12Password, profilePath, withP12Identity } from '../../credentials/apple.mjs'
+import { p12Password, profilePath, withP12Identity } from '../../../lib/apple.js'
 import { exec as execIn, homePath } from './xcode.mjs'
 
 const cwd = process.cwd()
@@ -100,8 +100,8 @@ async function identityHash(identity) {
 function checkProfileHas(profile, hash, identity) {
     if (profile.certificates.has(hash)) return
     const fix = profile.saved
-        ? 'Create it again with: uno credentials ios --action profile'
-        : 'Pass a --profile that includes it, or leave --profile out to use the one of uno credentials.'
+        ? `Make it again with the certificate of the identity, into ${homePath(profile.path)}, or pass a --profile that includes it.`
+        : 'Pass a --profile that includes it.'
     fail(
         `The provisioning profile ${homePath(profile.path)} does not include the identity ${identity}.`,
         { code: 'signing_failed', hint: fix },
@@ -137,7 +137,7 @@ export async function signApp(app_path, options, profile) {
     await rm(profile.entitlements_path)
 }
 
-// The profile of a device build: --profile, or else the one uno credentials saved for the app.
+// The profile of a device build: --profile, or else the one kept for the app.
 // Returns readProfile's result, with its path and whether it is the saved one.
 async function deviceProfile(options, bundle_id, build_dir) {
     const saved = !options.profile
@@ -145,14 +145,14 @@ async function deviceProfile(options, bundle_id, build_dir) {
     if (!existsSync(profile_path)) {
         fail(`There is no provisioning profile for ${bundle_id}.`, {
             code: 'signing_failed',
-            hint: 'Create it with: uno credentials ios --action profile',
+            hint: `Pass one with --profile, or keep it in ${homePath(profile_path)}.`,
         })
     }
     return { ...(await readProfile(profile_path, bundle_id, build_dir)), path: profile_path, saved }
 }
 
 // Reads the profile to sign with and checks it before the build, so that a wrong one fails
-// right away: --profile, or else the one uno credentials made for the app. It checks too that the
+// right away: --profile, or else the one kept for the app. It checks too that the
 // identity of the keychain is in it; the identity of a .p12 is only known once it is in its
 // keychain, so signApp checks it. Returns the profile, which signApp takes.
 export async function signingProfile(options, bundle_id, build_dir) {
