@@ -124,9 +124,9 @@ export const CONFIG_ARG = {
     ask: false,
 }
 
-// Arguments as flags, without the ones left empty.
+// Arguments as flags, without the ones left empty: a boolean one is its flag alone when true.
 export function asFlags(args) {
     return Object.entries(args)
-        .filter(([, value]) => value !== '')
-        .flatMap(([name, value]) => [`--${name}`, value])
+        .filter(([, value]) => value !== '' && value !== false)
+        .flatMap(([name, value]) => (value === true ? [`--${name}`] : [`--${name}`, value]))
 }

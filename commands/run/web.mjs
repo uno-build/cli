@@ -1,16 +1,19 @@
 // Runs the app on the web: serves it with the server of esbuild and opens it in the browser, until
-// Ctrl+C closes the server. "uno run web" runs it, and passes its gutter in UNO_GUTTER.
+// Ctrl+C closes the server, or --timeout, or with --exit-on-error a bundle that fails. "uno run web"
+// runs it. Its result is { platform, url, ended, bundles, failed }: ended is stopped, timeout or
+// error, and bundles and failed count the bundles and those that failed.
 //
 // esbuild watches the code and bundles it again on each change, into memory, and the page
 // reloads itself then: the bundle starts with a script that listens to /esbuild, which esbuild
 // tells when it bundled again. The bundle is the one of bundles.web in uno.config.json, not
-// minified, to debug it.
+// minified, to debug it. Each bundle is a step, whose errors are warn events, and the URLs where
+// the app is served url events. The console of the page stays in the browser.
 //
 // The site is <dist>/run/web, like the one of uno build web (see build/web/build.mjs), but with
 // links to the files of platforms/web and to the assets, instead of copies, so a change to them
 // shows on the next reload too.
 //
-// Usage: node commands/run/web.mjs [--config <file>]
+// Usage: node commands/run/web.mjs [--config <file>] [--timeout <seconds>] [--exit-on-error]
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, rm, symlink } from 'node:fs/promises'
@@ -18,13 +21,13 @@ import path from 'node:path'
 import process from 'node:process'
 import { parseArgs } from 'node:util'
 import { context } from 'esbuild'
-import { fail, run } from '../../lib/args.js'
-import { badge, colorize, colors, row } from '../../lib/style.js'
+import { emit, fail, run } from '../../lib/output.js'
 import { loadUnoConfig, resolveBundleArgs } from '../bundle/config.mjs'
 import { esbuildOptions, projectTsOptions } from '../bundle/bundler.mjs'
 
 const cwd = process.cwd()
-const USAGE = 'Usage: node commands/run/web.mjs [--config <file>]'
+const USAGE =
+    'Usage: node commands/run/web.mjs [--config <file>] [--timeout <seconds>] [--exit-on-error]'
 const SOURCES_DIR = path.join(cwd, 'platforms/web')
 // Prepended to the bundle: reloads the page when esbuild bundled again.
 const LIVE_RELOAD =
@@ -66,25 +69,29 @@ function bundleOptions(uno_config, site_dir) {
     }
 }
 
-// A row for each bundle: what was bundled and in how long, or how many errors, which esbuild
-// prints above. onEnd is called after each one, so that the first one shows above the server.
+// Each bundle as a step, with its errors and warnings as warn events. onEnd(result) is called after
+// each one.
 function reportPlugin(entry, onEnd) {
-    let start
+    let count = 0
+    let id
+    const title = `Bundling ${entry} for web`
     return {
         name: 'uno-run-report',
         setup(build) {
             build.onStart(() => {
-                start = performance.now()
+                id = `${process.pid}.bundle.${++count}`
+                emit('step', { id, title, status: 'start' })
             })
             build.onEnd((result) => {
-                const time = colorize(`${Math.round(performance.now() - start)} ms`, colors.dim)
-                const errors = result.errors.length
-                console.log(
-                    errors > 0
-                        ? badge('web', 'cancelled', `${errors} error${errors === 1 ? '' : 's'}`)
-                        : badge('web', 'done', `${entry}   ${time}`),
-                )
-                onEnd()
+                for (const message of [...result.errors, ...result.warnings]) {
+                    const where = message.location
+                        ? `${message.location.file}:${message.location.line}:${message.location.column + 1}: `
+                        : ''
+                    emit('warn', { text: `${where}${message.text}` })
+                }
+                const status = result.errors.length > 0 ? 'fail' : 'done'
+                emit('step', { id, title, status })
+                onEnd(result)
             })
         },
     }
@@ -107,17 +114,23 @@ function parseOptions() {
     try {
         return parseArgs({
             args: process.argv.slice(2),
-            options: { config: { type: 'string', default: 'uno.config.json' } },
+            options: {
+                config: { type: 'string', default: 'uno.config.json' },
+                timeout: { type: 'string' },
+                'exit-on-error': { type: 'boolean', default: false },
+            },
         }).values
     } catch (error) {
-        fail(`${error.message}\n${USAGE}`)
+        fail(error.message, { code: 'usage', exitCode: 2, hint: USAGE })
     }
 }
 
 async function main() {
     const options = parseOptions()
     if (!existsSync(path.join(SOURCES_DIR, 'index.html'))) {
-        fail(`There is no index.html in ${path.relative(cwd, SOURCES_DIR)}.`)
+        fail(`There is no index.html in ${path.relative(cwd, SOURCES_DIR)}.`, {
+            code: 'no_platform',
+        })
     }
 
     const uno_config = loadUnoConfig(cwd, options.config)
@@ -126,43 +139,72 @@ async function main() {
 
     const bundle = bundleOptions(uno_config, site_dir)
     const esbuild_options = await esbuildOptions(bundle)
+    const counts = { bundles: 0, failed: 0 }
+    // The errors of the last bundle, as the ones of uno bundle: { text, file, line, column }.
+    let errors = []
     let firstBundled
     const first_bundle = new Promise((resolve) => (firstBundled = resolve))
+    // Resolves with how it ended: stopped by Ctrl+C, timeout, or error with --exit-on-error.
+    let end
+    const ended = new Promise((resolve) => (end = resolve))
     const ctx = await context({
         ...esbuild_options,
         banner: { js: LIVE_RELOAD + esbuild_options.banner.js },
         plugins: [
             ...esbuild_options.plugins,
-            reportPlugin(path.relative(cwd, bundle.entryPath), () => firstBundled()),
+            reportPlugin(path.relative(cwd, bundle.entryPath), (result) => {
+                counts.bundles++
+                errors = result.errors.map(({ text, location }) =>
+                    location
+                        ? {
+                              text,
+                              file: location.file,
+                              line: location.line,
+                              column: location.column + 1,
+                          }
+                        : { text },
+                )
+                if (result.errors.length > 0) {
+                    counts.failed++
+                    if (options['exit-on-error']) end('error')
+                }
+                firstBundled()
+            }),
         ],
         // Served from memory: nothing is written into the site.
         write: false,
-        logLevel: 'error',
+        logLevel: 'silent',
     })
+    process.on('SIGINT', () => end('stopped'))
+    if (options.timeout) setTimeout(() => end('timeout'), Number(options.timeout) * 1000)
+
     await ctx.watch()
     await first_bundle
     const { hosts, port } = await ctx.serve({ servedir: site_dir })
 
     // localhost first: it is the one that opens, and a secure context, which WebGPU needs.
     const local_url = `http://localhost:${port}`
-    const network_urls = hosts
-        .filter((host) => host !== '127.0.0.1' && host !== '::1' && !host.includes(':'))
-        .map((host) => `http://${host}:${port}`)
-    console.log()
-    console.log(badge('serve', 'done', colorize(local_url, colors.cyan)))
-    for (const url of network_urls) {
-        console.log(
-            row(colorize(`${url}   (network, without WebGPU: not a secure context)`, colors.dim)),
-        )
+    emit('url', { kind: 'local', url: local_url })
+    for (const host of hosts.filter(
+        (host) => host !== '127.0.0.1' && host !== '::1' && !host.includes(':'),
+    )) {
+        // Without WebGPU: it is not a secure context.
+        emit('url', { kind: 'network', url: `http://${host}:${port}`, secure: false })
     }
-    console.log(`\n${row(colorize('Ctrl+C stops the server', colors.dim))}\n`)
     openBrowser(local_url)
 
-    process.on('SIGINT', async () => {
-        await ctx.dispose()
-        console.log()
-        process.exit(0)
-    })
+    const how = await ended
+    await ctx.dispose()
+    if (how === 'error') {
+        const [first] = errors
+        const where = first?.file ? `${first.file}:${first.line}:${first.column}: ` : ''
+        fail(`The web bundle failed: ${where}${first?.text}`, {
+            code: 'bundle_failed',
+            errors,
+            ...counts,
+        })
+    }
+    return { platform: 'web', url: local_url, ended: how, ...counts }
 }
 
 run(main)

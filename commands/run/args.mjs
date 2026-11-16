@@ -69,4 +69,18 @@ export const ARGS = defineArgs({
     },
     team: teamArg(forDevice),
     config: CONFIG_ARG,
+    // For an agent, which needs uno run to end: never asked, like the config.
+    timeout: {
+        description: 'Seconds after which the app closes and uno run ends; none by default',
+        default: '',
+        validate: (value) =>
+            value === '' || /^\d+(\.\d+)?$/.test(value) || `Invalid timeout: ${value} (seconds)`,
+        ask: false,
+    },
+    'exit-on-error': {
+        description:
+            'Close the app on its first error and end with it; on the web, on a bundle that fails',
+        type: 'boolean',
+        ask: false,
+    },
 })

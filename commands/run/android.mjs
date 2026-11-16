@@ -1,23 +1,22 @@
-// Builds the app with build/android/build.mjs, installs it on the emulator or the device given, launches it and shows
-// its console; Ctrl+C closes the app. "uno run android" runs it through commands/run.js, which passes its gutter in
-// UNO_GUTTER.
+// Builds the app with build/android/build.mjs, installs it on the emulator or the device given, launches it and passes
+// its console on as log events, until Ctrl+C closes the app, or --timeout, or with --exit-on-error its first error.
+// "uno run android" runs it through commands/run.js. Its result is { platform, device, apk, appId, ended, logs, errors }
+// (see runNativeConsole).
 //
 // A virtual device that is not running boots while the app builds, apart from uno run, so it stays when the app
 // closes. The app gets the extra uno.cdp, for which MainActivity sets UNO_CDP=true, so it sends its console and its
-// errors as messages of the Chrome DevTools Protocol, which the console shows with their positions in the bundle mapped
+// errors as messages of the Chrome DevTools Protocol, which the log events have with their positions in the bundle mapped
 // back to the sources. They come from logcat, with the tag uno, and the crashes of the app with the tag AndroidRuntime.
 //
-// Usage: node commands/run/android.mjs --device <serial|virtual device> [--config <file>]
+// Usage: node commands/run/android.mjs --device <serial|virtual device> [--config <file>] [--timeout <seconds>]
+//                                      [--exit-on-error]
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { fail, run } from '../../lib/args.js'
-import { spinner } from '../../lib/spinner.js'
-import { colorize, colors, row } from '../../lib/style.js'
-import { loadUnoConfig } from '../bundle/config.mjs'
+import { emit, fail, forward, run, step } from '../../lib/output.js'
 import { runNativeConsole } from '../bundle/console.mjs'
 import { androidSdk } from '../build/android/sdk.mjs'
 import { exec } from '../build/native.mjs'
@@ -32,7 +31,7 @@ const BUILDER = path.join(
     'build.mjs',
 )
 const USAGE =
-    'Usage: node commands/run/android.mjs --device <serial|virtual device> [--config <file>]'
+    'Usage: node commands/run/android.mjs --device <serial|virtual device> [--config <file>] [--timeout <seconds>] [--exit-on-error]'
 // The output of Gradle that says which APK it built and its application id.
 const OUTPUT_METADATA = 'platforms/android/app/build/outputs/apk/debug/output-metadata.json'
 // The ABIs of the runtime, which the app has.
@@ -61,9 +60,10 @@ async function startEmulator(sdk, adb, name) {
         Promise.race([
             exec(adb, ['-s', serial, 'wait-for-device', 'shell', BOOTED]).then(() => serial),
             exited.then((reason) =>
-                fail(
-                    `The emulator of ${name} did not boot: ${reason}. Run "${emulator} -avd ${name}" to see why.`,
-                ),
+                fail(`The emulator of ${name} did not boot: ${reason}.`, {
+                    code: 'launch_failed',
+                    hint: `Run "${emulator} -avd ${name}" to see why.`,
+                }),
             ),
         ])
 }
@@ -79,7 +79,9 @@ function deviceAbi(adb, device) {
     ).stdout.trim()
     return (
         supported.split(',').find((abi) => ABIS.includes(abi)) ??
-        fail(`${device.name} supports ${supported}, and the runtime is for ${ABIS.join(', ')}.`)
+        fail(`${device.name} supports ${supported}, and the runtime is for ${ABIS.join(', ')}.`, {
+            code: 'unsupported',
+        })
     )
 }
 
@@ -91,33 +93,38 @@ async function main() {
             options: {
                 device: { type: 'string' },
                 config: { type: 'string', default: 'uno.config.json' },
+                timeout: { type: 'string' },
+                'exit-on-error': { type: 'boolean', default: false },
             },
         }).values
     } catch (error) {
-        fail(`${error.message}\n${USAGE}`)
+        fail(error.message, { code: 'usage', exitCode: 2, hint: USAGE })
     }
     const sdk = androidSdk()
     const adb = path.join(sdk, 'platform-tools/adb')
     const device = androidDevices().find((candidate) => candidate.udid === options.device)
-    if (!device)
-        fail(`There is no Android emulator or connected device ${options.device}.\n${USAGE}`)
+    if (!device) {
+        fail(`There is no Android emulator or connected device ${options.device}.`, {
+            code: 'invalid_arg',
+            exitCode: 2,
+            arg: 'device',
+            value: options.device,
+            hint: 'uno devices android lists them.',
+        })
+    }
     const abi = deviceAbi(adb, device)
     const booted = device.booted ? undefined : await startEmulator(sdk, adb, device.name)
 
-    // The build prints its own steps and its Completed line.
-    const build = spawnSync(process.execPath, [BUILDER, '--abi', abi, '--config', options.config], {
+    // The build has its own steps, and its result is the APK.
+    const { apk: apk_path } = await forward(BUILDER, ['--abi', abi, '--config', options.config], {
         cwd,
-        stdio: 'inherit',
+        failure: 'The Android build failed.',
     })
-    if (build.status !== 0) process.exit(build.status ?? 1)
 
-    const serial = booted ? await spinner(`Booting ${device.name}`, booted) : device.udid
+    const serial = booted ? await step(`Booting ${device.name}`, booted) : device.udid
     const metadata = JSON.parse(readFileSync(path.join(cwd, OUTPUT_METADATA), 'utf8'))
     const app_id = metadata.applicationId
-    // The build copies the APK, with the name Gradle gives it, into run/android, since it has the ABI of the device only.
-    const uno_config = loadUnoConfig(cwd, options.config)
-    const apk_path = path.join(cwd, uno_config.dist, 'run/android', metadata.elements[0].outputFile)
-    await spinner(`Installing on ${device.name}`, () =>
+    await step(`Installing on ${device.name}`, () =>
         exec(adb, ['-s', serial, 'install', '-r', apk_path]),
     )
 
@@ -136,21 +143,38 @@ async function main() {
         ...['-s', serial, 'shell', 'am', 'start', '-S', '-W'],
         ...['-n', activity, '--ez', 'uno.cdp', 'true'],
     ])
-    if (/^Error/m.test(started)) fail(started)
+    if (/^Error/m.test(started))
+        fail(`${app_id} did not start.`, { code: 'launch_failed', output: started })
     const pid = spawnSync(adb, ['-s', serial, 'shell', 'pidof', app_id], { encoding: 'utf8' })
         .stdout.trim()
         .split(' ')[0]
-    if (!pid) fail(`${app_id} closed as it launched; adb logcat says why.`)
+    if (!pid) {
+        fail(`${app_id} closed as it launched.`, {
+            code: 'launch_failed',
+            hint: 'adb logcat says why.',
+        })
+    }
 
-    console.log(
-        `${row(`Launching ${colorize(app_id, colors.cyan)} ${colorize('(Ctrl+C closes the app)', colors.dim)}`)}\n`,
-    )
+    emit('info', { text: `Launching ${app_id}` })
     // logcat from the start of the app until it closes. Its lines go as they are, without its format and the lines that
     // part its buffers, main and crash, where the crashes go.
     const logcat = `logcat -v raw --pid=${pid} -s uno:V AndroidRuntime:E`
     const log = `(${logcat} & while [ -d /proc/${pid} ]; do sleep 1; done; kill $!) | grep --line-buffered -v '^--------- beginning of '`
-    runNativeConsole(cwd, adb, ['-s', serial, 'shell', log], process.env)
-    process.on('SIGINT', () => spawnSync(adb, ['-s', serial, 'shell', 'am', 'force-stop', app_id]))
+    // Closing the app ends the loop of log, and so the console.
+    const stop = () => spawnSync(adb, ['-s', serial, 'shell', 'am', 'force-stop', app_id])
+    process.on('SIGINT', stop)
+    const ran = await runNativeConsole(cwd, adb, ['-s', serial, 'shell', log], process.env, {
+        stop,
+        timeout: options.timeout ? Number(options.timeout) : undefined,
+        exitOnError: options['exit-on-error'],
+    })
+    return {
+        platform: 'android',
+        device: { udid: device.udid, name: device.name, kind: device.kind, serial },
+        apk: apk_path,
+        appId: app_id,
+        ...ran,
+    }
 }
 
 run(main)

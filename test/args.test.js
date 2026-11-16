@@ -239,6 +239,41 @@ describe('options', () => {
     })
 })
 
+describe('type boolean', () => {
+    const args = {
+        engine: { description: 'The engine', options: ['three'], default: 'three' },
+        'exit-on-error': { description: 'Exit on error', type: 'boolean' },
+    }
+
+    test('is true when its flag is given, without a value, and false when not', () => {
+        assert.equal(resolve(['--exit-on-error'], { args })['exit-on-error'], true)
+        assert.equal(resolve([], { args })['exit-on-error'], false)
+    })
+
+    test('is in --help as a boolean', () => {
+        assert.equal(help(['--help'], { args }).args[1].type, 'boolean')
+    })
+})
+
+describe('options that are a function of the arguments above', () => {
+    // As --device of uno run, whose options are the devices of the platform given before it.
+    const args = {
+        platform: { description: 'Platform', options: ['ios', 'android'], default: 'ios' },
+        device: {
+            description: 'Device',
+            options: (answers) => (answers.platform === 'ios' ? ['iPhone'] : ['Pixel']),
+        },
+    }
+
+    test('check the flag with the arguments above it, whatever the order of the flags', () => {
+        assert.equal(
+            resolve(['--device', 'Pixel', '--platform', 'android'], { args }).device,
+            'Pixel',
+        )
+        throws(() => resolve(['--device', 'Pixel'], { args }), /options: iPhone/)
+    })
+})
+
 describe('--help', () => {
     test('finishes with the usage as the result', () => {
         const data = help(['--help'], { description: 'Creates things.' })

@@ -1,26 +1,25 @@
 // Builds the app with build/ios/build.mjs, installs it on the simulator or the device given, launches it
-// and shows its console; Ctrl+C closes the app. "uno run ios" runs it through commands/run.js,
-// which passes its gutter in UNO_GUTTER.
+// and passes its console on as log events, until Ctrl+C closes the app, or --timeout, or with
+// --exit-on-error its first error. "uno run ios" runs it through commands/run.js. Its result is
+// { platform, device, app, bundleId, ended, logs, errors } (see runNativeConsole).
 //
 // The app sends its console and its errors as messages of the Chrome DevTools Protocol, which the
-// console shows with their positions in the bundle mapped back to the sources. Both simctl and
+// log events have with their positions in the bundle mapped back to the sources. Both simctl and
 // devicectl give the app the variables of their environment that start with SIMCTL_CHILD_ or
 // DEVICECTL_CHILD_, without the prefix, and pass its output on.
 //
 // Usage: node commands/run/ios.mjs --device <udid> --target simulator|device [--team <id>]
-//            [--config <file>]
+//            [--config <file>] [--timeout <seconds>] [--exit-on-error]
 import { existsSync, readdirSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { fail, run } from '../../lib/args.js'
-import { spinner } from '../../lib/spinner.js'
-import { colorize, colors, row, success } from '../../lib/style.js'
+import { emit, fail, forward, run, step } from '../../lib/output.js'
 import { loadUnoConfig } from '../bundle/config.mjs'
+import { exec as execIn } from '../build/native.mjs'
 import { runNativeConsole } from '../bundle/console.mjs'
 import { iosDevices } from './devices.mjs'
 
@@ -33,41 +32,20 @@ const BUILDER = path.join(
     'build.mjs',
 )
 const USAGE =
-    'Usage: node commands/run/ios.mjs --device <udid> --target simulator|device [--team <id>] [--config <file>]'
+    'Usage: node commands/run/ios.mjs --device <udid> --target simulator|device [--team <id>] [--config <file>] [--timeout <seconds>] [--exit-on-error]'
 
-// Runs a tool and resolves with its stdout. It does not block, so the spinner of the step keeps
-// turning, and its stderr is kept for the error instead of breaking the spinner line.
-function exec(command, args) {
-    return new Promise((resolve, reject) => {
-        const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
-        let stdout = ''
-        let stderr = ''
-        child.stdout.on('data', (data) => (stdout += data))
-        child.stderr.on('data', (data) => (stderr += data))
-        child.on('error', (error) =>
-            reject(new Error(`Failed to run ${command}: ${error.message}`)),
-        )
-        child.on('close', (code) => {
-            if (code === 0) return resolve(stdout.trim())
-            const output = stderr.trim() ? `\n${stderr.trim()}` : ''
-            reject(
-                new Error(`${command} ${args.join(' ')} failed with exit code ${code}.${output}`),
-            )
-        })
-    }).catch((error) => fail(error.message))
-}
+// Tools run in the project root.
+const exec = (command, args) => execIn(command, args, { cwd })
 
-async function runOnSimulator(device, app_path, bundle_id) {
+async function runOnSimulator(device, app_path, bundle_id, console_options) {
     if (!device.booted) {
-        await spinner(`Booting ${device.name}`, () =>
-            exec('xcrun', ['simctl', 'boot', device.udid]),
-        )
+        await step(`Booting ${device.name}`, () => exec('xcrun', ['simctl', 'boot', device.udid]))
     }
     await exec('open', ['-a', 'Simulator'])
-    await spinner(`Installing on ${device.name}`, () =>
+    await step(`Installing on ${device.name}`, () =>
         exec('xcrun', ['simctl', 'install', device.udid, app_path]),
     )
-    launch(
+    return launch(
         'xcrun',
         [
             'simctl',
@@ -79,6 +57,7 @@ async function runOnSimulator(device, app_path, bundle_id) {
         ],
         { SIMCTL_CHILD_UNO_CDP: 'true' },
         bundle_id,
+        console_options,
     )
 }
 
@@ -103,16 +82,12 @@ async function isLocked(device) {
     }
 }
 
-// Waits, with a spinner, until the device is unlocked, checking each second.
+// Waits, as a step, until the device is unlocked, checking each second.
 async function waitUntilUnlocked(device) {
     if (!(await isLocked(device))) return
-    await spinner(
-        `Unlock ${device.name} to launch the app`,
-        async () => {
-            while (await isLocked(device)) await new Promise((done) => setTimeout(done, 1000))
-        },
-        { done: success(`${device.name} is unlocked`) },
-    )
+    await step(`Unlock ${device.name} to launch the app`, async () => {
+        while (await isLocked(device)) await new Promise((done) => setTimeout(done, 1000))
+    })
 }
 
 // iOS does not open an app signed by a developer the device does not trust yet: the first time,
@@ -124,12 +99,12 @@ function untrustedHint(stderr) {
     return 'Trust the developer on the device, in Settings → General → VPN & Device Management, and run it again.'
 }
 
-async function runOnDevice(device, app_path, bundle_id) {
-    await spinner(`Installing on ${device.name}`, () =>
+async function runOnDevice(device, app_path, bundle_id, console_options) {
+    await step(`Installing on ${device.name}`, () =>
         exec('xcrun', ['devicectl', 'device', 'install', 'app', '--device', device.udid, app_path]),
     )
     await waitUntilUnlocked(device)
-    launch(
+    return launch(
         'xcrun',
         [
             'devicectl',
@@ -144,15 +119,14 @@ async function runOnDevice(device, app_path, bundle_id) {
         ],
         { DEVICECTL_CHILD_UNO_CDP: 'true' },
         bundle_id,
-        { failureHint: untrustedHint },
+        { ...console_options, failureHint: untrustedHint },
     )
 }
 
-function launch(command, args, env, bundle_id, options = {}) {
-    console.log(
-        `${row(`Launching ${colorize(bundle_id, colors.cyan)} ${colorize('(Ctrl+C closes the app)', colors.dim)}`)}\n`,
-    )
-    runNativeConsole(cwd, command, args, { ...process.env, ...env }, options)
+// Resolves once the app closed, as runNativeConsole does.
+function launch(command, args, env, bundle_id, options) {
+    emit('info', { text: `Launching ${bundle_id}` })
+    return runNativeConsole(cwd, command, args, { ...process.env, ...env }, options)
 }
 
 async function main() {
@@ -165,24 +139,35 @@ async function main() {
                 target: { type: 'string' },
                 team: { type: 'string' },
                 config: { type: 'string', default: 'uno.config.json' },
+                timeout: { type: 'string' },
+                'exit-on-error': { type: 'boolean', default: false },
             },
         }).values
     } catch (error) {
-        fail(`${error.message}\n${USAGE}`)
+        fail(error.message, { code: 'usage', exitCode: 2, hint: USAGE })
     }
-    if (process.platform !== 'darwin') fail('Running on iOS requires macOS with Xcode.')
+    if (process.platform !== 'darwin') {
+        fail('Running on iOS requires macOS with Xcode.', { code: 'unsupported' })
+    }
     const device = iosDevices().find((candidate) => candidate.udid === options.device)
-    if (!device) fail(`There is no iOS simulator or connected device ${options.device}.\n${USAGE}`)
+    if (!device) {
+        fail(`There is no iOS simulator or connected device ${options.device}.`, {
+            code: 'invalid_arg',
+            exitCode: 2,
+            arg: 'device',
+            value: options.device,
+            hint: 'uno devices ios lists them.',
+        })
+    }
 
-    // The build prints its own steps and its Completed line. For a device, it gets the device too,
-    // which Xcode registers in the team.
-    const { device: _device, ...build_options } = options
+    // The build has its own steps, and its result is the app. For a device, it gets the device
+    // too, which Xcode registers in the team.
+    const { device: _device, timeout, 'exit-on-error': exitOnError, ...build_options } = options
     if (device.kind === 'device') build_options.device = device.udid
     const build_args = Object.entries(build_options)
         .filter(([, value]) => value !== undefined && value !== '')
         .flatMap(([name, value]) => [`--${name}`, value])
-    const build = spawnSync(process.execPath, [BUILDER, ...build_args], { cwd, stdio: 'inherit' })
-    if (build.status !== 0) process.exit(build.status ?? 1)
+    await forward(BUILDER, build_args, { cwd, failure: 'The iOS build failed.' })
 
     // The build leaves only the app it built in its folder. Its bundle id is the one Xcode wrote
     // into its Info.plist, from the project.
@@ -196,7 +181,11 @@ async function main() {
     const app = existsSync(build_dir)
         ? readdirSync(build_dir).find((file) => file.endsWith('.app'))
         : undefined
-    if (!app) fail(`The build did not leave an app in ${path.relative(cwd, build_dir)}.`)
+    if (!app) {
+        fail(`The build did not leave an app in ${path.relative(cwd, build_dir)}.`, {
+            code: 'build_failed',
+        })
+    }
     const app_path = path.join(build_dir, app)
     const bundle_id = await exec('plutil', [
         '-extract',
@@ -205,8 +194,18 @@ async function main() {
         path.join(app_path, 'Info.plist'),
     ])
 
-    if (device.kind === 'simulator') await runOnSimulator(device, app_path, bundle_id)
-    else await runOnDevice(device, app_path, bundle_id)
+    const console_options = { timeout: timeout ? Number(timeout) : undefined, exitOnError }
+    const ran =
+        device.kind === 'simulator'
+            ? await runOnSimulator(device, app_path, bundle_id, console_options)
+            : await runOnDevice(device, app_path, bundle_id, console_options)
+    return {
+        platform: 'ios',
+        device: { udid: device.udid, name: device.name, kind: device.kind },
+        app: app_path,
+        bundleId: bundle_id,
+        ...ran,
+    }
 }
 
 run(main)

@@ -29,6 +29,13 @@ function shellQuote(value) {
     return /^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`
 }
 
+// A time in milliseconds since the epoch as hh:mm:ss.mmm of the local time.
+function timeText(time) {
+    const date = new Date(time)
+    const pad = (value, length = 2) => String(value).padStart(length, "0")
+    return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`
+}
+
 // The devices of uno run for the platform, from "uno devices", in another process: it takes about
 // a second, and the lookup blocks, which would freeze the TUI.
 export function findDevices(platform) {
@@ -196,9 +203,23 @@ export class Runner extends EventEmitter {
             case "info":
                 return this.#push(target, event.text ?? "", "out")
             case "log": {
-                const level = event.level === "error" ? "error" : event.level === "warn" ? "warn" : "out"
-                this.#push(target, event.text ?? "", level)
-                for (const frame of String(event.stack ?? "").split("\n").filter(Boolean)) this.#push(target, `  ${frame}`, level)
+                // As the console of the app: its time, its level when it is not a plain log, the text, and the frames
+                // of its stack and of its causes.
+                const kind = event.level === "error" ? "error" : event.level === "warn" ? "warn" : "out"
+                const level = ["log", "info"].includes(event.level) ? "" : `[${event.level}] `
+                const prefix = event.prefix ? `${event.prefix} ` : ""
+                this.#push(target, `${event.time ? `${timeText(event.time)} ` : ""}${prefix}${level}${event.text}`, kind)
+                const frames = (stack) => {
+                    for (const frame of stack ?? []) {
+                        const where = frame.native ? "native" : `${frame.file}:${frame.line}:${frame.column}`
+                        this.#push(target, `    at ${frame.function} (${where})`, kind)
+                    }
+                }
+                frames(event.stack)
+                for (const cause of event.causes ?? []) {
+                    this.#push(target, `  Caused by: ${cause.text}`, kind)
+                    frames(cause.stack)
+                }
                 return
             }
             case "warn":
@@ -206,7 +227,7 @@ export class Runner extends EventEmitter {
                 if (event.hint) this.#push(target, `  ${event.hint}`, "note")
                 return
             case "url":
-                return this.#push(target, `${event.kind ? `${event.kind}: ` : ""}${event.url}`, "out")
+                return this.#push(target, `${event.url}${event.secure === false ? "   (network, without WebGPU: not a secure context)" : ""}`, "out")
             case "result":
                 target.result = event.data
                 return
