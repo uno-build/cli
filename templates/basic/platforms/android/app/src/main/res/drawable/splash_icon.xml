@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The logo of the launch screen at its size, as in LaunchScreen.storyboard of iOS, centered in the space of the icon of
+     the splash screen of Android 12, which masks it with a circle. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="116dp"
+        android:height="158dp"
+        android:gravity="center"
+        android:drawable="@drawable/splash_logo" />
+</layer-list>

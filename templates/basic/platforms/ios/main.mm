@@ -642,6 +642,14 @@ static void AppRuntimeReady(void* app_delegate) {
     [(__bridge AppDelegate*)app_delegate evaluateAppBundlesIfNeeded];
 }
 
+// The runtime calls it on its JS thread when the app presents its first frame, which covers the launch screen.
+static void AppRemoveSplash(void* splash_view) {
+    UIView* view = (__bridge UIView*)splash_view;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [view removeFromSuperview];
+    });
+}
+
 // The app installs its own modules at the end of the file.
 static void AppInstallModules();
 
@@ -776,6 +784,8 @@ static void AppInstallModules();
 
     // The app delegate lives as long as the app, so the runtime can hold it without retaining it.
     runtime.onReady(AppRuntimeReady, (__bridge void*)self);
+    // Its superview keeps the launch screen until then.
+    runtime.onFirstFrame(AppRemoveSplash, (__bridge void*)splashView);
 
     AppInstallModules();
 

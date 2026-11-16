@@ -5,7 +5,7 @@
     <application
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+        android:theme="@style/AppTheme">
         <!-- The activity handles the changes of the configuration, like a rotation, which would otherwise recreate it
              with a new runtime. The keyboard neither pans nor resizes it: it covers the surface, which keeps its
              size. -->

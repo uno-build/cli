@@ -26,8 +26,9 @@ import java.io.InputStream;
 
 import build.uno.runtime.UnoRuntime;
 
-// The app: a surface that fills the window, which passes its frames, its size, its touches, the orientation of the
-// screen and the state of the activity to the runtime, and the bar of its keyboard sessions.
+// The app: a surface that fills the window, under the launch screen until its first frame, which passes its frames, its
+// size, its touches, the orientation of the screen and the state of the activity to the runtime, and the bar of its
+// keyboard sessions.
 public final class MainActivity extends Activity
         implements SurfaceHolder.Callback, Choreographer.FrameCallback, DisplayManager.DisplayListener,
                    View.OnTouchListener {
@@ -66,6 +67,9 @@ public final class MainActivity extends Activity
         view.setOnTouchListener(this);
         FrameLayout root = new FrameLayout(this);
         root.addView(view);
+        // The launch screen of layout/splash.xml covers the surface until the app presents its first frame.
+        View splash = getLayoutInflater().inflate(R.layout.splash, root, false);
+        root.addView(splash);
         setContentView(root);
 
         // uno run launches the app with the extra uno.cdp, to read its console as messages of the Chrome DevTools
@@ -81,6 +85,7 @@ public final class MainActivity extends Activity
         runtime.onConsole(message -> write(Log.INFO, message));
         runtime.onError(message -> write(Log.ERROR, message));
         runtime.onReady(() -> runtime.evaluate(asset(BuildConfig.UNO_BUNDLE), BuildConfig.UNO_BUNDLE));
+        runtime.onFirstFrame(() -> runOnUiThread(() -> root.removeView(splash)));
         runtime.onOrientation(lock -> runOnUiThread(() -> setRequestedOrientation(requestedOrientation(lock))));
         runtime.onKeyboard(session -> runOnUiThread(() -> {
             if (session == null) {

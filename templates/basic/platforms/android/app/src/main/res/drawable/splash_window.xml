@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The window while the app starts, before Android 12: the background color and the logo of the launch screen. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/splash_background" />
+    <item
+        android:width="116dp"
+        android:height="158dp"
+        android:gravity="center"
+        android:drawable="@drawable/splash_logo" />
+</layer-list>

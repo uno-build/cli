@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android shows the background of the window while the app starts, until MainActivity shows the launch screen of
+         layout/splash.xml. -->
+    <style name="AppTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@drawable/splash_window</item>
+    </style>
+</resources>
