@@ -164,18 +164,19 @@ function App() {
     )
 }
 
-// The header of both screens, like that of pine: a row with the project on the left and log in on
-// the right, and a line under it. The project is its name, in white, and the path of its folder,
-// in grey; without a project, the folder in view alone, with its name in white. The path takes
-// what the rest leaves, losing its start when that is not enough (see PathLabel). With a project
-// open, a row under that line has its tabs, run and build, on the left, and × close on the right,
-// which closes it, like a window, and goes back to the start screen. Log in is disabled, in grey,
+// The header of both screens, like that of pine, in rows with a line under each: uno on the left
+// and log in and settings on the right; then the project, its name, in white, and the path of its
+// folder, in grey, with × close on the right, which closes it, like a window, and goes back to the
+// start screen; and then its tabs, run and build. Without a project, the second row has the folder
+// in view alone, with its name in white, and on the right that it has no uno.config.json, in
+// yellow; there is no third. The path takes what the rest
+// leaves, losing its start when that is not enough (see PathLabel). Log in is disabled, in grey,
 // until logging in is designed, with uno Cloud, and settings does nothing yet.
 // path, name: the folder, and the name of the project, when one is open.
 // note: what goes on, like Stopping 1 app…, in the place of log in and settings.
-// tab, onTab, onClose: those of the project, and without them there is no second row.
+// tab, onTab, onClose: those of the project, and without them there is no row of tabs.
 // inert: nothing in it takes focus, keys nor clicks, like while a dialog is open.
-const HEADER_ROWS = 2
+const HEADER_ROWS = 4
 function Header({ path, name, note, tab, onTab, onClose, inert = false }) {
     const leftRef = useRef(null)
     const { width } = useBoxMetrics(leftRef)
@@ -184,16 +185,7 @@ function Header({ path, name, note, tab, onTab, onClose, inert = false }) {
     return (
         <Box flexShrink={0} flexDirection="column">
             <Box height={1} paddingX={2} justifyContent="space-between" gap={2}>
-                <Box ref={leftRef} flexGrow={1} flexShrink={1} flexBasis={0} overflow="hidden">
-                    {name && (
-                        <Box flexShrink={0} width={nameWidth} marginRight={2}>
-                            <Text color={theme.text.primary} bold wrap="truncate-end">
-                                {name}
-                            </Text>
-                        </Box>
-                    )}
-                    {path && <PathLabel path={path} width={width - (name ? nameWidth + 2 : 0)} muted={Boolean(name)} />}
-                </Box>
+                <Text color={theme.text.secondary}>uno</Text>
                 <Box flexShrink={0} gap={2}>
                     {note ? (
                         <Text color={theme.status.warning}>{note}</Text>
@@ -205,18 +197,35 @@ function Header({ path, name, note, tab, onTab, onClose, inert = false }) {
                     )}
                 </Box>
             </Box>
+            <Rule marginX={1} />
+            <Box height={1} paddingX={2} justifyContent="space-between" gap={2}>
+                <Box ref={leftRef} flexGrow={1} flexShrink={1} flexBasis={0} overflow="hidden">
+                    {name && (
+                        <Box flexShrink={0} width={nameWidth} marginRight={2}>
+                            <Text color={theme.text.primary} bold wrap="truncate-end">
+                                {name}
+                            </Text>
+                        </Box>
+                    )}
+                    {path && <PathLabel path={path} width={width - (name ? nameWidth + 2 : 0)} muted={Boolean(name)} />}
+                </Box>
+                {onClose ? (
+                    <Button id="close" label="× close" variant="link" inert={inert} onPress={onClose} />
+                ) : (
+                    <Box flexShrink={0}>
+                        <Text color={theme.status.warning}>no uno.config.json in this folder</Text>
+                    </Box>
+                )}
+            </Box>
             {onTab && <Rule marginX={1} />}
             {onTab && (
                 // A column less on the left: the space before the label of each tab keeps run in
                 // line with the name.
-                <Box height={1} paddingLeft={1} paddingRight={2} justifyContent="space-between" gap={2}>
-                    <Box flexShrink={0} gap={1}>
-                        <Tab label="run" active={tab === "run"} onSelect={() => onTab("run")} inert={inert} />
-                        <Tab label="build" active={tab === "build"} onSelect={() => onTab("build")} inert={inert} />
-                        {/* Cloud is hidden until there is something in it: its tab, which shows
-                            <ComingSoon title="Cloud" icon={CLOUD_ICON} />. */}
-                    </Box>
-                    <Button id="close" label="× close" variant="link" inert={inert} onPress={onClose} />
+                <Box height={1} paddingLeft={1} paddingRight={2} gap={1}>
+                    <Tab label="run" active={tab === "run"} onSelect={() => onTab("run")} inert={inert} />
+                    <Tab label="build" active={tab === "build"} onSelect={() => onTab("build")} inert={inert} />
+                    {/* Cloud is hidden until there is something in it: its tab, which shows
+                        <ComingSoon title="Cloud" icon={CLOUD_ICON} />. */}
                 </Box>
             )}
             <Rule marginX={1} />
