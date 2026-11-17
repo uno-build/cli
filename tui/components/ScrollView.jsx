@@ -6,7 +6,7 @@ import { theme } from "../theme.js"
 const WHEEL_STEP = 3
 
 // A box of fixed size whose content scrolls vertically.
-// Keyboard, with focus (Tab): ↑ ↓, PgUp PgDn, Home and End.
+// Keyboard, with focus (Tab): ↑ ↓.
 // Mouse: the wheel over the box, and a click or a drag on the scrollbar.
 // With `stickToBottom`, it follows the end of the content while the user has not scrolled up.
 export function ScrollView({ title, stickToBottom = false, children, ...boxProps }) {
@@ -46,13 +46,8 @@ export function ScrollView({ title, stickToBottom = false, children, ...boxProps
 
     useInput(
         (_input, key) => {
-            const page = Math.max(1, viewport.height - 1)
             if (key.upArrow) scrollTo(y - 1)
             else if (key.downArrow) scrollTo(y + 1)
-            else if (key.pageUp) scrollTo(y - page)
-            else if (key.pageDown) scrollTo(y + page)
-            else if (key.home) scrollTo(0)
-            else if (key.end) scrollTo(maxOffset)
         },
         { isActive: isFocused },
     )

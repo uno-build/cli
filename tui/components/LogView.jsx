@@ -26,8 +26,7 @@ const KIND_COLORS = {
 // view are drawn, one row each, cut at the edge: a log has thousands of lines, and Ink lays out
 // and draws every element it is given on each frame.
 // It takes the focus, with Tab or a click, which dashes the line under the title once a key is
-// pressed (see focus.js): with it, ↑ ↓ scroll a line at a time, and Home and End go to the start
-// and the end.
+// pressed (see focus.js): with it, ↑ ↓ scroll a line at a time.
 // Mouse: the wheel over it, a click or a drag on the scrollbar, and a drag over the lines, which
 // selects them and copies them when the button is released: the terminal cannot select while
 // the TUI takes the mouse. Esc or a click lets the selection go.
@@ -102,8 +101,6 @@ export function LogView({ lines, empty, title, note, right, source, inert = fals
             if (key.escape) setSelection(null)
             else if (key.upArrow) scrollTo(y - 1)
             else if (key.downArrow) scrollTo(y + 1)
-            else if (key.home) scrollTo(0)
-            else if (key.end) scrollTo(maxOffset)
         },
         { isActive: isFocused && !inert },
     )

@@ -5,8 +5,8 @@ import { palette, theme } from "../theme.js"
 
 // One of a list of options, { value, label, hint }, as the options of ARGS (see lib/args.js): the one
 // under the cursor has › and the brand tint, and every one its hint after it, in grey.
-// Keys: ↑ ↓ (or k j), which go round, from the first to the last and from the last to the first,
-// PgUp PgDn, Home End, and Enter chooses. Mouse: hovering moves the cursor, the wheel too, which
+// Keys: ↑ ↓, which go round, from the first to the last and from the last to the first, and Enter
+// chooses. Mouse: hovering moves the cursor, the wheel too, which
 // stops at the ends, and a click chooses. A long list shows `rows` at a time, with a scrollbar.
 // It takes the keys while it is shown: it is meant for a dialog, which covers everything else.
 export function Select({ options, initial, onChoose, rows = 8 }) {
@@ -26,13 +26,9 @@ export function Select({ options, initial, onChoose, rows = 8 }) {
     const moveTo = (index) => setCursor(Math.max(0, Math.min(options.length - 1, index)))
     const moveRound = (index) => setCursor((index + options.length) % options.length)
 
-    useInput((input, key) => {
-        if (key.upArrow || input === "k") moveRound(cursor - 1)
-        else if (key.downArrow || input === "j") moveRound(cursor + 1)
-        else if (key.pageUp) moveTo(cursor - visible)
-        else if (key.pageDown) moveTo(cursor + visible)
-        else if (key.home) moveTo(0)
-        else if (key.end) moveTo(options.length - 1)
+    useInput((_input, key) => {
+        if (key.upArrow) moveRound(cursor - 1)
+        else if (key.downArrow) moveRound(cursor + 1)
         else if (key.return) onChoose(options[cursor].value)
     })
 

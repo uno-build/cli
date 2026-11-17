@@ -120,18 +120,19 @@ function App() {
         <>
             <FocusVisibility />
             {isProject(dir) ? (
-                <ProjectScreen key={dir} dir={dir} quitting={quitting} onQuit={quit} onClose={close} />
+                <ProjectScreen key={dir} dir={dir} quitting={quitting} onClose={close} />
             ) : (
-                <NoProjectScreen key={dir} dir={dir} quitting={quitting} onQuit={quit} onOpen={open} />
+                <NoProjectScreen key={dir} dir={dir} quitting={quitting} onOpen={open} />
             )}
         </>
     )
 }
 
 // The header of both screens, like that of pine: a row with uno on the left and log in on the
-// right, and a line under it. With a project open, a row under that line has its tabs, Local
-// and Cloud, on the left, and × close on the right, which closes it, like a window, and goes back
-// to the start screen. Log in does nothing yet: logging in is to be designed, with uno Cloud.
+// right, and a line under it. With a project open, a row under that line has its tabs, run
+// and cloud, on the left, and × close on the right, which closes it, like a window,
+// and goes back to the start screen. Log in does nothing yet: logging in is to be designed, with
+// uno Cloud.
 // tab, onTab, onClose: those of the project, and without them there is no second row.
 // inert: nothing in it takes focus, keys nor clicks, like while a dialog is open.
 const HEADER_ROWS = 2
@@ -139,19 +140,17 @@ function Header({ tab, onTab, onClose, inert = false }) {
     return (
         <Box flexShrink={0} flexDirection="column">
             <Box height={1} paddingX={2} justifyContent="space-between" gap={2}>
-                <Text color={theme.brand.text} bold>
-                    uno
-                </Text>
+                <Text color={theme.text.secondary}>uno</Text>
                 <Button id="login" label="log in" variant="link" inert={inert} />
             </Box>
             {onTab && <Rule marginX={1} />}
             {onTab && (
-                // A column less on the left: the space before the label of each tab keeps Local in
+                // A column less on the left: the space before the label of each tab keeps run in
                 // line with uno.
                 <Box height={1} paddingLeft={1} paddingRight={2} justifyContent="space-between" gap={2}>
                     <Box flexShrink={0} gap={1}>
-                        <Tab label="Local" active={tab === "local"} onSelect={() => onTab("local")} inert={inert} />
-                        <Tab label="Cloud" active={tab === "cloud"} onSelect={() => onTab("cloud")} inert={inert} />
+                        <Tab label="run" active={tab === "run"} onSelect={() => onTab("run")} inert={inert} />
+                        <Tab label="cloud" active={tab === "cloud"} onSelect={() => onTab("cloud")} inert={inert} />
                     </Box>
                     <Button id="close" label="× close" variant="link" inert={inert} onPress={onClose} />
                 </Box>
@@ -215,7 +214,7 @@ const recentProjects = (list) => list.map((project) => ({ ...project, found: isP
 // A folder without uno.config.json: the projects opened before, to open one of them again, and
 // Create new project, which asks the questions of uno create and runs it, with its log, and opens
 // the project once it is made.
-function NoProjectScreen({ dir, quitting, onQuit, onOpen }) {
+function NoProjectScreen({ dir, quitting, onOpen }) {
     const { columns, rows } = useWindowSize()
     const { focus } = useFocusManager()
     const runner = useMemo(() => new Runner(dir), [dir])
@@ -232,10 +231,6 @@ function NoProjectScreen({ dir, quitting, onQuit, onOpen }) {
     const recentHeight = RECENT_TITLE_ROWS + recentRows
     // The width of the list, and of + create new project under it.
     const startWidth = Math.min(64, columns - 4)
-
-    useInput((input) => {
-        if (!inert && input === "q") onQuit()
-    })
 
     // Back from the dialog or from a failed create, the focus goes back to the list, or else to
     // the button, and so it does when the list empties.
@@ -344,12 +339,12 @@ function NoProjectScreen({ dir, quitting, onQuit, onOpen }) {
 // A project: its log and the targets it runs, with + run, and the Cloud tab.
 // × close closes it, at once when nothing runs, and otherwise once what it runs stops, after
 // asking.
-function ProjectScreen({ dir, quitting, onQuit, onClose }) {
+function ProjectScreen({ dir, quitting, onClose }) {
     const { columns, rows } = useWindowSize()
     const { focus } = useFocusManager()
     const runner = useMemo(() => new Runner(dir), [dir])
     const targets = useTargets(runner)
-    const [tab, setTab] = useState("local")
+    const [tab, setTab] = useState("run")
     const [selected, setSelected] = useState(null)
     const [dialog, setDialog] = useState(false)
     // Closing while it runs apps: null, or { count }, while asking, with stopping once they stop.
@@ -371,15 +366,6 @@ function ProjectScreen({ dir, quitting, onQuit, onClose }) {
     // The log shows the target selected, or else the last one run.
     const current = targets.find((target) => target.key === selected) ?? targets.at(-1)
 
-    useInput((input) => {
-        if (inert) return
-        if (input === "q") onQuit()
-        else if (input === "r" && tab === "local") setDialog(true)
-        // s stops the selected target while it runs, and starts it again once it is not.
-        else if (input === "s" && tab === "local" && current?.status === "running") runner.stop(current.key)
-        else if (input === "s" && tab === "local" && current && current.status !== "stopping") runner.start(current)
-    })
-
     // Back from the dialog, the focus goes back to + run.
     useEffect(() => {
         if (!dialog && !closing) focus("run")
@@ -398,7 +384,7 @@ function ProjectScreen({ dir, quitting, onQuit, onClose }) {
         <Box width={columns} height={rows} flexDirection="column" backgroundColor={theme.bg.page}>
             <Header tab={tab} onTab={setTab} onClose={close} inert={inert} />
 
-            {tab === "local" ? (
+            {tab === "run" ? (
                 <Box flexGrow={1} flexBasis={0} flexDirection="row" paddingX={2} paddingY={1} overflow="hidden">
                     {/* What runs, on the left, and the log of the one selected in it on the right,
                         with a line between them. + run is in line with the dots of the list. */}
@@ -445,8 +431,8 @@ function ProjectScreen({ dir, quitting, onQuit, onClose }) {
                         : closing?.stopping
                           ? [{ text: `Stopping ${closing.count} app${closing.count === 1 ? "" : "s"}…`, color: theme.status.warning }]
                           : [
-                              tab === "local" && current && { text: current.label, color: theme.text.secondary },
-                              tab === "local" && status && { text: status.word, color: status.color },
+                              tab === "run" && current && { text: current.label, color: theme.text.secondary },
+                              tab === "run" && status && { text: status.word, color: status.color },
                           ]
                 }
             />
@@ -481,7 +467,7 @@ function NothingRunning() {
         <Box flexDirection="column" flexGrow={1} alignItems="center" justifyContent="center" gap={1}>
             <Text color={theme.text.secondary}>Nothing is running</Text>
             <Text color={theme.text.tertiary}>
-                <Text color={theme.text.secondary}>r</Text> or <Text color={theme.brand.text}>+ run</Text> starts the app
+                <Text color={theme.brand.text}>+ run</Text> starts the app
             </Text>
         </Box>
     )
