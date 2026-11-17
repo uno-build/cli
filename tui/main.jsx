@@ -6,7 +6,7 @@
 //   node --import ./tui/jsx.js tui/main.jsx [project folder]
 //   npm run tui -- <project folder>      (the folder npm runs in, without one)
 import { existsSync } from "node:fs"
-import { basename, join, resolve } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Box, Text, render, useApp, useBoxMetrics, useFocusManager, useInput, useWindowSize } from "ink"
 import { ARGS as CREATE_ARGS } from "../commands/create/args.mjs"
@@ -38,6 +38,24 @@ const CLOUD_ICON = new URL("./assets/cloud.png", import.meta.url)
 
 const isProject = (dir) => existsSync(join(dir, "uno.config.json"))
 
+// The folder of the start screen once a project closes: the one where the TUI starts, or the one
+// that holds it when that is a project, so that a new project goes next to it.
+const HOME_DIR = isProject(START_DIR) ? dirname(START_DIR) : START_DIR
+
+// What the screen of a project asks before closing while it runs apps: whether to stop them, as
+// a question of the dialog (see QuestionsDialog).
+const closeArgs = (count) => ({
+    close: {
+        badge: "close",
+        description: `${count} app${count === 1 ? " is" : "s are"} running`,
+        options: [
+            { value: "stop", label: `Stop ${count === 1 ? "it" : "them"} and close` },
+            { value: "stay", label: "Cancel" },
+        ],
+        default: "stay",
+    },
+})
+
 // What the questions of uno run need before they are asked: the devices of the platform, looked up
 // without blocking the TUI, as they take about a second, and each time the dialog opens, so that a
 // device plugged in meanwhile shows.
@@ -64,7 +82,8 @@ function runTarget({ platform, device, team }) {
 // The answers of a dialog as the flags of their command.
 const asFlags = (answers) => Object.entries(answers).flatMap(([name, value]) => [`--${name}`, value])
 
-// The folder in view, and quitting: it stops whatever any screen runs first.
+// The folder in view, and quitting: it stops whatever any screen runs first. Closing a project goes
+// back to the start screen, in HOME_DIR.
 function App() {
     const { exit } = useApp()
     const [dir, setDir] = useState(START_DIR)
@@ -85,6 +104,12 @@ function App() {
         setDir(projectDir)
     }
 
+    const close = () => {
+        if (quitting) return
+        process.chdir(HOME_DIR)
+        setDir(HOME_DIR)
+    }
+
     // A project that opens goes first in the list of the start screen: the folder where the TUI
     // starts, one opened from that list and one just created.
     useEffect(() => {
@@ -95,7 +120,7 @@ function App() {
         <>
             <FocusVisibility />
             {isProject(dir) ? (
-                <ProjectScreen key={dir} dir={dir} quitting={quitting} onQuit={quit} />
+                <ProjectScreen key={dir} dir={dir} quitting={quitting} onQuit={quit} onClose={close} />
             ) : (
                 <NoProjectScreen key={dir} dir={dir} quitting={quitting} onQuit={quit} onOpen={open} />
             )}
@@ -103,27 +128,34 @@ function App() {
     )
 }
 
-// The header of both screens, like that of pine: a row with uno and the tabs, Local and Cloud, on
-// the left, and log in on the right, and a line under it. Log in does nothing yet: logging in is
-// to be designed, with uno Cloud.
-// disabled: the tabs show, greyed, but cannot be used, where there is no project to run.
+// The header of both screens, like that of pine: a row with uno on the left and log in on the
+// right, and a line under it. With a project open, a row under that line has its tabs, Local
+// and Cloud, on the left, and × close on the right, which closes it, like a window, and goes back
+// to the start screen. Log in does nothing yet: logging in is to be designed, with uno Cloud.
+// tab, onTab, onClose: those of the project, and without them there is no second row.
 // inert: nothing in it takes focus, keys nor clicks, like while a dialog is open.
 const HEADER_ROWS = 2
-function Header({ tab, onTab, inert = false, disabled = false }) {
+function Header({ tab, onTab, onClose, inert = false }) {
     return (
         <Box flexShrink={0} flexDirection="column">
             <Box height={1} paddingX={2} justifyContent="space-between" gap={2}>
-                <Box flexShrink={0} gap={1}>
-                    <Box marginRight={1}>
-                        <Text color={theme.brand.text} bold>
-                            uno
-                        </Text>
-                    </Box>
-                    <Tab label="Local" active={tab === "local"} onSelect={() => onTab("local")} inert={inert} disabled={disabled} />
-                    <Tab label="Cloud" active={tab === "cloud"} onSelect={() => onTab("cloud")} inert={inert} disabled={disabled} />
-                </Box>
+                <Text color={theme.brand.text} bold>
+                    uno
+                </Text>
                 <Button id="login" label="log in" variant="link" inert={inert} />
             </Box>
+            {onTab && <Rule marginX={1} />}
+            {onTab && (
+                // A column less on the left: the space before the label of each tab keeps Local in
+                // line with uno.
+                <Box height={1} paddingLeft={1} paddingRight={2} justifyContent="space-between" gap={2}>
+                    <Box flexShrink={0} gap={1}>
+                        <Tab label="Local" active={tab === "local"} onSelect={() => onTab("local")} inert={inert} />
+                        <Tab label="Cloud" active={tab === "cloud"} onSelect={() => onTab("cloud")} inert={inert} />
+                    </Box>
+                    <Button id="close" label="× close" variant="link" inert={inert} onPress={onClose} />
+                </Box>
+            )}
             <Rule marginX={1} />
         </Box>
     )
@@ -234,7 +266,7 @@ function NoProjectScreen({ dir, quitting, onQuit, onOpen }) {
     const odd = (body - content) % 2
     return (
         <Box width={columns} height={rows} flexDirection="column" backgroundColor={theme.bg.page}>
-            <Header disabled inert={inert} />
+            <Header inert={inert} />
             {mode === "creating" ? (
                 <Box flexGrow={1} flexBasis={0} flexDirection="column" paddingX={2} paddingY={1} gap={1} overflow="hidden">
                     <LogView
@@ -310,7 +342,9 @@ function NoProjectScreen({ dir, quitting, onQuit, onOpen }) {
 }
 
 // A project: its log and the targets it runs, with + run, and the Cloud tab.
-function ProjectScreen({ dir, quitting, onQuit }) {
+// × close closes it, at once when nothing runs, and otherwise once what it runs stops, after
+// asking.
+function ProjectScreen({ dir, quitting, onQuit, onClose }) {
     const { columns, rows } = useWindowSize()
     const { focus } = useFocusManager()
     const runner = useMemo(() => new Runner(dir), [dir])
@@ -318,7 +352,21 @@ function ProjectScreen({ dir, quitting, onQuit }) {
     const [tab, setTab] = useState("local")
     const [selected, setSelected] = useState(null)
     const [dialog, setDialog] = useState(false)
-    const inert = dialog || quitting
+    // Closing while it runs apps: null, or { count }, while asking, with stopping once they stop.
+    const [closing, setClosing] = useState(null)
+    const inert = dialog || closing !== null || quitting
+
+    const close = () => {
+        const count = runner.active.length
+        if (count === 0) return onClose()
+        setClosing({ count })
+    }
+
+    const answerClose = ({ close }) => {
+        if (close !== "stop") return setClosing(null)
+        setClosing({ ...closing, stopping: true })
+        runner.stopAll().then(onClose)
+    }
 
     // The log shows the target selected, or else the last one run.
     const current = targets.find((target) => target.key === selected) ?? targets.at(-1)
@@ -334,8 +382,8 @@ function ProjectScreen({ dir, quitting, onQuit }) {
 
     // Back from the dialog, the focus goes back to + run.
     useEffect(() => {
-        if (!dialog) focus("run")
-    }, [dialog])
+        if (!dialog && !closing) focus("run")
+    }, [dialog, closing])
 
     const start = (answers) => {
         const target = runTarget(answers)
@@ -348,7 +396,7 @@ function ProjectScreen({ dir, quitting, onQuit }) {
     const status = current && STATUS[current.status]
     return (
         <Box width={columns} height={rows} flexDirection="column" backgroundColor={theme.bg.page}>
-            <Header tab={tab} onTab={setTab} inert={inert} />
+            <Header tab={tab} onTab={setTab} onClose={close} inert={inert} />
 
             {tab === "local" ? (
                 <Box flexGrow={1} flexBasis={0} flexDirection="row" paddingX={2} paddingY={1} overflow="hidden">
@@ -394,7 +442,9 @@ function ProjectScreen({ dir, quitting, onQuit }) {
                                   color: theme.status.warning,
                               },
                           ]
-                        : [
+                        : closing?.stopping
+                          ? [{ text: `Stopping ${closing.count} app${closing.count === 1 ? "" : "s"}…`, color: theme.status.warning }]
+                          : [
                               tab === "local" && current && { text: current.label, color: theme.text.secondary },
                               tab === "local" && status && { text: status.word, color: status.color },
                           ]
@@ -409,6 +459,16 @@ function ProjectScreen({ dir, quitting, onQuit }) {
                     prepare={RUN_PREPARE}
                     onSubmit={start}
                     onCancel={() => setDialog(false)}
+                />
+            )}
+
+            {closing && !closing.stopping && (
+                <QuestionsDialog
+                    ARGS={closeArgs(closing.count)}
+                    title="Close"
+                    note={basename(dir)}
+                    onSubmit={answerClose}
+                    onCancel={() => setClosing(null)}
                 />
             )}
         </Box>
