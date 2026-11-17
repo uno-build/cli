@@ -108,11 +108,23 @@ function appVersion(uno_config) {
     return version
 }
 
+// The name of the app under its icon, CFBundleDisplayName, from the name of uno.config.json, which
+// is where it is changed. Without one, the app keeps CFBundleName, the name it was created with.
+function appName(uno_config) {
+    const { name } = uno_config
+    if (name === undefined) return undefined
+    if (typeof name !== 'string' || name.trim() === '') {
+        fail('The `name` of uno.config.json must be a non-empty string.', { code: 'invalid_config' })
+    }
+    return name
+}
+
 // Copies into the app the resources the runtime reads from its bundle, the config, the assets and
-// the native bundle, and writes into its Info.plist the version of uno.config.json, the launch
-// orientations, and whether it needs the whole screen on iPad.
+// the native bundle, and writes into its Info.plist the name and the version of uno.config.json,
+// the launch orientations, and whether it needs the whole screen on iPad.
 async function copyUnoResources(root, { config_path, uno_config, bundle_path, app_path }) {
     const orientations = launchOrientations(uno_config)
+    const name = appName(uno_config)
     const version = appVersion(uno_config)
     // The runtime reads it as uno.config.json, whatever the name of the file given with --config.
     await cp(path.resolve(root, config_path), path.join(app_path, 'uno.config.json'))
@@ -128,6 +140,15 @@ async function copyUnoResources(root, { config_path, uno_config, bundle_path, ap
     await mkdir(path.dirname(path.join(app_path, bundle_path)), { recursive: true })
     await cp(path.join(root, bundle_path), path.join(app_path, bundle_path))
 
+    if (name) {
+        await exec('plutil', [
+            '-replace',
+            'CFBundleDisplayName',
+            '-string',
+            name,
+            path.join(app_path, 'Info.plist'),
+        ])
+    }
     if (version) {
         await exec('plutil', [
             '-replace',
@@ -224,9 +245,10 @@ async function embedFramework(app_path) {
 }
 
 // Bundles the code and links platforms/ios/uno.xcframework to the runtime, downloaded when it is
-// not in the cache, with the steps of both. It checks the version of uno.config.json first, which
-// the resources phase writes, so that a wrong one fails before Xcode.
+// not in the cache, with the steps of both. It checks the name and the version of uno.config.json
+// first, which the resources phase writes, so that a wrong one fails before Xcode.
 export async function prepare(root, uno_config) {
+    appName(uno_config)
     appVersion(uno_config)
     await bundleNative(root, uno_config)
     await linkFramework(root, await ensureFramework(readRuntimeVersion(root)))

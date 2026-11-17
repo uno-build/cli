@@ -34,7 +34,6 @@ const TEMPLATED_FILES = {
     'platforms/ios/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme': escapeXml,
     'platforms/android/settings.gradle': escapeXml,
     'platforms/android/app/build.gradle': escapeXml,
-    'platforms/android/app/src/main/res/values/strings.xml': escapeAndroidString,
 }
 
 // The uno packages, installed by name with npm install, which saves each one pinned to its
@@ -84,18 +83,13 @@ function escapeXml(text) {
     return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 }
 
-// A string resource of Android is XML whose backslashes and quotes escape, and which a leading @ or ? would make a
-// reference.
-function escapeAndroidString(text) {
-    return escapeXml(text)
-        .replace(/[\\'"]/g, '\\$&')
-        .replace(/^[@?]/, '\\$&')
-}
-
 function generatedFiles(args) {
     const pkg = {}
-    // version is the version of the app, CFBundleShortVersionString on iOS: build/ios/xcode.mjs writes it.
+    // name is the name of the app under its icon, and version its version: the builds write both
+    // into the app, CFBundleDisplayName and CFBundleShortVersionString on iOS (build/ios/xcode.mjs),
+    // its label and versionName on Android (app/build.gradle). They are changed here.
     const config = {
+        name: args.name,
         version: '1.0.0',
         entry: 'src/main.ts',
         assets: 'assets/',

@@ -14,6 +14,16 @@ if (native_bundle.hermes) {
     bundle = bundle.replaceFirst(/\.[^.\/]+$/, '.hbc')
 }
 
+// The name of the app under its icon, android:label: the name of uno.config.json, which is where it is changed, or
+// that of the project without one. The manifest merger puts it in the XML as it is, and aapt2 reads the label as a
+// string resource, whose backslashes and quotes escape and which a leading @ or ? would make a reference.
+if (config.name != null && !(config.name instanceof String && config.name.trim())) {
+    throw new GradleException('The `name` of uno.config.json must be a non-empty string.')
+}
+def app_name = ((config.name ?: rootProject.name) as String)
+    .replaceAll(/[\\'"]/) { "\\${it}" }
+    .replaceFirst(/^[@?]/) { "\\${it}" }
+
 // What the runtime reads from the assets of the APK: the bundle, at its path in the project, and the assets of the app
 // in assets/.
 def assets_dir = layout.buildDirectory.dir('uno/assets').get().asFile
@@ -47,6 +57,7 @@ android {
         versionCode = 1
         // The version of uno.config.json, which is where it is changed.
         versionName = config.version ?: '0.1.0'
+        manifestPlaceholders = [appName: app_name]
         buildConfigField 'String', 'UNO_BUNDLE', "\"${bundle}\""
         buildConfigField 'String', 'UNO_ORIENTATION', "\"${config.orientation ?: 'any'}\""
         // uno run packages only the ABI of the device where it runs, with -Puno.abi; the others are for every device.
