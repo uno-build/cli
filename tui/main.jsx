@@ -286,7 +286,7 @@ function NoProjectScreen({ dir, quitting, onOpen }) {
 
     const create = (answers) => {
         setProjectDir(resolve(dir, answers.dir))
-        runner.start({ key: "create", label: answers.name, detail: answers.dir, args: ["create", ...asFlags(answers)] })
+        runner.start({ key: "create", label: answers.title, detail: answers.dir, args: ["create", ...asFlags(answers)] })
         setMode("creating")
     }
 

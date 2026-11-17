@@ -29,12 +29,12 @@ export function removeRecent(path) {
     return write(readRecent().filter((project) => project.path !== path))
 }
 
-// The name of the project, as uno create saves it in its uno.config.json, or null for one without
+// The name of the project, the title uno create saves in its uno.config.json, or null for one without
 // it, created before, or whose config cannot be read.
 export function projectName(dir) {
     try {
-        const { name } = JSON.parse(readFileSync(join(dir, "uno.config.json"), "utf8"))
-        return typeof name === "string" && name.trim() ? name.trim() : null
+        const { title } = JSON.parse(readFileSync(join(dir, "uno.config.json"), "utf8"))
+        return typeof title === "string" && title.trim() ? title.trim() : null
     } catch {
         return null
     }

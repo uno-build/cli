@@ -27,7 +27,7 @@ const UI_PACKAGES = {
 }
 
 const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'basic')
-// Template files with {{name}}, {{executable}} and {{app-id}} placeholders, and how each escapes the name.
+// Template files with {{title}}, {{executable}} and {{app-id}} placeholders, and how each escapes the title.
 const TEMPLATED_FILES = {
     'platforms/ios/Info.plist': escapeXml,
     'platforms/ios/App.xcodeproj/project.pbxproj': escapeXml,
@@ -85,11 +85,11 @@ function escapeXml(text) {
 
 function generatedFiles(args) {
     const pkg = {}
-    // name is the name of the app under its icon, and version its version: the builds write both
+    // title is the name of the app under its icon, and version its version: the builds write both
     // into the app, CFBundleDisplayName and CFBundleShortVersionString on iOS (build/ios/xcode.mjs),
     // its label and versionName on Android (app/build.gradle). They are changed here.
     const config = {
-        name: args.name,
+        title: args.title,
         version: '1.0.0',
         entry: 'src/main.ts',
         assets: 'assets/',
@@ -133,7 +133,7 @@ function copyTemplate(dir, executable, args) {
     for (const [file, escapeName] of Object.entries(TEMPLATED_FILES)) {
         const path = join(dir, file)
         const content = readFileSync(path, 'utf8')
-            .replaceAll('{{name}}', escapeName(args.name))
+            .replaceAll('{{title}}', escapeName(args.title))
             .replaceAll('{{executable}}', executable)
             .replaceAll('{{app-id}}', args['app-id'])
         writeFileSync(path, content)
@@ -154,12 +154,12 @@ async function main() {
     const args = resolveArgs(ARGS, flags)
 
     // The iOS executable is named after the game, whatever the directory is called.
-    const executable = slug(args.name)
+    const executable = slug(args.title)
     if (!executable) {
-        fail(`The name needs at least one letter or digit: ${args.name}`, {
+        fail(`The title needs at least one letter or digit: ${args.title}`, {
             code: 'invalid_arg',
             exitCode: 2,
-            arg: 'name',
+            arg: 'title',
         })
     }
     const dir = resolve(args.dir)

@@ -1,4 +1,4 @@
-// The questions of uno create: the name, the folder, the app id, the engine and the UI.
+// The questions of uno create: the title, the folder, the app id, the engine and the UI.
 // commands/create.js asks them on the command line, and the TUI in a dialog of its own, so both
 // ask the same.
 import { existsSync, readdirSync, statSync } from 'node:fs'
@@ -15,9 +15,9 @@ function checkDir(dir) {
 }
 
 export const ARGS = defineArgs({
-    name: {
-        badge: 'name',
-        description: 'The name of the project',
+    title: {
+        badge: 'title',
+        description: 'The title of the project',
         placeholder: 'My Game',
         default: 'My Game',
         required: true,
@@ -25,14 +25,14 @@ export const ARGS = defineArgs({
     dir: {
         badge: 'dir',
         description: 'Where should we create your project?',
-        default: (args) => `./${slug(args.name)}`,
+        default: (args) => `./${slug(args.title)}`,
         validate: checkDir,
     },
     'app-id': {
         badge: 'app id',
         description: 'Unique app identifier',
-        placeholder: (args) => `com.mycompany.${slug(args.name).replaceAll('-', '')}`,
-        default: (args) => `com.mycompany.${slug(args.name).replaceAll('-', '')}`,
+        placeholder: (args) => `com.mycompany.${slug(args.title).replaceAll('-', '')}`,
+        default: (args) => `com.mycompany.${slug(args.title).replaceAll('-', '')}`,
         validate: /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/,
     },
     engine: {

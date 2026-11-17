@@ -14,13 +14,13 @@ if (native_bundle.hermes) {
     bundle = bundle.replaceFirst(/\.[^.\/]+$/, '.hbc')
 }
 
-// The name of the app under its icon, android:label: the name of uno.config.json, which is where it is changed, or
+// The name of the app under its icon, android:label: the title of uno.config.json, which is where it is changed, or
 // that of the project without one. The manifest merger puts it in the XML as it is, and aapt2 reads the label as a
 // string resource, whose backslashes and quotes escape and which a leading @ or ? would make a reference.
-if (config.name != null && !(config.name instanceof String && config.name.trim())) {
-    throw new GradleException('The `name` of uno.config.json must be a non-empty string.')
+if (config.title != null && !(config.title instanceof String && config.title.trim())) {
+    throw new GradleException('The `title` of uno.config.json must be a non-empty string.')
 }
-def app_name = ((config.name ?: rootProject.name) as String)
+def app_name = ((config.title ?: rootProject.name) as String)
     .replaceAll(/[\\'"]/) { "\\${it}" }
     .replaceFirst(/^[@?]/) { "\\${it}" }
 

@@ -57,13 +57,13 @@ test('when a project was opened reads as words', () => {
     assert.equal(ago(undefined, now), '')
 })
 
-test('the name of a project is the one of its uno.config.json, or null without one', async () => {
+test('the name of a project is the title of its uno.config.json, or null without one', async () => {
     const { projectName } = await import('../tui/recent.js')
     const dir = mkdtempSync(join(home, 'project-'))
     assert.equal(projectName(dir), null)
     writeFileSync(join(dir, 'uno.config.json'), JSON.stringify({ version: '1.0.0' }))
     assert.equal(projectName(dir), null)
-    writeFileSync(join(dir, 'uno.config.json'), JSON.stringify({ name: '  My Game ' }))
+    writeFileSync(join(dir, 'uno.config.json'), JSON.stringify({ title: '  My Game ' }))
     assert.equal(projectName(dir), 'My Game')
     writeFileSync(join(dir, 'uno.config.json'), '{')
     assert.equal(projectName(dir), null)

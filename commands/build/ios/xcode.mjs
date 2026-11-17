@@ -108,19 +108,19 @@ function appVersion(uno_config) {
     return version
 }
 
-// The name of the app under its icon, CFBundleDisplayName, from the name of uno.config.json, which
+// The name of the app under its icon, CFBundleDisplayName, from the title of uno.config.json, which
 // is where it is changed. Without one, the app keeps CFBundleName, the name it was created with.
 function appName(uno_config) {
-    const { name } = uno_config
-    if (name === undefined) return undefined
-    if (typeof name !== 'string' || name.trim() === '') {
-        fail('The `name` of uno.config.json must be a non-empty string.', { code: 'invalid_config' })
+    const { title } = uno_config
+    if (title === undefined) return undefined
+    if (typeof title !== 'string' || title.trim() === '') {
+        fail('The `title` of uno.config.json must be a non-empty string.', { code: 'invalid_config' })
     }
-    return name
+    return title
 }
 
 // Copies into the app the resources the runtime reads from its bundle, the config, the assets and
-// the native bundle, and writes into its Info.plist the name and the version of uno.config.json,
+// the native bundle, and writes into its Info.plist the title and the version of uno.config.json,
 // the launch orientations, and whether it needs the whole screen on iPad.
 async function copyUnoResources(root, { config_path, uno_config, bundle_path, app_path }) {
     const orientations = launchOrientations(uno_config)
