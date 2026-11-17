@@ -14,7 +14,7 @@ import { ARGS as BUILD_ARGS } from "../commands/build/args.mjs"
 import { ARGS as CREATE_ARGS } from "../commands/create/args.mjs"
 import { ARGS as RUN_ARGS, findDevice, setDevices } from "../commands/run/args.mjs"
 import { Button } from "./components/Button.jsx"
-import { BUILD_STATUS, DeviceList, STATUS } from "./components/DeviceList.jsx"
+import { BUILD_STATUS, DeviceList } from "./components/DeviceList.jsx"
 import { Image } from "./components/Image.jsx"
 import { LogView } from "./components/LogView.jsx"
 import { PathLabel } from "./components/PathLabel.jsx"
@@ -164,47 +164,54 @@ function App() {
     )
 }
 
-// The header of both screens, like that of pine: a row with uno on the left and log in on the
-// right, and a line under it. With a project open, a row under that line has its name and its
-// tabs, run and build, on the left, and × close on the right, which closes it, like a window,
-// and goes back to the start screen. Log in does nothing yet: logging in is to be designed, with
-// uno Cloud.
+// The header of both screens, like that of pine: a row with the project on the left and log in on
+// the right, and a line under it. The project is its name, in white, and the path of its folder,
+// in grey; without a project, the folder in view alone, with its name in white. The path takes
+// what the rest leaves, losing its start when that is not enough (see PathLabel). With a project
+// open, a row under that line has its tabs, run and build, on the left, and × close on the right,
+// which closes it, like a window, and goes back to the start screen. Log in does nothing yet:
+// logging in is to be designed, with uno Cloud.
+// path, name: the folder, and the name of the project, when one is open.
+// note: what goes on, like Stopping 1 app…, in the place of log in.
 // tab, onTab, onClose: those of the project, and without them there is no second row.
-// name: that of the project, before its tabs, as in My Game / run build.
 // inert: nothing in it takes focus, keys nor clicks, like while a dialog is open.
 const HEADER_ROWS = 2
-function Header({ name, tab, onTab, onClose, inert = false }) {
+function Header({ path, name, note, tab, onTab, onClose, inert = false }) {
+    const leftRef = useRef(null)
+    const { width } = useBoxMetrics(leftRef)
+    // The name keeps the room of the folder, which goes after it, and is cut at the end past that.
+    const nameWidth = name ? Math.min(name.length, Math.max(1, width - 2 - (basename(path).length + 1))) : 0
     return (
         <Box flexShrink={0} flexDirection="column">
             <Box height={1} paddingX={2} justifyContent="space-between" gap={2}>
-                <Text color={theme.text.secondary}>uno</Text>
-                <Button id="login" label="log in" variant="link" inert={inert} />
+                <Box ref={leftRef} flexGrow={1} flexShrink={1} flexBasis={0} overflow="hidden">
+                    {name && (
+                        <Box flexShrink={0} width={nameWidth} marginRight={2}>
+                            <Text color={theme.text.primary} bold wrap="truncate-end">
+                                {name}
+                            </Text>
+                        </Box>
+                    )}
+                    {path && <PathLabel path={path} width={width - (name ? nameWidth + 2 : 0)} muted={Boolean(name)} />}
+                </Box>
+                <Box flexShrink={0}>
+                    {note ? (
+                        <Text color={theme.status.warning}>{note}</Text>
+                    ) : (
+                        <Button id="login" label="log in" variant="link" inert={inert} />
+                    )}
+                </Box>
             </Box>
             {onTab && <Rule marginX={1} />}
             {onTab && (
-                // A column less on the left: the space before the name keeps it in line with uno.
-                // The name is cut at the end when the tabs and × close leave it no room.
+                // A column less on the left: the space before the label of each tab keeps run in
+                // line with the name.
                 <Box height={1} paddingLeft={1} paddingRight={2} justifyContent="space-between" gap={2}>
-                    <Box flexShrink={1} overflow="hidden">
-                        {name && (
-                            <Box flexShrink={1} overflow="hidden">
-                                <Text color={theme.text.primary} bold wrap="truncate-end">
-                                    {" "}
-                                    {name}
-                                </Text>
-                            </Box>
-                        )}
-                        {name && (
-                            <Box flexShrink={0}>
-                                <Text color={theme.text.disabled}>{" / "}</Text>
-                            </Box>
-                        )}
-                        <Box flexShrink={0} gap={1}>
-                                <Tab label="run" active={tab === "run"} onSelect={() => onTab("run")} inert={inert} />
-                            <Tab label="build" active={tab === "build"} onSelect={() => onTab("build")} inert={inert} />
-                            {/* Cloud is hidden until there is something in it: its tab, which shows
-                                <ComingSoon title="Cloud" icon={CLOUD_ICON} />. */}
-                        </Box>
+                    <Box flexShrink={0} gap={1}>
+                        <Tab label="run" active={tab === "run"} onSelect={() => onTab("run")} inert={inert} />
+                        <Tab label="build" active={tab === "build"} onSelect={() => onTab("build")} inert={inert} />
+                        {/* Cloud is hidden until there is something in it: its tab, which shows
+                            <ComingSoon title="Cloud" icon={CLOUD_ICON} />. */}
                     </Box>
                     <Button id="close" label="× close" variant="link" inert={inert} onPress={onClose} />
                 </Box>
@@ -214,44 +221,6 @@ function Header({ name, tab, onTab, onClose, inert = false }) {
     )
 }
 
-// The bottom of both screens, like that of pine: a line, and under it the folder in view and what
-// goes on in it, with a dot between them. The folder takes what the rest leaves, losing its start
-// when that is not enough but keeping its name (see PathLabel), and what still does not fit is
-// cut at the end.
-// parts: { text, color, bold }, or nothing for one that does not show.
-const FOOTER_ROWS = 2
-const DOT = " · "
-function StatusBar({ path, parts }) {
-    const leftRef = useRef(null)
-    const { width } = useBoxMetrics(leftRef)
-    const shown = parts.filter(Boolean)
-    const rest = shown.reduce((sum, part) => sum + DOT.length + part.text.length, 0)
-    const pieces = [
-        path && <PathLabel path={path} width={Math.max(basename(path).length + 1, width - rest)} />,
-        ...shown.map((part) => (
-            <Text color={part.color} bold={part.bold}>
-                {part.text}
-            </Text>
-        )),
-    ].filter(Boolean)
-    return (
-        <Box flexShrink={0} flexDirection="column">
-            <Rule marginX={1} />
-            <Box height={1} paddingX={2}>
-                <Box ref={leftRef} flexGrow={1} flexShrink={1} flexBasis={0} overflow="hidden">
-                    <Text wrap="truncate-end">
-                        {pieces.map((piece, i) => (
-                            <Text key={i}>
-                                {i > 0 && <Text color={theme.text.disabled}>{DOT}</Text>}
-                                {piece}
-                            </Text>
-                        ))}
-                    </Text>
-                </Box>
-            </Box>
-        </Box>
-    )
-}
 
 // The rows of the start, without a project: + create new project.
 const START_ROWS = 1
@@ -260,7 +229,7 @@ const CREATE_LABEL = "+ create new project"
 // Whether the logo fits over the start, with two rows under it, between the header and the bottom,
 // with a row above and below.
 // const fitsLogo = (columns, rows) =>
-//     columns >= LOGO_SIZE.columns + 4 && rows >= HEADER_ROWS + LOGO_SIZE.rows + 2 + START_ROWS + 2 + FOOTER_ROWS
+//     columns >= LOGO_SIZE.columns + 4 && rows >= HEADER_ROWS + LOGO_SIZE.rows + 2 + START_ROWS + 2
 
 // The projects opened before, each with whether it is still there.
 // The name is the one in its uno.config.json now, so that it changes with it.
@@ -285,7 +254,7 @@ function NoProjectScreen({ dir, quitting, onOpen }) {
 
     // As many of them as fit over + create new project, with a row between, and a row above and
     // below: a row each, under the title of the list (see RecentList).
-    const body = rows - HEADER_ROWS - FOOTER_ROWS
+    const body = rows - HEADER_ROWS
     const recentRows = Math.min(recent.length, Math.max(0, body - 2 - RECENT_TITLE_ROWS - 1 - START_ROWS))
     const recentHeight = RECENT_TITLE_ROWS + recentRows
     // The width of the list, and of + create new project under it.
@@ -315,12 +284,12 @@ function NoProjectScreen({ dir, quitting, onOpen }) {
     // const content = START_ROWS + (logo ? LOGO_SIZE.rows + 2 : 0)
     // Centred, an odd number of rows left over would put the start at half a row, which Ink rounds
     // down for the text and up for the boxes, so they come out a row closer or further apart: the
-    // odd one goes at the bottom. Around the content are the header and the bottom.
+    // odd one goes at the bottom. Above the content is the header.
     const content = START_ROWS + (recentRows > 0 ? recentHeight + 1 : 0)
     const odd = (body - content) % 2
     return (
         <Box width={columns} height={rows} flexDirection="column" backgroundColor={theme.bg.page}>
-            <Header inert={inert} />
+            <Header path={dir} note={quitting ? "Closing…" : null} inert={inert} />
             {mode === "creating" ? (
                 <Box flexGrow={1} flexBasis={0} flexDirection="column" paddingX={2} paddingY={1} gap={1} overflow="hidden">
                     <LogView
@@ -366,21 +335,6 @@ function NoProjectScreen({ dir, quitting, onOpen }) {
                     </Box>
                 </Box>
             )}
-
-            <StatusBar
-                path={quitting ? null : dir}
-                parts={
-                    quitting
-                        ? [{ text: "Closing…", color: theme.status.warning }]
-                        : [
-                              mode !== "creating"
-                                  ? { text: "no uno.config.json in this folder", color: theme.status.warning }
-                                  : failed
-                                    ? { text: `could not create ${target.label}`, color: theme.status.danger }
-                                    : { text: `creating ${target?.label}…`, color: theme.text.tertiary },
-                          ]
-                }
-            />
 
             {mode === "dialog" && (
                 <QuestionsDialog
@@ -459,12 +413,24 @@ function ProjectScreen({ dir, quitting, onClose }) {
 
     const stopping = quitting || closing?.stopping
     const stoppingCounts = closing?.stopping ? closing : counts()
-    const shown = tab === "run" ? current : currentBuild
-    const status = shown && (tab === "run" ? STATUS : BUILD_STATUS)[shown.status]
     const built = currentBuild?.status === "exited" && builtPath(currentBuild.result)
     return (
         <Box width={columns} height={rows} flexDirection="column" backgroundColor={theme.bg.page}>
-            <Header name={name} tab={tab} onTab={setTab} onClose={close} inert={inert} />
+            <Header
+                path={dir}
+                name={name}
+                note={
+                    stopping
+                        ? stoppingCounts.apps + stoppingCounts.builds
+                            ? `Stopping ${countText(stoppingCounts)}…`
+                            : "Closing…"
+                        : null
+                }
+                tab={tab}
+                onTab={setTab}
+                onClose={close}
+                inert={inert}
+            />
 
             {tab === "run" ? (
                 <Box flexGrow={1} flexBasis={0} flexDirection="row" paddingX={2} paddingY={1} overflow="hidden">
@@ -540,26 +506,6 @@ function ProjectScreen({ dir, quitting, onClose }) {
                     />
                 </Box>
             )}
-
-            <StatusBar
-                path={quitting ? null : dir}
-                parts={
-                    stopping
-                        ? [
-                              {
-                                  text:
-                                      stoppingCounts.apps + stoppingCounts.builds
-                                          ? `Stopping ${countText(stoppingCounts)}…`
-                                          : "Closing…",
-                                  color: theme.status.warning,
-                              },
-                          ]
-                        : [
-                              shown && { text: shown.label, color: theme.text.secondary },
-                              status && { text: status.word, color: status.color },
-                          ]
-                }
-            />
 
             {dialog === "run" && (
                 <QuestionsDialog
