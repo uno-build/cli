@@ -169,10 +169,10 @@ function App() {
 // in grey; without a project, the folder in view alone, with its name in white. The path takes
 // what the rest leaves, losing its start when that is not enough (see PathLabel). With a project
 // open, a row under that line has its tabs, run and build, on the left, and × close on the right,
-// which closes it, like a window, and goes back to the start screen. Log in does nothing yet:
-// logging in is to be designed, with uno Cloud.
+// which closes it, like a window, and goes back to the start screen. Log in is disabled, in grey,
+// until logging in is designed, with uno Cloud, and settings does nothing yet.
 // path, name: the folder, and the name of the project, when one is open.
-// note: what goes on, like Stopping 1 app…, in the place of log in.
+// note: what goes on, like Stopping 1 app…, in the place of log in and settings.
 // tab, onTab, onClose: those of the project, and without them there is no second row.
 // inert: nothing in it takes focus, keys nor clicks, like while a dialog is open.
 const HEADER_ROWS = 2
@@ -194,11 +194,14 @@ function Header({ path, name, note, tab, onTab, onClose, inert = false }) {
                     )}
                     {path && <PathLabel path={path} width={width - (name ? nameWidth + 2 : 0)} muted={Boolean(name)} />}
                 </Box>
-                <Box flexShrink={0}>
+                <Box flexShrink={0} gap={2}>
                     {note ? (
                         <Text color={theme.status.warning}>{note}</Text>
                     ) : (
-                        <Button id="login" label="log in" variant="link" inert={inert} />
+                        <>
+                            <Button id="login" label="log in" variant="link" disabled focusable={false} inert={inert} />
+                            <Button id="settings" label="settings" variant="link" inert={inert} />
+                        </>
                     )}
                 </Box>
             </Box>
