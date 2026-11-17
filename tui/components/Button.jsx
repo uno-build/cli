@@ -13,10 +13,12 @@ import { line } from "./Frame.jsx"
 // primary: brand fill with a dark label (--brand-solid / --brand-on-solid, never white on #8080FD).
 // secondary: a raised fill.
 // tinted: a brand tint with a light brand label, for actions that belong to a row, like stop.
+// link: its label in --brand-text with no fill, like the actions of pine (+ run, stop): the
+// action of a row, or of a screen where everything else is text.
 // The main action of a screen is primary, the rest secondary.
 // The focus is a dashed box instead, in --brand-ring, inside a tall button, and a bar on each
-// side of a button of one row, which has no room for a box. It shows once a key is pressed (see
-// focus.js): a click gives the focus too, but does not show it.
+// side of a button of one row, which has no room for a box; a link underlines its label. It shows
+// once a key is pressed (see focus.js): a click gives the focus too, but does not show it.
 const LOOKS = {
     primary: {
         idle: { bg: theme.brand.solid, fg: theme.brand.onSolid },
@@ -32,6 +34,11 @@ const LOOKS = {
         idle: { bg: palette.brand[900], fg: palette.brand[200] },
         hover: { bg: palette.brand[800], fg: palette.brand[100] },
         active: { bg: palette.brand[700], fg: palette.brand[50] },
+    },
+    link: {
+        idle: { fg: theme.brand.text },
+        hover: { fg: palette.brand[200] },
+        active: { fg: palette.brand[100] },
     },
 }
 
@@ -96,6 +103,16 @@ export function Button({
     })
 
     const look = LOOKS[variant][pressed ? "active" : hovered ? "hover" : "idle"]
+    if (variant === "link") {
+        // As wide as its label, also in a column, which would stretch it to its width.
+        return (
+            <Box ref={ref} flexShrink={0} alignSelf="flex-start">
+                <Text color={look.fg} underline={showsFocus}>
+                    {label}
+                </Text>
+            </Box>
+        )
+    }
     // --brand-ring is the brand itself, which does not show over the brand fill of a primary
     // button: there the focus takes the colour of the label.
     const ring = variant === "primary" ? look.fg : theme.brand.ring

@@ -7,7 +7,7 @@ import { join } from 'node:path'
 // The list goes in ~/.uno of a home of its own, never in that of the user.
 const home = mkdtempSync(join(tmpdir(), 'uno-recent-'))
 process.env.HOME = home
-const { RECENT_FILE, addRecent, readRecent, removeRecent } = await import('../tui/recent.js')
+const { RECENT_FILE, addRecent, ago, readRecent, removeRecent } = await import('../tui/recent.js')
 after(() => rmSync(home, { recursive: true, force: true }))
 
 const paths = () => readRecent().map((project) => project.path)
@@ -45,4 +45,14 @@ test('a file that cannot be read is an empty list, and the next project starts i
     assert.deepEqual(readRecent(), [])
     addRecent('/projects/a')
     assert.deepEqual(JSON.parse(readFileSync(RECENT_FILE, 'utf8')).map((project) => project.path), ['/projects/a'])
+})
+
+test('when a project was opened reads as words', () => {
+    const now = Date.parse('2026-11-16T12:00:00Z')
+    const opened = (minutes) => ago(new Date(now - minutes * 60_000).toISOString(), now)
+    assert.deepEqual(
+        [0, 5, 59, 60, 23 * 60 + 59, 24 * 60, 3 * 24 * 60].map(opened),
+        ['just now', '5 min ago', '59 min ago', '1 h ago', '23 h ago', 'yesterday', '3 days ago'],
+    )
+    assert.equal(ago(undefined, now), '')
 })

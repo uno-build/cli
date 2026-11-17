@@ -1,7 +1,7 @@
 // The events of the commands as the lines of the logs of the TUI.
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { eventLines, line, resultLines, stepLine } from '../tui/events.js'
+import { durationText, eventLines, line, resultLines, stepLine } from '../tui/events.js'
 
 const text = (shown) => shown.pieces.map((piece) => piece.text).join('')
 
@@ -27,6 +27,11 @@ describe('stepLine', () => {
                 ['error', '✖ Bundling'],
             ],
         )
+    })
+
+    test('a step that ended says how long it took', () => {
+        assert.equal(text(stepLine({ title: 'Bundling', status: 'done', ms: 38 })), '✔ Bundling  38 ms')
+        assert.equal(text(stepLine({ title: 'Bundling', status: 'fail', ms: 4200 })), '✖ Bundling  4.2 s')
     })
 })
 
@@ -129,5 +134,11 @@ describe('resultLines', () => {
     test('a command it does not know, or a result of another shape, shows nothing', () => {
         assert.deepEqual(resultLines('symbolicate', { lines: 2 }, '/game'), [])
         assert.deepEqual(resultLines('bundle', { other: true }, '/game'), [])
+    })
+})
+
+describe('durationText', () => {
+    test('is ms under a second, s with a decimal under a minute, and min and s after', () => {
+        assert.deepEqual([38, 999, 1000, 4240, 59_940, 125_000].map(durationText), ['38 ms', '999 ms', '1.0 s', '4.2 s', '59.9 s', '2 min 5 s'])
     })
 })

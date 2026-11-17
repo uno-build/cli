@@ -2,21 +2,25 @@ import { useRef, useState } from "react"
 import { Box, Text, useBoxMetrics, useFocus, useFocusManager, useInput } from "ink"
 import { useFocusVisible } from "../focus.js"
 import { isInside, useMouse } from "../mouse.js"
+import { ago } from "../recent.js"
 import { palette, theme } from "../theme.js"
-import { Frame } from "./Frame.jsx"
 import { PathLabel } from "./PathLabel.jsx"
 
 const NOT_FOUND = "not found"
 
-// The projects opened before (see recent.js), in a Frame, three rows each on a raised background,
-// the text in the middle one, with a row of the page between them: the path of the folder, with its name in white, and × to take it
-// out of the list; a path that does not fit loses its start. A click on a project opens it, and a
-// click on ×
-// takes it out; the row under the pointer lightens. With focus (Tab), which dashes the frame, ↑ ↓
-// choose a row, which takes the brand tint, Enter opens it and Delete or Backspace take it out.
+// The rows of the list that are not projects: its title and a row under it.
+export const RECENT_TITLE_ROWS = 2
+
+// The projects opened before (see recent.js), like the conversations of pine: under its title, a
+// row each, with the path of the folder, its name in white, when it was opened, in grey, and × to
+// take it out of the list; a path that does not fit loses its start. A click on a project opens
+// it, and a click on × takes it out; the row under the pointer lightens. With focus (Tab), ↑ ↓
+// choose a row, going round, from the first to the last and from the last to the first; the row
+// takes › and the brand tint once a key is pressed (see focus.js), Enter opens it and Delete or
+// Backspace take it out.
 // A project whose folder is gone, or has no uno.config.json, shows as not found: it can only be
 // taken out. rows: how many rows fit, the first ones. inert: no focus, keys nor clicks.
-// projects: [{ path, found }].
+// projects: [{ path, opened, found }].
 export function RecentList({ projects, rows = projects.length, onOpen, onRemove, inert = false, ...box }) {
     const { isFocused } = useFocus({ id: "recent", isActive: !inert })
     const focusVisible = useFocusVisible()
@@ -35,8 +39,8 @@ export function RecentList({ projects, rows = projects.length, onOpen, onRemove,
 
     useInput(
         (_input, key) => {
-            if (key.upArrow) setIndex(Math.max(0, selected - 1))
-            else if (key.downArrow) setIndex(Math.min(shown.length - 1, selected + 1))
+            if (key.upArrow) setIndex((selected - 1 + shown.length) % shown.length)
+            else if (key.downArrow) setIndex((selected + 1) % shown.length)
             else if (key.return) open(shown[selected])
             else if (key.delete || key.backspace) onRemove(shown[selected].path)
         },
@@ -72,34 +76,44 @@ export function RecentList({ projects, rows = projects.length, onOpen, onRemove,
     })
 
     const place = (refs, path) => (node) => (node ? refs.current.set(path, node) : refs.current.delete(path))
+    // When each one was opened, or that it is not found, right-aligned in a column.
+    const notes = shown.map((project) => (project.found ? ago(project.opened) : NOT_FOUND))
+    const notesWidth = Math.max(0, ...notes.map((note) => note.length))
+    // What the path leaves: ›, the note and × with their spaces, and a column at the end.
+    const room = width - 2 - (notesWidth + 2) - 3 - 1
     return (
-        <Frame title="RECENT" dashed={showsFocus} {...box}>
-            <Box ref={listRef} flexDirection="column" gap={1}>
+        <Box flexDirection="column" {...box}>
+            <Box height={RECENT_TITLE_ROWS} flexShrink={0}>
+                <Text color={theme.text.primary} bold>
+                    Recent projects
+                </Text>
+            </Box>
+            <Box ref={listRef} flexDirection="column">
                 {shown.map((project, i) => {
                     const isSelected = showsFocus && i === selected
                     const isHovered = hovered?.path === project.path
-                    // What the padding, ×, "not found" and the gaps leave.
-                    const room = width - 2 - 1 - 2 - (project.found ? 0 : NOT_FOUND.length + 2)
                     return (
                         <Box
                             key={project.path}
                             ref={place(rowRefs, project.path)}
-                            paddingX={1}
-                            paddingY={1}
-                            gap={2}
-                            backgroundColor={isSelected ? palette.brand[950] : isHovered ? palette.ink[700] : theme.bg.raised}
+                            gap={1}
+                            paddingRight={1}
+                            backgroundColor={isSelected ? palette.brand[950] : isHovered ? theme.bg.raised : undefined}
                         >
+                            <Text color={theme.brand.text}>{isSelected ? "›" : " "}</Text>
                             <Box flexGrow={1} flexShrink={1}>
                                 <PathLabel path={project.path} width={room} dim={!project.found} />
                             </Box>
-                            {!project.found && <Text color={theme.text.tertiary}>{NOT_FOUND}</Text>}
-                            <Box ref={place(removeRefs, project.path)} flexShrink={0}>
+                            <Box flexShrink={0} marginLeft={1}>
+                                <Text color={theme.text.tertiary}>{notes[i].padStart(notesWidth)}</Text>
+                            </Box>
+                            <Box ref={place(removeRefs, project.path)} flexShrink={0} marginLeft={1}>
                                 <Text color={isHovered && hovered.remove ? theme.status.danger : theme.text.tertiary}>×</Text>
                             </Box>
                         </Box>
                     )
                 })}
             </Box>
-        </Frame>
+        </Box>
     )
 }

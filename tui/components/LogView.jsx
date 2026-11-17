@@ -4,7 +4,7 @@ import { copyToClipboard } from "../clipboard.js"
 import { useFocusVisible } from "../focus.js"
 import { boxOf, isInside, useMouse } from "../mouse.js"
 import { palette, theme } from "../theme.js"
-import { Frame } from "./Frame.jsx"
+import { Rule } from "./Rule.jsx"
 
 const WHEEL_STEP = 3
 const SELECTION = palette.brand[800]
@@ -20,24 +20,26 @@ const KIND_COLORS = {
     error: theme.status.danger,
 }
 
-// The lines of a log in a Frame with `title` and `right`, in their colours (see events.js),
-// scrolled to the end while new ones arrive, unless the user scrolled up. Only the lines in view
-// are drawn, one row each, cut at the edge: a log has thousands of lines, and Ink lays out and
-// draws every element it is given on each frame.
-// It takes the focus, with Tab or a click, which dashes the frame once a key is pressed (see
-// focus.js): with it, ↑ ↓ scroll a line at a time, and Home and End go to the start and the end.
+// The lines of a log, in their colours (see events.js), under a row with its `title`, in white,
+// its `note` after it, in grey, and `right` on the right, and a line, like the panes of pine.
+// They scroll to the end while new ones arrive, unless the user scrolled up. Only the lines in
+// view are drawn, one row each, cut at the edge: a log has thousands of lines, and Ink lays out
+// and draws every element it is given on each frame.
+// It takes the focus, with Tab or a click, which dashes the line under the title once a key is
+// pressed (see focus.js): with it, ↑ ↓ scroll a line at a time, and Home and End go to the start
+// and the end.
 // Mouse: the wheel over it, a click or a drag on the scrollbar, and a drag over the lines, which
 // selects them and copies them when the button is released: the terminal cannot select while
 // the TUI takes the mouse. Esc or a click lets the selection go.
 // When there are no lines, `empty` shows instead. inert: it takes no focus, keys nor clicks.
 // source: what it shows, like the key of a target; another one starts again at its end.
 // onFocusChange: called with whether it has the focus, for the hints of the screen.
-export function LogView({ lines, empty, title, right, source, inert = false, onFocusChange, ...box }) {
+export function LogView({ lines, empty, title, note, right, source, inert = false, onFocusChange, ...box }) {
     const { isFocused } = useFocus({ id: "logs", isActive: !inert })
     const focusVisible = useFocusVisible()
     const { focus } = useFocusManager()
     useEffect(() => onFocusChange?.(isFocused), [isFocused])
-    const frameRef = useRef(null)
+    const bodyRef = useRef(null)
     const viewportRef = useRef(null)
     const scrollbarRef = useRef(null)
     const draggingRef = useRef(false)
@@ -94,8 +96,7 @@ export function LogView({ lines, empty, title, right, source, inert = false, onF
         else if (row >= height && y < maxOffset) top = y + 1
         if (top !== y) scrollTo(top)
         const line = Math.max(0, Math.min(lines.length - 1, top + Math.max(0, Math.min(height - 1, row))))
-        // The lines start a column in, after the padding.
-        return { line, column: Math.max(0, event.x - box.x - 1) }
+        return { line, column: Math.max(0, event.x - box.x) }
     }
 
     useInput(
@@ -132,7 +133,7 @@ export function LogView({ lines, empty, title, right, source, inert = false, onF
         }
         if (event.type === "down" && event.button === "left") {
             setSelection(null)
-            if (!isInside(frameRef, event)) return
+            if (!isInside(bodyRef, event)) return
             focus("logs")
             if (maxOffset > 0 && isInside(scrollbarRef, event)) {
                 draggingRef.current = true
@@ -145,22 +146,32 @@ export function LogView({ lines, empty, title, right, source, inert = false, onF
             }
             return
         }
-        if (!isInside(frameRef, event)) return
+        if (!isInside(bodyRef, event)) return
         if (event.type === "wheelUp") scrollTo(y - WHEEL_STEP)
         else if (event.type === "wheelDown") scrollTo(y + WHEEL_STEP)
     })
 
+    const shownRight = copied ?? right
     return (
-        <Frame
-            title={title}
-            right={copied ?? right}
-            rightColor={copied ? theme.status.success : undefined}
-            dashed={isFocused && focusVisible}
-            backgroundColor={theme.bg.inset}
-            {...box}
-        >
-            <Box ref={frameRef} flexGrow={1} flexDirection="row">
-                <Box ref={viewportRef} flexGrow={1} flexDirection="column" overflow="hidden" paddingLeft={1}>
+        <Box flexDirection="column" {...box}>
+            <Box height={1} flexShrink={0} justifyContent="space-between" gap={2}>
+                <Box flexShrink={1} overflow="hidden">
+                    <Text wrap="truncate-end">
+                        <Text color={theme.text.primary} bold>
+                            {title}
+                        </Text>
+                        {note && <Text color={theme.text.tertiary}> · {note}</Text>}
+                    </Text>
+                </Box>
+                {shownRight && (
+                    <Box flexShrink={0}>
+                        <Text color={copied ? theme.status.success : theme.text.tertiary}>{shownRight}</Text>
+                    </Box>
+                )}
+            </Box>
+            <Rule dashed={isFocused && focusVisible} />
+            <Box ref={bodyRef} flexGrow={1} flexBasis={0} flexDirection="row" overflow="hidden">
+                <Box ref={viewportRef} flexGrow={1} flexDirection="column" overflow="hidden">
                     {lines.length === 0
                         ? empty
                         : lines
@@ -171,7 +182,7 @@ export function LogView({ lines, empty, title, right, source, inert = false, onF
                     <Scrollbar height={height} offset={y} total={lines.length} active={dragging} />
                 </Box>
             </Box>
-        </Frame>
+        </Box>
     )
 }
 

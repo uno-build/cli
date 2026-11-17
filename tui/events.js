@@ -44,10 +44,21 @@ export function formatBytes(size) {
     return `${value.toFixed(1)} ${units[unit]}`
 }
 
-// A step, as it starts and as it ends: one line, which the runner changes in place.
-export function stepLine({ title, status }) {
-    if (status === "done") return line("success", `✔ ${title}`)
-    if (status === "fail") return line("error", `✖ ${title}`)
+// A time in milliseconds as a log says how long something took: 38 ms, 4.2 s, 2 min 5 s.
+export function durationText(ms) {
+    if (ms < 1000) return `${Math.round(ms)} ms`
+    if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`
+    const seconds = Math.round(ms / 1000)
+    return `${Math.floor(seconds / 60)} min ${seconds % 60} s`
+}
+
+// A step, as it starts and as it ends: one line, which the runner changes in place. Once it ends,
+// like the tool calls of pine: the mark in the colour of how it went, the title in bold, and how
+// long it took, ms, in grey, when the runner timed it.
+export function stepLine({ title, status, ms }) {
+    const took = ms === undefined ? null : muted(`  ${durationText(ms)}`)
+    if (status === "done") return line("success", "✔ ", { text: title, fg: theme.text.primary, bold: true }, took)
+    if (status === "fail") return line("error", "✖ ", { text: title, bold: true }, took)
     return line("note", `… ${title}`)
 }
 

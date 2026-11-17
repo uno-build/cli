@@ -27,7 +27,8 @@ function optionsOf(arg, answers) {
 // of the TUI: the ones answered stay above, with their answer, like on the command line. A
 // question with options is a select; one without is a text, with its default in grey. Esc goes
 // back a question, or closes the dialog from the first one. onSubmit gets the answers.
-// title and note name the dialog and the command, like RUN and uno run.
+// title and note name the dialog and the command, like Run and uno run, in its first row: the
+// dialog is a box over the screen, like the menus of pine, with nothing in its line.
 // prepare: what a question needs before it is asked, by its name, as { text, run }: run, async,
 // is called with the answers above it each time the dialog reaches it, with text and three dots
 // meanwhile.
@@ -100,16 +101,15 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
             left={Math.max(0, Math.floor((columns - width) / 2))}
             top={Math.max(0, Math.floor((rows - (height || 14)) / 2))}
         >
-            <Frame
-                title={title}
-                right={note}
-                titleColor={theme.text.primary}
-                borderColor={theme.border.strong}
-                backgroundColor={theme.bg.overlay}
-                lineBackground={theme.bg.overlay}
-                flexGrow={1}
-            >
+            <Frame borderColor={theme.border.strong} backgroundColor={theme.bg.page} flexGrow={1}>
                 <Box flexDirection="column" paddingX={2} paddingY={1} gap={1}>
+                    <Box justifyContent="space-between" gap={2}>
+                        <Text color={theme.text.primary} bold>
+                            {title}
+                        </Text>
+                        <Text color={theme.text.tertiary}>{note}</Text>
+                    </Box>
+
                     {order.map((name) => (
                         <Answered key={name} ARGS={ARGS} gutter={gutter} name={name} answers={answers} />
                     ))}
@@ -157,15 +157,12 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
     )
 }
 
-// The badge of a question, right-aligned in a gutter as wide as the widest: grey while it is
-// asked, green once answered.
+// The badge of a question, right-aligned in a gutter as wide as the widest, as text with no fill,
+// like the labels of pine: in the brand while it is asked, grey once answered.
 function Badge({ ARGS, gutter, name, done }) {
     const label = (ARGS[name].badge ?? name).padStart(gutter)
     return (
-        <Text
-            backgroundColor={done ? theme.status.successBg : theme.border.strong}
-            color={done ? theme.status.success : theme.text.primary}
-        >
+        <Text color={done ? theme.text.tertiary : theme.brand.text} bold={!done}>
             {` ${label} `}
         </Text>
     )

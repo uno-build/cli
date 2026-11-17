@@ -181,10 +181,13 @@ export class Runner extends EventEmitter {
         const event = parseEvent(text)
         if (!event) return this.#push(target, text, "out")
         if (event.type === "step") {
-            // A step is one line, which changes when it ends.
+            // A step is one line, which changes when it ends, with how long it took since it started.
             const shown = target.steps.get(event.id)
-            if (shown && event.status !== "start") Object.assign(shown, this.#styled(stepLine(event)))
-            else target.steps.set(event.id, this.#add(target, stepLine(event)))
+            if (shown && event.status !== "start") {
+                Object.assign(shown, this.#styled(stepLine({ ...event, ms: Date.now() - shown.started })))
+            } else {
+                target.steps.set(event.id, Object.assign(this.#add(target, stepLine(event)), { started: Date.now() }))
+            }
             return
         }
         if (event.type === "result") {

@@ -4,29 +4,32 @@ import { useFocusVisible } from "../focus.js"
 import { isInside, useMouse } from "../mouse.js"
 import { palette, theme } from "../theme.js"
 import { Button } from "./Button.jsx"
-import { Frame } from "./Frame.jsx"
 
-// The dot of each status of a target (see Runner), and the button it shows: Stop while it runs,
-// Start once stopped or exited, and Retry once failed. Stopping shows a word instead.
-const STATUS = {
-    running: { dot: theme.status.success, action: "stop", label: "Stop" },
-    stopping: { dot: theme.status.warning, text: "stopping…", color: theme.text.tertiary },
-    stopped: { dot: theme.text.disabled, action: "start", label: "Start" },
-    exited: { dot: theme.text.disabled, action: "start", label: "Start" },
-    failed: { dot: theme.status.danger, action: "start", label: "Retry" },
+// Each status of a target (see Runner): the colour of its dot, the word for it and its colour,
+// and the action it shows: stop while it runs, start once stopped or exited, and retry once
+// failed. Stopping has none.
+export const STATUS = {
+    running: { dot: theme.status.success, word: "running", color: theme.status.success, action: "stop", label: "stop" },
+    stopping: { dot: theme.status.warning, word: "stopping…", color: theme.status.warning },
+    stopped: { dot: theme.text.disabled, word: "stopped", color: theme.text.tertiary, action: "start", label: "start" },
+    exited: { dot: theme.text.disabled, word: "exited", color: theme.text.tertiary, action: "start", label: "start" },
+    failed: { dot: theme.status.danger, word: "failed", color: theme.status.danger, action: "start", label: "retry" },
 }
 
-// The targets that were run, like the list of recent projects (see RecentList): three rows each
-// on a raised background, the text in the middle one, with a row of the page between them. The
-// selected one, whose log shows, has the brand tint, and the one under the pointer lightens. A
-// click on a target selects it, and so do ↑ ↓ with focus (Tab), which dashes the frame.
-// The button of the selected target (Stop, Start or Retry) is the next stop of Tab, kept here
-// instead of in each button: Ink goes through what takes focus in the order it showed up, so a
-// button that shows when a target starts would come last, after the log. With it, Enter or Space
-// press it, and a click on any of them presses its own. inert: no focus, keys nor clicks.
+// The targets that were run, like the conversations of pine: two rows each, with a row between
+// them. The first has the dot of its status, its name, and its action on the right (stop, start
+// or retry, see STATUS); the second, its kind and its status, in grey. The selected one, whose log
+// shows, has › and a raised background, which takes the brand tint while the list has the focus
+// (Tab) and a key was pressed (see focus.js), and the one under the pointer lightens. A click on a
+// target selects it, and so do ↑ ↓ with focus, which go round, from the first to the last and from
+// the last to the first. With no targets there is nothing to show, and it takes no focus.
+// The action of the selected target is the next stop of Tab, kept here instead of in each button:
+// Ink goes through what takes focus in the order it showed up, so a button that shows when a
+// target starts would come last, after the log. With it, Enter or Space press it, and a click on
+// any of them presses its own. inert: no focus, keys nor clicks.
 export function DeviceList({ targets, selected, onSelect, onStop, onStart, inert = false }) {
     const id = useId()
-    const { isFocused } = useFocus({ id, isActive: !inert })
+    const { isFocused } = useFocus({ id, isActive: !inert && targets.length > 0 })
     const index = targets.findIndex((target) => target.key === selected)
     const action = STATUS[targets[index]?.status]?.action
     const button = useFocus({ id: `${id}:action`, isActive: !inert && Boolean(action) })
@@ -43,10 +46,14 @@ export function DeviceList({ targets, selected, onSelect, onStop, onStart, inert
 
     const press = (target) => (STATUS[target.status].action === "stop" ? onStop : onStart)(target.key)
 
+    // The target `by` rows from the selected one, going round. There is always one selected while
+    // there are targets: the last one run, if none was chosen (see ProjectScreen).
+    const around = (by) => targets[(index + by + targets.length) % targets.length].key
+
     useInput(
         (_input, key) => {
-            if (key.upArrow && index > 0) onSelect(targets[index - 1].key)
-            else if (key.downArrow && index < targets.length - 1) onSelect(targets[index + 1].key)
+            if (key.upArrow) onSelect(around(-1))
+            else if (key.downArrow) onSelect(around(1))
         },
         { isActive: isFocused && !inert },
     )
@@ -76,52 +83,54 @@ export function DeviceList({ targets, selected, onSelect, onStop, onStart, inert
         }
     })
 
+    if (targets.length === 0) return null
     return (
-        <Frame dashed={showsFocus} flexGrow={1}>
-            <Box flexDirection="column" flexGrow={1} gap={1}>
-                {targets.length === 0 ? (
-                    <Box paddingX={1}>
-                        <Text color={theme.text.disabled}>Nothing running</Text>
-                    </Box>
-                ) : (
-                    targets.map((target) => {
-                        const status = STATUS[target.status]
-                        const isSelected = target.key === selected
-                        return (
-                            <Box
-                                key={target.key}
-                                ref={(node) => (node ? rowRefs.current.set(target.key, node) : rowRefs.current.delete(target.key))}
-                                flexShrink={0}
-                                paddingX={1}
-                                paddingY={1}
-                                gap={1}
-                                backgroundColor={
-                                    isSelected ? palette.brand[950] : hovered === target.key ? palette.ink[700] : theme.bg.raised
-                                }
-                            >
-                                <Text color={status.dot}>•</Text>
-                                <Box flexGrow={1} flexShrink={1}>
-                                    <Text color={theme.text.primary} bold={isSelected} wrap="truncate-end">
-                                        {target.label}
-                                    </Text>
-                                </Box>
-                                {status.action ? (
-                                    <Button
-                                        label={status.label}
-                                        variant="tinted"
-                                        focusable={false}
-                                        focused={isSelected && button.isFocused}
-                                        inert={inert}
-                                        onPress={() => press(target)}
-                                    />
-                                ) : (
-                                    <Text color={status.color}>{status.text}</Text>
-                                )}
+        <Box flexDirection="column" flexShrink={0} gap={1}>
+            {targets.map((target) => {
+                const status = STATUS[target.status]
+                const isSelected = target.key === selected
+                const background = isSelected
+                    ? showsFocus
+                        ? palette.brand[950]
+                        : theme.bg.overlay
+                    : hovered === target.key
+                      ? theme.bg.raised
+                      : undefined
+                return (
+                    <Box
+                        key={target.key}
+                        ref={(node) => (node ? rowRefs.current.set(target.key, node) : rowRefs.current.delete(target.key))}
+                        flexDirection="column"
+                        flexShrink={0}
+                        backgroundColor={background}
+                    >
+                        <Box gap={1} paddingRight={1}>
+                            <Text color={theme.brand.text}>{isSelected ? "›" : " "}</Text>
+                            <Text color={status.dot}>•</Text>
+                            <Box flexGrow={1} flexShrink={1}>
+                                <Text color={theme.text.primary} bold={isSelected} wrap="truncate-end">
+                                    {target.label}
+                                </Text>
                             </Box>
-                        )
-                    })
-                )}
-            </Box>
-        </Frame>
+                            {status.action && (
+                                <Button
+                                    label={status.label}
+                                    variant="link"
+                                    focusable={false}
+                                    focused={isSelected && button.isFocused}
+                                    inert={inert}
+                                    onPress={() => press(target)}
+                                />
+                            )}
+                        </Box>
+                        <Box paddingLeft={4}>
+                            <Text color={theme.text.tertiary} wrap="truncate-end">
+                                {target.detail} · {status.word}
+                            </Text>
+                        </Box>
+                    </Box>
+                )
+            })}
+        </Box>
     )
 }

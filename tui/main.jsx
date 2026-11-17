@@ -6,21 +6,21 @@
 //   node --import ./tui/jsx.js tui/main.jsx [project folder]
 //   npm run tui -- <project folder>      (the folder npm runs in, without one)
 import { existsSync } from "node:fs"
-import { join, resolve } from "node:path"
+import { basename, join, resolve } from "node:path"
 import { useEffect, useMemo, useState } from "react"
 import { Box, Text, render, useApp, useFocusManager, useInput, useWindowSize } from "ink"
 import { ARGS as CREATE_ARGS } from "../commands/create/args.mjs"
 import { ARGS as RUN_ARGS, findDevice, setDevices } from "../commands/run/args.mjs"
 import { Button } from "./components/Button.jsx"
-import { DeviceList } from "./components/DeviceList.jsx"
+import { DeviceList, STATUS } from "./components/DeviceList.jsx"
 import { Image } from "./components/Image.jsx"
 import { LogView } from "./components/LogView.jsx"
 import { PathLabel } from "./components/PathLabel.jsx"
-import { LOGO_SIZE } from "./components/Logo.jsx"
-// The logo and its letters are out for now; to bring them back, see Header and NoProjectScreen.
-// import { Letters, Logo } from "./components/Logo.jsx"
+// The logo is out for now; to bring it back, see NoProjectScreen.
+// import { LOGO_SIZE, Logo } from "./components/Logo.jsx"
 import { QuestionsDialog } from "./components/QuestionsDialog.jsx"
-import { RecentList } from "./components/RecentList.jsx"
+import { RECENT_TITLE_ROWS, RecentList } from "./components/RecentList.jsx"
+import { Rule, VerticalRule } from "./components/Rule.jsx"
 import { Tab } from "./components/Tab.jsx"
 import { FocusVisibility } from "./focus.js"
 import { MouseContext, createMouseInput } from "./mouse.js"
@@ -103,57 +103,70 @@ function App() {
     )
 }
 
-// The header of both screens: the tabs, Local and Cloud, and `children` on the right, like the
-// folder of the project. Four rows high, with its line.
+// The header of both screens, like that of pine: a row with uno and the tabs, Local and Cloud,
+// and `children` on the right, like the folder of the project, and a line under it.
 // disabled: the tabs show, greyed, but cannot be used, where there is no project to run.
-const HEADER_ROWS = 4
+const HEADER_ROWS = 2
+// The columns of the header that are not the path on the right: uno, the tabs and the spaces.
+const HEADER_COLUMNS = 28
 function Header({ tab, onTab, inert = false, disabled = false, children }) {
     return (
-        <Box
-            flexShrink={0}
-            justifyContent="space-between"
-            alignItems="center"
-            borderStyle="single"
-            borderTop={false}
-            borderLeft={false}
-            borderRight={false}
-            borderColor={theme.border.default}
-            borderBackgroundColor={theme.bg.page}
-        >
-            {/* The tabs keep their width; what is on the right is cut to what they leave. */}
-            <Box flexShrink={0}>
-                {/* The letters of the logo, left of the tabs, parted from them by a line. With them,
-                    the path of ProjectScreen fits in columns - 59 instead of columns - 40.
-                <Box
-                    paddingX={2}
-                    borderStyle="single"
-                    borderTop={false}
-                    borderBottom={false}
-                    borderLeft={false}
-                    borderColor={theme.border.default}
-                    borderBackgroundColor={theme.bg.page}
-                >
-                    <Letters />
+        <Box flexShrink={0} flexDirection="column">
+            <Box height={1} paddingX={2} justifyContent="space-between" gap={2}>
+                {/* The tabs keep their width; what is on the right is cut to what they leave. */}
+                <Box flexShrink={0} gap={1}>
+                    <Box marginRight={1}>
+                        <Text color={theme.brand.text} bold>
+                            uno
+                        </Text>
+                    </Box>
+                    <Tab label="Local" active={tab === "local"} onSelect={() => onTab("local")} inert={inert} disabled={disabled} />
+                    <Tab label="Cloud" active={tab === "cloud"} onSelect={() => onTab("cloud")} inert={inert} disabled={disabled} />
                 </Box>
-                */}
-                <Tab symbol="▣" label="Local" active={tab === "local"} onSelect={() => onTab("local")} inert={inert} disabled={disabled} />
-                <Tab symbol="☁" label="Cloud" active={tab === "cloud"} onSelect={() => onTab("cloud")} inert={inert} disabled={disabled} />
+                <Box flexShrink={1} overflow="hidden">
+                    {children}
+                </Box>
             </Box>
-            <Box paddingX={2} flexShrink={1}>
-                {children}
+            <Rule marginX={1} />
+        </Box>
+    )
+}
+
+// The bottom of both screens, like that of pine: a line, and under it what is in view on the left,
+// cut to what the keys on the right leave, as parts with a dot between them.
+const FOOTER_ROWS = 2
+function StatusBar({ parts, hints }) {
+    const shown = parts.filter(Boolean)
+    return (
+        <Box flexShrink={0} flexDirection="column">
+            <Rule marginX={1} />
+            <Box height={1} paddingX={2} justifyContent="space-between" gap={3}>
+                <Box flexShrink={1} overflow="hidden">
+                    <Text wrap="truncate-end">
+                        {shown.map((part, i) => (
+                            <Text key={i}>
+                                {i > 0 && <Text color={theme.text.disabled}> · </Text>}
+                                {part}
+                            </Text>
+                        ))}
+                    </Text>
+                </Box>
+                <Box flexShrink={0} gap={3}>
+                    {hints}
+                </Box>
             </Box>
         </Box>
     )
 }
 
-// The rows of the start, without a project: Create new project.
-const START_ROWS = 3
-const CREATE_LABEL = "Create new project"
+// The rows of the start, without a project: + create new project.
+const START_ROWS = 1
+const CREATE_LABEL = "+ create new project"
 
-// Whether the logo fits over the start, with two rows under it, between the header and the hint at
-// the bottom, with a row above and below.
+// Whether the logo fits over the start, with two rows under it, between the header and the bottom,
+// with a row above and below.
 // const fitsLogo = (columns, rows) =>
-//     columns >= LOGO_SIZE.columns + 4 && rows >= HEADER_ROWS + LOGO_SIZE.rows + 2 + START_ROWS + 1 + 2
+//     columns >= LOGO_SIZE.columns + 4 && rows >= HEADER_ROWS + LOGO_SIZE.rows + 2 + START_ROWS + 2 + FOOTER_ROWS
 
 // The projects opened before, each with whether it is still there.
 const recentProjects = (list) => list.map((project) => ({ ...project, found: isProject(project.path) }))
@@ -171,13 +184,13 @@ function NoProjectScreen({ dir, quitting, onQuit, onOpen }) {
     const [recent, setRecent] = useState(() => recentProjects(readRecent()))
     const inert = mode !== "idle" || quitting
 
-    // As many of them as fit over Create new project, with a row between, and a row above and below.
-    // The list takes four rows each, three and the one between, but for the last, and its frame.
-    const free = rows - HEADER_ROWS - 1 - START_ROWS - 1 - 2
-    const recentRows = Math.min(recent.length, Math.max(0, Math.floor((free - 1) / 4)))
-    const recentHeight = 4 * recentRows + 1
-    // The width of the list, and of Create new project under it.
-    const startWidth = Math.min(40, columns - 4)
+    // As many of them as fit over + create new project, with a row between, and a row above and
+    // below: a row each, under the title of the list (see RecentList).
+    const body = rows - HEADER_ROWS - FOOTER_ROWS
+    const recentRows = Math.min(recent.length, Math.max(0, body - 2 - RECENT_TITLE_ROWS - 1 - START_ROWS))
+    const recentHeight = RECENT_TITLE_ROWS + recentRows
+    // The width of the list, and of + create new project under it.
+    const startWidth = Math.min(64, columns - 4)
 
     useInput((input) => {
         if (!inert && input === "q") onQuit()
@@ -207,9 +220,9 @@ function NoProjectScreen({ dir, quitting, onQuit, onOpen }) {
     // const content = START_ROWS + (logo ? LOGO_SIZE.rows + 2 : 0)
     // Centred, an odd number of rows left over would put the start at half a row, which Ink rounds
     // down for the text and up for the boxes, so they come out a row closer or further apart: the
-    // odd one goes at the bottom. Around the content are the header and the row of the hint.
+    // odd one goes at the bottom. Around the content are the header and the bottom.
     const content = START_ROWS + (recentRows > 0 ? recentHeight + 1 : 0)
-    const odd = (rows - HEADER_ROWS - 1 - content) % 2
+    const odd = (body - content) % 2
     return (
         <Box width={columns} height={rows} flexDirection="column" backgroundColor={theme.bg.page}>
             <Header disabled>
@@ -221,18 +234,12 @@ function NoProjectScreen({ dir, quitting, onQuit, onOpen }) {
                 <Box flexGrow={1} flexBasis={0} flexDirection="column" paddingX={2} paddingY={1} gap={1} overflow="hidden">
                     <LogView
                         source="create"
-                        title="CREATE"
-                        right={target ? `${target.label} (${target.detail})` : undefined}
+                        title={target?.label ?? "Create"}
+                        note={target?.detail}
                         lines={target?.lines ?? []}
                         flexGrow={1}
                     />
-                    <Box flexShrink={0} justifyContent="center">
-                        {failed ? (
-                            <Button id="back" label="Back" tall autoFocus onPress={() => setMode("idle")} />
-                        ) : (
-                            <Text color={theme.text.tertiary}>Creating the project…</Text>
-                        )}
-                    </Box>
+                    {failed && <Button id="back" label="‹ back" variant="link" autoFocus onPress={() => setMode("idle")} />}
                 </Box>
             ) : (
                 <Box
@@ -262,27 +269,31 @@ function NoProjectScreen({ dir, quitting, onQuit, onOpen }) {
                             flexShrink={0}
                         />
                     )}
-                    {/* As wide as the projects of the list over it, inside its frame, or else as the
-                        logo, which sits over it when it shows, if its label fits. */}
-                    <Box width={recentRows > 0 ? startWidth - 2 : Math.max(LOGO_SIZE.columns, CREATE_LABEL.length + 6)}>
-                        <Button
-                            id="create"
-                            label={CREATE_LABEL}
-                            variant="primary"
-                            tall
-                            grow
-                            inert={inert}
-                            onPress={() => setMode("dialog")}
-                        />
+                    {/* Under the list, in line with the paths of its projects, after their ›. */}
+                    <Box width={recentRows > 0 ? startWidth : undefined} paddingLeft={recentRows > 0 ? 2 : 0}>
+                        <Button id="create" label={CREATE_LABEL} variant="link" inert={inert} onPress={() => setMode("dialog")} />
                     </Box>
                 </Box>
             )}
 
-            {/* The row stays while the dialog is open, empty, so nothing moves under it. */}
-            <Box flexShrink={0} height={1} paddingX={2} gap={3}>
-                {quitting ? (
-                    <Text color={theme.status.warning}>Closing…</Text>
-                ) : (
+            {/* The hints are left out while the dialog is open, and the row stays, so nothing moves. */}
+            <StatusBar
+                parts={
+                    quitting
+                        ? [<Text color={theme.status.warning}>Closing…</Text>]
+                        : [
+                              <PathLabel path={dir} width={Math.max(10, Math.floor(columns / 2))} />,
+                              mode !== "creating" ? (
+                                  <Text color={theme.text.tertiary}>no project</Text>
+                              ) : failed ? (
+                                  <Text color={theme.status.danger}>could not create {target.label}</Text>
+                              ) : (
+                                  <Text color={theme.text.tertiary}>creating {target?.label}…</Text>
+                              ),
+                          ]
+                }
+                hints={
+                    !quitting &&
                     mode === "idle" && (
                         <>
                             {recentRows > 0 && <Hint keys="enter">open</Hint>}
@@ -291,13 +302,13 @@ function NoProjectScreen({ dir, quitting, onQuit, onOpen }) {
                             <Hint keys="q">quit</Hint>
                         </>
                     )
-                )}
-            </Box>
+                }
+            />
 
             {mode === "dialog" && (
                 <QuestionsDialog
                     ARGS={CREATE_ARGS}
-                    title="CREATE"
+                    title="Create"
                     note="uno create"
                     onSubmit={create}
                     onCancel={() => setMode("idle")}
@@ -307,7 +318,7 @@ function NoProjectScreen({ dir, quitting, onQuit, onOpen }) {
     )
 }
 
-// A project: its log and the targets it runs, with Run, and the Cloud tab.
+// A project: its log and the targets it runs, with + run, and the Cloud tab.
 function ProjectScreen({ dir, quitting, onQuit }) {
     const { columns, rows } = useWindowSize()
     const { focus } = useFocusManager()
@@ -331,7 +342,7 @@ function ProjectScreen({ dir, quitting, onQuit }) {
         else if (input === "s" && tab === "local" && current && current.status !== "stopping") runner.start(current)
     })
 
-    // Back from the dialog, the focus goes back to Run.
+    // Back from the dialog, the focus goes back to + run.
     useEffect(() => {
         if (!dialog) focus("run")
     }, [dialog])
@@ -344,19 +355,18 @@ function ProjectScreen({ dir, quitting, onQuit }) {
     }
 
     const activeCount = [...Runner.all].reduce((count, runner) => count + runner.active.length, 0)
+    const status = current && STATUS[current.status]
     return (
         <Box width={columns} height={rows} flexDirection="column" backgroundColor={theme.bg.page}>
             <Header tab={tab} onTab={setTab} inert={inert}>
-                <PathLabel path={dir} width={Math.max(10, columns - 40)} />
+                <PathLabel path={dir} width={Math.max(10, columns - HEADER_COLUMNS)} />
             </Header>
 
             {tab === "local" ? (
-                <Box flexGrow={1} flexBasis={0} flexDirection="row" paddingX={2} paddingY={1} gap={2} overflow="hidden">
-                    {/* What runs, on the left, and the log of the one selected in it on the right.
-                        It ends a row above the logs: their bottom line runs through the middle of
-                        its row, so the Run button lines up with the dark inside of the logs, which
-                        ends above that row, instead of sticking out half a row below the line. */}
-                    <Box width={SIDE_COLUMN} flexShrink={0} flexDirection="column" gap={1} marginBottom={1}>
+                <Box flexGrow={1} flexBasis={0} flexDirection="row" paddingX={2} paddingY={1} overflow="hidden">
+                    {/* What runs, on the left, and the log of the one selected in it on the right,
+                        with a line between them. + run is in line with the dots of the list. */}
+                    <Box width={SIDE_COLUMN} flexShrink={0} flexDirection="column" gap={1}>
                         <DeviceList
                             targets={targets}
                             selected={current?.key}
@@ -365,24 +375,17 @@ function ProjectScreen({ dir, quitting, onQuit }) {
                             onStart={(key) => runner.start(runner.targets.get(key))}
                             inert={inert}
                         />
-                        <Box>
-                            <Button
-                                id="run"
-                                label="Run"
-                                variant="primary"
-                                grow
-                                tall
-                                autoFocus
-                                inert={inert}
-                                onPress={() => setDialog(true)}
-                            />
+                        <Box paddingLeft={2}>
+                            <Button id="run" label="+ run" variant="link" autoFocus inert={inert} onPress={() => setDialog(true)} />
                         </Box>
                     </Box>
 
+                    <VerticalRule marginX={2} />
+
                     <LogView
                         source={current?.key}
-                        title="LOGS"
-                        right={current ? `${current.label} (${current.detail})` : undefined}
+                        title={current ? current.label : "Logs"}
+                        note={current?.detail}
                         lines={current?.lines ?? []}
                         empty={<NothingRunning />}
                         inert={inert}
@@ -394,31 +397,40 @@ function ProjectScreen({ dir, quitting, onQuit }) {
                 <ComingSoon />
             )}
 
-            <Box flexShrink={0} paddingX={2} gap={3}>
-                {quitting ? (
-                    <Text color={theme.status.warning}>
-                        {activeCount ? `Stopping ${activeCount} app${activeCount === 1 ? "" : "s"}…` : "Closing…"}
-                    </Text>
-                ) : (
-                    <>
-                        {tab === "local" && <Hint keys="r">run</Hint>}
-                        {tab === "local" && current && current.status !== "stopping" && (
-                            <Hint keys="s">
-                                {current.status === "running" ? "stop" : current.status === "failed" ? "retry" : "start"}
-                            </Hint>
-                        )}
-                        {tab === "local" && current && logFocused && <Hint keys="arrows">scroll</Hint>}
-                        {tab === "local" && current && <Hint keys="drag">copy</Hint>}
-                        <Hint keys="tab">focus</Hint>
-                        <Hint keys="q">quit</Hint>
-                    </>
-                )}
-            </Box>
+            <StatusBar
+                parts={
+                    quitting
+                        ? [
+                              <Text color={theme.status.warning}>
+                                  {activeCount ? `Stopping ${activeCount} app${activeCount === 1 ? "" : "s"}…` : "Closing…"}
+                              </Text>,
+                          ]
+                        : [
+                              <Text color={theme.text.primary} bold>
+                                  {basename(dir)}
+                              </Text>,
+                              tab === "local" && current && <Text color={theme.text.secondary}>{current.label}</Text>,
+                              tab === "local" && status && <Text color={status.color}>{status.word}</Text>,
+                          ]
+                }
+                hints={
+                    !quitting && (
+                        <>
+                            {tab === "local" && <Hint keys="r">run</Hint>}
+                            {tab === "local" && status?.action && <Hint keys="s">{status.label}</Hint>}
+                            {tab === "local" && current && logFocused && <Hint keys="arrows">scroll</Hint>}
+                            {tab === "local" && current && <Hint keys="drag">copy</Hint>}
+                            <Hint keys="tab">focus</Hint>
+                            <Hint keys="q">quit</Hint>
+                        </>
+                    )
+                }
+            />
 
             {dialog && (
                 <QuestionsDialog
                     ARGS={RUN_ARGS}
-                    title="RUN"
+                    title="Run"
                     note="uno run"
                     prepare={RUN_PREPARE}
                     onSubmit={start}
@@ -435,7 +447,7 @@ function NothingRunning() {
         <Box flexDirection="column" flexGrow={1} alignItems="center" justifyContent="center" gap={1}>
             <Text color={theme.text.secondary}>Nothing is running</Text>
             <Text color={theme.text.tertiary}>
-                <Text color={theme.text.secondary}>r</Text> or <Text color={theme.text.secondary}>Run</Text> starts the app
+                <Text color={theme.text.secondary}>r</Text> or <Text color={theme.brand.text}>+ run</Text> starts the app
             </Text>
         </Box>
     )
