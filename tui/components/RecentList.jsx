@@ -7,20 +7,24 @@ import { palette, theme } from "../theme.js"
 import { PathLabel } from "./PathLabel.jsx"
 
 const NOT_FOUND = "not found"
+// The columns the path keeps after the name of its project, which is cut to leave them.
+const MIN_PATH = 12
 
 // The rows of the list that are not projects: its title and a row under it.
 export const RECENT_TITLE_ROWS = 2
 
 // The projects opened before (see recent.js), like the conversations of pine: under its title, a
-// row each, with the path of the folder, its name in white, when it was opened, in grey, and × to
-// take it out of the list; a path that does not fit loses its start. A click on a project opens
+// row each, with the name of the project in white and the path of its folder in grey, or the path
+// alone, with the name of the folder in white, for a project without a name in its uno.config.json,
+// when it was opened, in grey, and × to take it out of the list; a path that does not fit loses its
+// start, and a name that leaves it no room is cut at the end. A click on a project opens
 // it, and a click on × takes it out; the row under the pointer lightens. With focus (Tab), ↑ ↓
 // choose a row, going round, from the first to the last and from the last to the first; the row
 // takes › and the brand tint once a key is pressed (see focus.js), Enter opens it and Delete or
 // Backspace take it out.
 // A project whose folder is gone, or has no uno.config.json, shows as not found: it can only be
 // taken out. rows: how many rows fit, the first ones. inert: no focus, keys nor clicks.
-// projects: [{ path, opened, found }].
+// projects: [{ path, opened, found, name }].
 export function RecentList({ projects, rows = projects.length, onOpen, onRemove, inert = false, ...box }) {
     const { isFocused } = useFocus({ id: "recent", isActive: !inert })
     const focusVisible = useFocusVisible()
@@ -101,8 +105,20 @@ export function RecentList({ projects, rows = projects.length, onOpen, onRemove,
                             backgroundColor={isSelected ? palette.brand[950] : isHovered ? theme.bg.raised : undefined}
                         >
                             <Text color={theme.brand.text}>{isSelected ? "›" : " "}</Text>
-                            <Box flexGrow={1} flexShrink={1}>
-                                <PathLabel path={project.path} width={room} dim={!project.found} />
+                            {project.name && (
+                                <Box flexShrink={0} maxWidth={Math.max(1, room - 2 - MIN_PATH)}>
+                                    <Text color={theme.text.primary} bold wrap="truncate-end">
+                                        {project.name}
+                                    </Text>
+                                </Box>
+                            )}
+                            <Box flexGrow={1} flexShrink={1} marginLeft={project.name ? 1 : 0}>
+                                <PathLabel
+                                    path={project.path}
+                                    width={project.name ? room - Math.min(project.name.length, Math.max(1, room - 2 - MIN_PATH)) - 2 : room}
+                                    dim={!project.found}
+                                    muted={Boolean(project.name)}
+                                />
                             </Box>
                             <Box flexShrink={0} marginLeft={1}>
                                 <Text color={theme.text.tertiary}>{notes[i].padStart(notesWidth)}</Text>

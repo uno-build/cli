@@ -10,36 +10,15 @@
 // account in Xcode, --identity or --identity-p12 and --profile sign it instead.
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { defineArgs, firstAsFlag, parseFlags, resolveArgs, run } from '../lib/args.js'
+import { firstAsFlag, parseFlags, resolveArgs, run } from '../lib/args.js'
 import { forward } from '../lib/output.js'
-import { asFlags, CONFIG_ARG, signingArgs, teamId } from './build/ios/args.mjs'
+import { ARGS } from './build/args.mjs'
+import { asFlags, teamId } from './build/ios/args.mjs'
 
 const BUILDERS = join(dirname(fileURLToPath(import.meta.url)), 'build')
 
-export const ARGS = defineArgs({
-    platform: {
-        badge: 'platform',
-        description: 'Which platform should we build?',
-        options: [
-            { value: 'ios', label: 'iOS' },
-            { value: 'android', label: 'Android' },
-            { value: 'web', label: 'Web' },
-        ],
-        default: 'ios',
-    },
-    target: {
-        badge: 'target',
-        description: 'Where should it run?',
-        options: [
-            { value: 'simulator', label: 'Simulator' },
-            { value: 'device', label: 'Device' },
-        ],
-        default: 'simulator',
-        when: (args) => args.platform === 'ios',
-    },
-    ...signingArgs((args) => args.target === 'device'),
-    config: CONFIG_ARG,
-})
+// The questions live in build/args.mjs, which the TUI asks too.
+export { ARGS }
 
 async function main() {
     const flags = parseFlags(ARGS, {

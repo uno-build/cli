@@ -5,14 +5,16 @@
 //
 //   node --import ./tui/jsx.js tui/main.jsx [project folder]
 //   npm run tui -- <project folder>      (the folder npm runs in, without one)
+import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Box, Text, render, useApp, useBoxMetrics, useFocusManager, useInput, useWindowSize } from "ink"
+import { ARGS as BUILD_ARGS } from "../commands/build/args.mjs"
 import { ARGS as CREATE_ARGS } from "../commands/create/args.mjs"
 import { ARGS as RUN_ARGS, findDevice, setDevices } from "../commands/run/args.mjs"
 import { Button } from "./components/Button.jsx"
-import { DeviceList, STATUS } from "./components/DeviceList.jsx"
+import { BUILD_STATUS, DeviceList, STATUS } from "./components/DeviceList.jsx"
 import { Image } from "./components/Image.jsx"
 import { LogView } from "./components/LogView.jsx"
 import { PathLabel } from "./components/PathLabel.jsx"
@@ -24,7 +26,7 @@ import { Rule, VerticalRule } from "./components/Rule.jsx"
 import { Tab } from "./components/Tab.jsx"
 import { FocusVisibility } from "./focus.js"
 import { MouseContext, createMouseInput } from "./mouse.js"
-import { addRecent, readRecent, removeRecent } from "./recent.js"
+import { addRecent, projectName, readRecent, removeRecent } from "./recent.js"
 import { Runner, findDevices, useTargets } from "./runner.js"
 import { theme } from "./theme.js"
 
@@ -42,19 +44,28 @@ const isProject = (dir) => existsSync(join(dir, "uno.config.json"))
 // that holds it when that is a project, so that a new project goes next to it.
 const HOME_DIR = isProject(START_DIR) ? dirname(START_DIR) : START_DIR
 
-// What the screen of a project asks before closing while it runs apps: whether to stop them, as
-// a question of the dialog (see QuestionsDialog).
-const closeArgs = (count) => ({
-    close: {
-        badge: "close",
-        description: `${count} app${count === 1 ? " is" : "s are"} running`,
-        options: [
-            { value: "stop", label: `Stop ${count === 1 ? "it" : "them"} and close` },
-            { value: "stay", label: "Cancel" },
-        ],
-        default: "stay",
-    },
-})
+// How many apps and builds, as words: 1 app, 2 apps and 1 build.
+const countText = ({ apps, builds }) =>
+    [apps && `${apps} app${apps === 1 ? "" : "s"}`, builds && `${builds} build${builds === 1 ? "" : "s"}`]
+        .filter(Boolean)
+        .join(" and ")
+
+// What the screen of a project asks before closing while it runs apps or builds: whether to stop
+// them, as a question of the dialog (see QuestionsDialog). counts: { apps, builds }.
+const closeArgs = (counts) => {
+    const one = counts.apps + counts.builds === 1
+    return {
+        close: {
+            badge: "close",
+            description: `${countText(counts)} ${one ? "is" : "are"} running`,
+            options: [
+                { value: "stop", label: `Stop ${one ? "it" : "them"} and close` },
+                { value: "stay", label: "Cancel" },
+            ],
+            default: "stay",
+        },
+    }
+}
 
 // What the questions of uno run need before they are asked: the devices of the platform, looked up
 // without blocking the TUI, as they take about a second, and each time the dialog opens, so that a
@@ -78,6 +89,31 @@ function runTarget({ platform, device, team }) {
         args: ["run", platform, "--device", found.udid, ...(team ? ["--team", team] : [])],
     }
 }
+
+// What to build for the answers of the build dialog, as a target of the runner: "uno build" with
+// every answer as a flag, so it asks nothing. A build of each platform, and of each target of iOS,
+// has a row of its own, which builds it again.
+const PLATFORM_NAMES = { ios: "iOS", android: "Android", web: "Web" }
+const BUILD_DETAILS = { android: "debug APK", web: "site" }
+function buildTarget({ platform, target, team }) {
+    const detail = platform === "ios" ? target : BUILD_DETAILS[platform]
+    return {
+        key: `${platform}:${detail}`,
+        label: PLATFORM_NAMES[platform],
+        detail,
+        args: ["build", platform, ...(platform === "ios" ? ["--target", target] : []), ...(team ? ["--team", team] : [])],
+    }
+}
+
+// What a build made, from its result: the .app of iOS, the APK of Android or the folder of the web.
+const builtPath = (result) => result?.app ?? result?.apk ?? result?.dir
+
+// Shows it in the Finder, selected; elsewhere, opens the folder that has it.
+function reveal(file) {
+    const [command, args] = process.platform === "darwin" ? ["open", ["-R", file]] : ["xdg-open", [dirname(file)]]
+    spawn(command, args, { detached: true, stdio: "ignore" }).on("error", () => {}).unref()
+}
+const REVEAL_LABEL = process.platform === "darwin" ? "show in Finder" : "open folder"
 
 // The answers of a dialog as the flags of their command.
 const asFlags = (answers) => Object.entries(answers).flatMap(([name, value]) => [`--${name}`, value])
@@ -129,14 +165,15 @@ function App() {
 }
 
 // The header of both screens, like that of pine: a row with uno on the left and log in on the
-// right, and a line under it. With a project open, a row under that line has its tabs, run
-// and cloud, on the left, and × close on the right, which closes it, like a window,
+// right, and a line under it. With a project open, a row under that line has its name and its
+// tabs, run and build, on the left, and × close on the right, which closes it, like a window,
 // and goes back to the start screen. Log in does nothing yet: logging in is to be designed, with
 // uno Cloud.
 // tab, onTab, onClose: those of the project, and without them there is no second row.
+// name: that of the project, before its tabs, as in My Game / run build.
 // inert: nothing in it takes focus, keys nor clicks, like while a dialog is open.
 const HEADER_ROWS = 2
-function Header({ tab, onTab, onClose, inert = false }) {
+function Header({ name, tab, onTab, onClose, inert = false }) {
     return (
         <Box flexShrink={0} flexDirection="column">
             <Box height={1} paddingX={2} justifyContent="space-between" gap={2}>
@@ -145,12 +182,29 @@ function Header({ tab, onTab, onClose, inert = false }) {
             </Box>
             {onTab && <Rule marginX={1} />}
             {onTab && (
-                // A column less on the left: the space before the label of each tab keeps run in
-                // line with uno.
+                // A column less on the left: the space before the name keeps it in line with uno.
+                // The name is cut at the end when the tabs and × close leave it no room.
                 <Box height={1} paddingLeft={1} paddingRight={2} justifyContent="space-between" gap={2}>
-                    <Box flexShrink={0} gap={1}>
-                        <Tab label="run" active={tab === "run"} onSelect={() => onTab("run")} inert={inert} />
-                        <Tab label="cloud" active={tab === "cloud"} onSelect={() => onTab("cloud")} inert={inert} />
+                    <Box flexShrink={1} overflow="hidden">
+                        {name && (
+                            <Box flexShrink={1} overflow="hidden">
+                                <Text color={theme.text.primary} bold wrap="truncate-end">
+                                    {" "}
+                                    {name}
+                                </Text>
+                            </Box>
+                        )}
+                        {name && (
+                            <Box flexShrink={0}>
+                                <Text color={theme.text.disabled}>{" / "}</Text>
+                            </Box>
+                        )}
+                        <Box flexShrink={0} gap={1}>
+                                <Tab label="run" active={tab === "run"} onSelect={() => onTab("run")} inert={inert} />
+                            <Tab label="build" active={tab === "build"} onSelect={() => onTab("build")} inert={inert} />
+                            {/* Cloud is hidden until there is something in it: its tab, which shows
+                                <ComingSoon title="Cloud" icon={CLOUD_ICON} />. */}
+                        </Box>
                     </Box>
                     <Button id="close" label="× close" variant="link" inert={inert} onPress={onClose} />
                 </Box>
@@ -209,7 +263,12 @@ const CREATE_LABEL = "+ create new project"
 //     columns >= LOGO_SIZE.columns + 4 && rows >= HEADER_ROWS + LOGO_SIZE.rows + 2 + START_ROWS + 2 + FOOTER_ROWS
 
 // The projects opened before, each with whether it is still there.
-const recentProjects = (list) => list.map((project) => ({ ...project, found: isProject(project.path) }))
+// The name is the one in its uno.config.json now, so that it changes with it.
+const recentProjects = (list) =>
+    list.map((project) => {
+        const found = isProject(project.path)
+        return { ...project, found, name: found ? projectName(project.path) : null }
+    })
 
 // A folder without uno.config.json: the projects opened before, to open one of them again, and
 // Create new project, which asks the questions of uno create and runs it, with its log, and opens
@@ -336,53 +395,76 @@ function NoProjectScreen({ dir, quitting, onOpen }) {
     )
 }
 
-// A project: its log and the targets it runs, with + run, and the Cloud tab.
-// × close closes it, at once when nothing runs, and otherwise once what it runs stops, after
+// A project, with a tab for what it runs and one for what it builds. Each has a list on the left,
+// with + run or + build under it, and the log of the one selected on the right.
+// × close closes it, at once when nothing runs nor builds, and otherwise once they stop, after
 // asking.
 function ProjectScreen({ dir, quitting, onClose }) {
     const { columns, rows } = useWindowSize()
     const { focus } = useFocusManager()
     const runner = useMemo(() => new Runner(dir), [dir])
+    const builder = useMemo(() => new Runner(dir), [dir])
+    // That of uno.config.json, or the folder for a project without one, created before.
+    const name = useMemo(() => projectName(dir) ?? basename(dir), [dir])
     const targets = useTargets(runner)
+    const builds = useTargets(builder)
     const [tab, setTab] = useState("run")
     const [selected, setSelected] = useState(null)
-    const [dialog, setDialog] = useState(false)
-    // Closing while it runs apps: null, or { count }, while asking, with stopping once they stop.
+    const [selectedBuild, setSelectedBuild] = useState(null)
+    // The dialog open: null, "run" or "build".
+    const [dialog, setDialog] = useState(null)
+    // Closing while it runs apps or builds: null, or { apps, builds }, while asking, with stopping
+    // once they stop.
     const [closing, setClosing] = useState(null)
-    const inert = dialog || closing !== null || quitting
+    const inert = dialog !== null || closing !== null || quitting
+
+    const counts = () => ({ apps: runner.active.length, builds: builder.active.length })
 
     const close = () => {
-        const count = runner.active.length
-        if (count === 0) return onClose()
-        setClosing({ count })
+        const now = counts()
+        if (now.apps + now.builds === 0) return onClose()
+        setClosing(now)
     }
 
     const answerClose = ({ close }) => {
         if (close !== "stop") return setClosing(null)
         setClosing({ ...closing, stopping: true })
-        runner.stopAll().then(onClose)
+        Promise.all([runner.stopAll(), builder.stopAll()]).then(onClose)
     }
 
-    // The log shows the target selected, or else the last one run.
+    // The log shows the target selected, or else the last one run, and so for builds.
     const current = targets.find((target) => target.key === selected) ?? targets.at(-1)
+    const currentBuild = builds.find((build) => build.key === selectedBuild) ?? builds.at(-1)
+    // One build at a time: iOS and Android bundle the same native bundle, in dist/.
+    const building = builder.active.length > 0
 
-    // Back from the dialog, the focus goes back to + run.
+    // Back from a dialog, and on a tab, the focus goes to + run or + build.
     useEffect(() => {
-        if (!dialog && !closing) focus("run")
-    }, [dialog, closing])
+        if (!dialog && !closing) focus(tab)
+    }, [dialog, closing, tab])
 
     const start = (answers) => {
         const target = runTarget(answers)
         runner.start(target)
         setSelected(target.key)
-        setDialog(false)
+        setDialog(null)
     }
 
-    const activeCount = [...Runner.all].reduce((count, runner) => count + runner.active.length, 0)
-    const status = current && STATUS[current.status]
+    const startBuild = (answers) => {
+        const build = buildTarget(answers)
+        if (!building) builder.start(build)
+        setSelectedBuild(build.key)
+        setDialog(null)
+    }
+
+    const stopping = quitting || closing?.stopping
+    const stoppingCounts = closing?.stopping ? closing : counts()
+    const shown = tab === "run" ? current : currentBuild
+    const status = shown && (tab === "run" ? STATUS : BUILD_STATUS)[shown.status]
+    const built = currentBuild?.status === "exited" && builtPath(currentBuild.result)
     return (
         <Box width={columns} height={rows} flexDirection="column" backgroundColor={theme.bg.page}>
-            <Header tab={tab} onTab={setTab} onClose={close} inert={inert} />
+            <Header name={name} tab={tab} onTab={setTab} onClose={close} inert={inert} />
 
             {tab === "run" ? (
                 <Box flexGrow={1} flexBasis={0} flexDirection="row" paddingX={2} paddingY={1} overflow="hidden">
@@ -398,7 +480,7 @@ function ProjectScreen({ dir, quitting, onClose }) {
                             inert={inert}
                         />
                         <Box paddingLeft={2}>
-                            <Button id="run" label="+ run" variant="link" autoFocus inert={inert} onPress={() => setDialog(true)} />
+                            <Button id="run" label="+ run" variant="link" autoFocus inert={inert} onPress={() => setDialog("run")} />
                         </Box>
                     </Box>
 
@@ -415,42 +497,94 @@ function ProjectScreen({ dir, quitting, onClose }) {
                     />
                 </Box>
             ) : (
-                <ComingSoon />
+                <Box flexGrow={1} flexBasis={0} flexDirection="row" paddingX={2} paddingY={1} overflow="hidden">
+                    {/* The builds, as the targets of run, with how long each took. While one
+                        builds, + build and build again wait for it. */}
+                    <Box width={SIDE_COLUMN} flexShrink={0} flexDirection="column" gap={1}>
+                        <DeviceList
+                            targets={builds}
+                            selected={currentBuild?.key}
+                            onSelect={setSelectedBuild}
+                            onStop={(key) => builder.stop(key)}
+                            onStart={(key) => !building && builder.start(builder.targets.get(key))}
+                            statuses={BUILD_STATUS}
+                            inert={inert}
+                        />
+                        <Box paddingLeft={2}>
+                            <Button
+                                id="build"
+                                label="+ build"
+                                variant="link"
+                                disabled={building}
+                                inert={inert}
+                                onPress={() => setDialog("build")}
+                            />
+                        </Box>
+                    </Box>
+
+                    <VerticalRule marginX={2} />
+
+                    <LogView
+                        source={currentBuild?.key}
+                        title={currentBuild ? currentBuild.label : "Logs"}
+                        note={currentBuild?.detail}
+                        right={
+                            built && (
+                                <Button id="reveal" label={REVEAL_LABEL} variant="link" inert={inert} onPress={() => reveal(built)} />
+                            )
+                        }
+                        lines={currentBuild?.lines ?? []}
+                        empty={<NothingBuilt />}
+                        inert={inert}
+                        flexGrow={1}
+                    />
+                </Box>
             )}
 
             <StatusBar
                 path={quitting ? null : dir}
                 parts={
-                    quitting
+                    stopping
                         ? [
                               {
-                                  text: activeCount ? `Stopping ${activeCount} app${activeCount === 1 ? "" : "s"}…` : "Closing…",
+                                  text:
+                                      stoppingCounts.apps + stoppingCounts.builds
+                                          ? `Stopping ${countText(stoppingCounts)}…`
+                                          : "Closing…",
                                   color: theme.status.warning,
                               },
                           ]
-                        : closing?.stopping
-                          ? [{ text: `Stopping ${closing.count} app${closing.count === 1 ? "" : "s"}…`, color: theme.status.warning }]
-                          : [
-                              tab === "run" && current && { text: current.label, color: theme.text.secondary },
-                              tab === "run" && status && { text: status.word, color: status.color },
+                        : [
+                              shown && { text: shown.label, color: theme.text.secondary },
+                              status && { text: status.word, color: status.color },
                           ]
                 }
             />
 
-            {dialog && (
+            {dialog === "run" && (
                 <QuestionsDialog
                     ARGS={RUN_ARGS}
                     title="Run"
                     note="uno run"
                     prepare={RUN_PREPARE}
                     onSubmit={start}
-                    onCancel={() => setDialog(false)}
+                    onCancel={() => setDialog(null)}
+                />
+            )}
+
+            {dialog === "build" && (
+                <QuestionsDialog
+                    ARGS={BUILD_ARGS}
+                    title="Build"
+                    note="uno build"
+                    onSubmit={startBuild}
+                    onCancel={() => setDialog(null)}
                 />
             )}
 
             {closing && !closing.stopping && (
                 <QuestionsDialog
-                    ARGS={closeArgs(closing.count)}
+                    ARGS={closeArgs(closing)}
                     title="Close"
                     note={basename(dir)}
                     onSubmit={answerClose}
@@ -473,12 +607,25 @@ function NothingRunning() {
     )
 }
 
-function ComingSoon() {
+// The log before anything is built.
+function NothingBuilt() {
+    return (
+        <Box flexDirection="column" flexGrow={1} alignItems="center" justifyContent="center" gap={1}>
+            <Text color={theme.text.secondary}>Nothing is built</Text>
+            <Text color={theme.text.tertiary}>
+                <Text color={theme.brand.text}>+ build</Text> builds the app for iOS, Android or the web
+            </Text>
+        </Box>
+    )
+}
+
+// A tab with nothing in it yet: its title, under its icon when it has one, and Coming soon.
+function ComingSoon({ title, icon }) {
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" alignItems="center" justifyContent="center" gap={1} overflow="hidden">
-            <Image src={CLOUD_ICON} />
+            {icon && <Image src={icon} />}
             <Text color={theme.text.primary} bold>
-                Cloud
+                {title}
             </Text>
             <Text color={theme.text.tertiary}>Coming soon</Text>
         </Box>

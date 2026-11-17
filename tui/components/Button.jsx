@@ -52,6 +52,8 @@ const LOOKS = {
 // tall: three rows high instead of one, with the label in the middle row, for the main action of
 // a panel; the whole of it takes the clicks.
 // id: to give it the focus from outside, with focus(id) of useFocusManager.
+// disabled: in the grey of what cannot be used, and pressing it does nothing; it keeps the focus,
+// so that the focus stays where it was while it waits, like + build while a build runs.
 export function Button({
     id: givenId,
     label,
@@ -63,7 +65,9 @@ export function Button({
     focused,
     grow = false,
     tall = false,
+    disabled = false,
 }) {
+    if (disabled) onPress = undefined
     const autoId = useId()
     const id = givenId ?? autoId
     const { isFocused } = useFocus({ autoFocus, id, isActive: !inert && focusable })
@@ -102,7 +106,9 @@ export function Button({
         }
     })
 
-    const look = LOOKS[variant][pressed ? "active" : hovered ? "hover" : "idle"]
+    const look = disabled
+        ? { ...LOOKS[variant].idle, fg: theme.text.disabled }
+        : LOOKS[variant][pressed ? "active" : hovered ? "hover" : "idle"]
     if (variant === "link") {
         // As wide as its label, also in a column, which would stretch it to its width.
         return (

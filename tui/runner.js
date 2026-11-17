@@ -43,7 +43,8 @@ export function findDevices(platform) {
     })
 }
 
-// A target is { key, label, detail, args, status, code, lines, result, error }: status is
+// A target is { key, label, detail, args, status, code, lines, result, error, started, ended }:
+// started and ended are when it last started and closed, in ms since the epoch. status is
 // running, stopping, stopped (by stop), exited (by itself, with code 0) or failed; lines are
 // { pieces, plain, kind } (see events.js), plain being their text, which is what is selected and
 // copied, and kind command, out, note, warn, success or error. result is the data of the result
@@ -78,6 +79,8 @@ export class Runner extends EventEmitter {
         target.status = "running"
         target.code = null
         target.stopping = false
+        target.started = Date.now()
+        target.ended = null
         target.result = null
         target.error = null
         target.steps = new Map()
@@ -139,6 +142,7 @@ export class Runner extends EventEmitter {
     #closed(target, code, signal) {
         for (const timer of target.timers ?? []) clearTimeout(timer)
         target.process = null
+        target.ended = Date.now()
         target.code = code
         if (target.stopping) {
             target.status = "stopped"

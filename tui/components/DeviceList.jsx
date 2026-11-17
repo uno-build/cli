@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react"
 import { Box, Text, useFocus, useFocusManager, useInput } from "ink"
 import { useFocusVisible } from "../focus.js"
 import { isInside, useMouse } from "../mouse.js"
+import { durationText } from "../events.js"
 import { palette, theme } from "../theme.js"
 import { Button } from "./Button.jsx"
 
@@ -16,6 +17,16 @@ export const STATUS = {
     failed: { dot: theme.status.danger, word: "failed", color: theme.status.danger, action: "start", label: "retry" },
 }
 
+// The same for a build, which ends on its own: building, then built or failed, with how long it
+// took, and cancelled when it was stopped. Its actions are cancel and build again.
+export const BUILD_STATUS = {
+    running: { ...STATUS.running, dot: theme.status.warning, word: "building…", color: theme.status.warning, label: "cancel" },
+    stopping: { ...STATUS.stopping, word: "cancelling…" },
+    stopped: { ...STATUS.stopped, word: "cancelled", label: "build" },
+    exited: { ...STATUS.exited, dot: theme.status.success, word: "built", color: theme.status.success, label: "rebuild", timed: true },
+    failed: { ...STATUS.failed, timed: true },
+}
+
 // The targets that were run, like the conversations of pine: two rows each, with a row between
 // them. The first has the dot of its status, its name, and its action on the right (stop, start
 // or retry, see STATUS); the second, its kind and its status, in grey. The selected one, whose log
@@ -27,7 +38,9 @@ export const STATUS = {
 // Ink goes through what takes focus in the order it showed up, so a button that shows when a
 // target starts would come last, after the log. With it, Enter or Space press it, and a click on
 // any of them presses its own. inert: no focus, keys nor clicks.
-export function DeviceList({ targets, selected, onSelect, onStop, onStart, inert = false }) {
+// statuses: STATUS, or BUILD_STATUS for builds, which also say how long they took once they end.
+export function DeviceList({ targets, selected, onSelect, onStop, onStart, statuses = STATUS, inert = false }) {
+    const STATUS = statuses
     const id = useId()
     const { isFocused } = useFocus({ id, isActive: !inert && targets.length > 0 })
     const index = targets.findIndex((target) => target.key === selected)
@@ -126,6 +139,7 @@ export function DeviceList({ targets, selected, onSelect, onStop, onStart, inert
                         <Box paddingLeft={4}>
                             <Text color={theme.text.tertiary} wrap="truncate-end">
                                 {target.detail} · {status.word}
+                                {status.timed && target.ended ? ` in ${durationText(target.ended - target.started)}` : ""}
                             </Text>
                         </Box>
                     </Box>

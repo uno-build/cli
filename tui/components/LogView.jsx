@@ -21,7 +21,8 @@ const KIND_COLORS = {
 }
 
 // The lines of a log, in their colours (see events.js), under a row with its `title`, in white,
-// its `note` after it, in grey, and `right` on the right, and a line, like the panes of pine.
+// its `note` after it, in grey, and `right` on the right, a text in grey or an element, like a
+// button, and a line, like the panes of pine.
 // They scroll to the end while new ones arrive, unless the user scrolled up. Only the lines in
 // view are drawn, one row each, cut at the edge: a log has thousands of lines, and Ink lays out
 // and draws every element it is given on each frame.
@@ -160,7 +161,11 @@ export function LogView({ lines, empty, title, note, right, source, inert = fals
                 </Box>
                 {shownRight && (
                     <Box flexShrink={0}>
-                        <Text color={copied ? theme.status.success : theme.text.tertiary}>{shownRight}</Text>
+                        {typeof shownRight === "string" ? (
+                            <Text color={copied ? theme.status.success : theme.text.tertiary}>{shownRight}</Text>
+                        ) : (
+                            shownRight
+                        )}
                     </Box>
                 )}
             </Box>

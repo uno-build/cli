@@ -29,6 +29,17 @@ export function removeRecent(path) {
     return write(readRecent().filter((project) => project.path !== path))
 }
 
+// The name of the project, as uno create saves it in its uno.config.json, or null for one without
+// it, created before, or whose config cannot be read.
+export function projectName(dir) {
+    try {
+        const { name } = JSON.parse(readFileSync(join(dir, "uno.config.json"), "utf8"))
+        return typeof name === "string" && name.trim() ? name.trim() : null
+    } catch {
+        return null
+    }
+}
+
 // When a project was opened, as the start screen says it: just now, 5 min ago, 3 h ago, yesterday,
 // 4 days ago. Nothing for a time it cannot read.
 export function ago(time, now = Date.now()) {

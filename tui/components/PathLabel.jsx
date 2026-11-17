@@ -6,12 +6,14 @@ import { theme } from "../theme.js"
 // The path of a folder in `width` columns, with ~ for the home folder, in grey but for the name
 // of the folder, in white: ~/projects/game. One that does not fit loses its start, to an ellipsis,
 // and the name stays whole while it can. dim: all of it in the grey of what cannot be used.
-export function PathLabel({ path, width, dim = false }) {
+// muted: all of it in grey, for a path that goes after the name of its project.
+export function PathLabel({ path, width, dim = false, muted = false }) {
     const [folder, name] = fit(tildePath(path), basename(path), width)
+    const grey = dim ? theme.text.disabled : theme.text.tertiary
     return (
         <Text wrap="truncate">
-            <Text color={dim ? theme.text.disabled : theme.text.tertiary}>{folder}</Text>
-            <Text color={dim ? theme.text.disabled : theme.text.primary} bold>
+            <Text color={grey}>{folder}</Text>
+            <Text color={dim ? theme.text.disabled : muted ? grey : theme.text.primary} bold={!muted}>
                 {name}
             </Text>
         </Text>
