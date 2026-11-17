@@ -7,8 +7,8 @@
 //   npm run tui -- <project folder>      (the folder npm runs in, without one)
 import { existsSync } from "node:fs"
 import { basename, join, resolve } from "node:path"
-import { useEffect, useMemo, useState } from "react"
-import { Box, Text, render, useApp, useFocusManager, useInput, useWindowSize } from "ink"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { Box, Text, render, useApp, useBoxMetrics, useFocusManager, useInput, useWindowSize } from "ink"
 import { ARGS as CREATE_ARGS } from "../commands/create/args.mjs"
 import { ARGS as RUN_ARGS, findDevice, setDevices } from "../commands/run/args.mjs"
 import { Button } from "./components/Button.jsx"
@@ -103,17 +103,16 @@ function App() {
     )
 }
 
-// The header of both screens, like that of pine: a row with uno and the tabs, Local and Cloud,
-// and `children` on the right, like the folder of the project, and a line under it.
+// The header of both screens, like that of pine: a row with uno and the tabs, Local and Cloud, on
+// the left, and log in on the right, and a line under it. Log in does nothing yet: logging in is
+// to be designed, with uno Cloud.
 // disabled: the tabs show, greyed, but cannot be used, where there is no project to run.
+// inert: nothing in it takes focus, keys nor clicks, like while a dialog is open.
 const HEADER_ROWS = 2
-// The columns of the header that are not the path on the right: uno, the tabs and the spaces.
-const HEADER_COLUMNS = 28
-function Header({ tab, onTab, inert = false, disabled = false, children }) {
+function Header({ tab, onTab, inert = false, disabled = false }) {
     return (
         <Box flexShrink={0} flexDirection="column">
             <Box height={1} paddingX={2} justifyContent="space-between" gap={2}>
-                {/* The tabs keep their width; what is on the right is cut to what they leave. */}
                 <Box flexShrink={0} gap={1}>
                     <Box marginRight={1}>
                         <Text color={theme.brand.text} bold>
@@ -123,36 +122,46 @@ function Header({ tab, onTab, inert = false, disabled = false, children }) {
                     <Tab label="Local" active={tab === "local"} onSelect={() => onTab("local")} inert={inert} disabled={disabled} />
                     <Tab label="Cloud" active={tab === "cloud"} onSelect={() => onTab("cloud")} inert={inert} disabled={disabled} />
                 </Box>
-                <Box flexShrink={1} overflow="hidden">
-                    {children}
-                </Box>
+                <Button id="login" label="log in" variant="link" inert={inert} />
             </Box>
             <Rule marginX={1} />
         </Box>
     )
 }
 
-// The bottom of both screens, like that of pine: a line, and under it what is in view on the left,
-// cut to what the keys on the right leave, as parts with a dot between them.
+// The bottom of both screens, like that of pine: a line, and under it the folder in view and what
+// goes on in it, with a dot between them. The folder takes what the rest leaves, losing its start
+// when that is not enough but keeping its name (see PathLabel), and what still does not fit is
+// cut at the end.
+// parts: { text, color, bold }, or nothing for one that does not show.
 const FOOTER_ROWS = 2
-function StatusBar({ parts, hints }) {
+const DOT = " · "
+function StatusBar({ path, parts }) {
+    const leftRef = useRef(null)
+    const { width } = useBoxMetrics(leftRef)
     const shown = parts.filter(Boolean)
+    const rest = shown.reduce((sum, part) => sum + DOT.length + part.text.length, 0)
+    const pieces = [
+        path && <PathLabel path={path} width={Math.max(basename(path).length + 1, width - rest)} />,
+        ...shown.map((part) => (
+            <Text color={part.color} bold={part.bold}>
+                {part.text}
+            </Text>
+        )),
+    ].filter(Boolean)
     return (
         <Box flexShrink={0} flexDirection="column">
             <Rule marginX={1} />
-            <Box height={1} paddingX={2} justifyContent="space-between" gap={3}>
-                <Box flexShrink={1} overflow="hidden">
+            <Box height={1} paddingX={2}>
+                <Box ref={leftRef} flexGrow={1} flexShrink={1} flexBasis={0} overflow="hidden">
                     <Text wrap="truncate-end">
-                        {shown.map((part, i) => (
+                        {pieces.map((piece, i) => (
                             <Text key={i}>
-                                {i > 0 && <Text color={theme.text.disabled}> · </Text>}
-                                {part}
+                                {i > 0 && <Text color={theme.text.disabled}>{DOT}</Text>}
+                                {piece}
                             </Text>
                         ))}
                     </Text>
-                </Box>
-                <Box flexShrink={0} gap={3}>
-                    {hints}
                 </Box>
             </Box>
         </Box>
@@ -225,11 +234,7 @@ function NoProjectScreen({ dir, quitting, onQuit, onOpen }) {
     const odd = (body - content) % 2
     return (
         <Box width={columns} height={rows} flexDirection="column" backgroundColor={theme.bg.page}>
-            <Header disabled>
-                <Text color={theme.status.warning} wrap="truncate-end">
-                    No uno.config.json in this folder
-                </Text>
-            </Header>
+            <Header disabled inert={inert} />
             {mode === "creating" ? (
                 <Box flexGrow={1} flexBasis={0} flexDirection="column" paddingX={2} paddingY={1} gap={1} overflow="hidden">
                     <LogView
@@ -276,32 +281,18 @@ function NoProjectScreen({ dir, quitting, onQuit, onOpen }) {
                 </Box>
             )}
 
-            {/* The hints are left out while the dialog is open, and the row stays, so nothing moves. */}
             <StatusBar
+                path={quitting ? null : dir}
                 parts={
                     quitting
-                        ? [<Text color={theme.status.warning}>Closing…</Text>]
+                        ? [{ text: "Closing…", color: theme.status.warning }]
                         : [
-                              <PathLabel path={dir} width={Math.max(10, Math.floor(columns / 2))} />,
-                              mode !== "creating" ? (
-                                  <Text color={theme.text.tertiary}>no project</Text>
-                              ) : failed ? (
-                                  <Text color={theme.status.danger}>could not create {target.label}</Text>
-                              ) : (
-                                  <Text color={theme.text.tertiary}>creating {target?.label}…</Text>
-                              ),
+                              mode !== "creating"
+                                  ? { text: "no uno.config.json in this folder", color: theme.status.warning }
+                                  : failed
+                                    ? { text: `could not create ${target.label}`, color: theme.status.danger }
+                                    : { text: `creating ${target?.label}…`, color: theme.text.tertiary },
                           ]
-                }
-                hints={
-                    !quitting &&
-                    mode === "idle" && (
-                        <>
-                            {recentRows > 0 && <Hint keys="enter">open</Hint>}
-                            {recentRows > 0 && <Hint keys="del">remove</Hint>}
-                            {recentRows > 0 && <Hint keys="tab">focus</Hint>}
-                            <Hint keys="q">quit</Hint>
-                        </>
-                    )
                 }
             />
 
@@ -327,7 +318,6 @@ function ProjectScreen({ dir, quitting, onQuit }) {
     const [tab, setTab] = useState("local")
     const [selected, setSelected] = useState(null)
     const [dialog, setDialog] = useState(false)
-    const [logFocused, setLogFocused] = useState(false)
     const inert = dialog || quitting
 
     // The log shows the target selected, or else the last one run.
@@ -358,9 +348,7 @@ function ProjectScreen({ dir, quitting, onQuit }) {
     const status = current && STATUS[current.status]
     return (
         <Box width={columns} height={rows} flexDirection="column" backgroundColor={theme.bg.page}>
-            <Header tab={tab} onTab={setTab} inert={inert}>
-                <PathLabel path={dir} width={Math.max(10, columns - HEADER_COLUMNS)} />
-            </Header>
+            <Header tab={tab} onTab={setTab} inert={inert} />
 
             {tab === "local" ? (
                 <Box flexGrow={1} flexBasis={0} flexDirection="row" paddingX={2} paddingY={1} overflow="hidden">
@@ -389,7 +377,6 @@ function ProjectScreen({ dir, quitting, onQuit }) {
                         lines={current?.lines ?? []}
                         empty={<NothingRunning />}
                         inert={inert}
-                        onFocusChange={setLogFocused}
                         flexGrow={1}
                     />
                 </Box>
@@ -398,32 +385,19 @@ function ProjectScreen({ dir, quitting, onQuit }) {
             )}
 
             <StatusBar
+                path={quitting ? null : dir}
                 parts={
                     quitting
                         ? [
-                              <Text color={theme.status.warning}>
-                                  {activeCount ? `Stopping ${activeCount} app${activeCount === 1 ? "" : "s"}…` : "Closing…"}
-                              </Text>,
+                              {
+                                  text: activeCount ? `Stopping ${activeCount} app${activeCount === 1 ? "" : "s"}…` : "Closing…",
+                                  color: theme.status.warning,
+                              },
                           ]
                         : [
-                              <Text color={theme.text.primary} bold>
-                                  {basename(dir)}
-                              </Text>,
-                              tab === "local" && current && <Text color={theme.text.secondary}>{current.label}</Text>,
-                              tab === "local" && status && <Text color={status.color}>{status.word}</Text>,
+                              tab === "local" && current && { text: current.label, color: theme.text.secondary },
+                              tab === "local" && status && { text: status.word, color: status.color },
                           ]
-                }
-                hints={
-                    !quitting && (
-                        <>
-                            {tab === "local" && <Hint keys="r">run</Hint>}
-                            {tab === "local" && status?.action && <Hint keys="s">{status.label}</Hint>}
-                            {tab === "local" && current && logFocused && <Hint keys="arrows">scroll</Hint>}
-                            {tab === "local" && current && <Hint keys="drag">copy</Hint>}
-                            <Hint keys="tab">focus</Hint>
-                            <Hint keys="q">quit</Hint>
-                        </>
-                    )
                 }
             />
 
@@ -462,16 +436,6 @@ function ComingSoon() {
             </Text>
             <Text color={theme.text.tertiary}>Coming soon</Text>
         </Box>
-    )
-}
-
-// A key hint: the key as secondary text, what it does as tertiary.
-function Hint({ keys, children }) {
-    return (
-        <Text>
-            <Text color={theme.text.secondary}>{keys}</Text>
-            <Text color={theme.text.tertiary}> {children}</Text>
-        </Text>
     )
 }
 

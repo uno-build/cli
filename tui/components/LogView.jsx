@@ -33,12 +33,10 @@ const KIND_COLORS = {
 // the TUI takes the mouse. Esc or a click lets the selection go.
 // When there are no lines, `empty` shows instead. inert: it takes no focus, keys nor clicks.
 // source: what it shows, like the key of a target; another one starts again at its end.
-// onFocusChange: called with whether it has the focus, for the hints of the screen.
-export function LogView({ lines, empty, title, note, right, source, inert = false, onFocusChange, ...box }) {
+export function LogView({ lines, empty, title, note, right, source, inert = false, ...box }) {
     const { isFocused } = useFocus({ id: "logs", isActive: !inert })
     const focusVisible = useFocusVisible()
     const { focus } = useFocusManager()
-    useEffect(() => onFocusChange?.(isFocused), [isFocused])
     const bodyRef = useRef(null)
     const viewportRef = useRef(null)
     const scrollbarRef = useRef(null)
