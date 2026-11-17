@@ -1,6 +1,9 @@
 // Builds the app for Android with Gradle, from the project of platforms/android, into <dist>/build/android: a debug APK
 // for the emulator and devices, with arm64-v8a, armeabi-v7a and x86_64. "uno build android" runs it. Its result is
-// { platform, apk, abi, log }.
+// { platform, apk, variant, abi, log }.
+//
+// With --release, the APK is a release one instead, not debuggable, and unsigned: Gradle names it
+// <project>-release-unsigned.apk, and it installs nowhere until it is signed, with apksigner of the SDK.
 //
 // With --abi, for uno run, the APK goes into <dist>/run/android instead, with the native libraries of that ABI only, the
 // one of the device where it runs: half the size, and quicker to install. So the one of <dist>/build/android is always
@@ -13,7 +16,7 @@
 // packages of the SDK that the build lacks, once their licenses are accepted. Gradle prints nothing: its log goes into
 // gradle.log, and when it fails, the error has what went wrong.
 //
-// Usage: node commands/build/android/build.mjs [--abi arm64-v8a|armeabi-v7a|x86_64] [--config <file>]
+// Usage: node commands/build/android/build.mjs [--release] [--abi arm64-v8a|armeabi-v7a|x86_64] [--config <file>]
 import { existsSync, readdirSync } from 'node:fs'
 import { cp, mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -27,7 +30,7 @@ import { androidSdk } from './sdk.mjs'
 
 const cwd = process.cwd()
 const USAGE =
-    'Usage: node commands/build/android/build.mjs [--abi arm64-v8a|armeabi-v7a|x86_64] [--config <file>]'
+    'Usage: node commands/build/android/build.mjs [--release] [--abi arm64-v8a|armeabi-v7a|x86_64] [--config <file>]'
 const PROJECT_DIR = path.join(cwd, 'platforms/android')
 
 // The Maven repository of build.uno:runtime of the release given, which the zip of the release has as maven/. The jar
@@ -84,6 +87,7 @@ function parseOptions() {
         return parseArgs({
             args: process.argv.slice(2),
             options: {
+                release: { type: 'boolean', default: false },
                 abi: { type: 'string' },
                 config: { type: 'string', default: 'uno.config.json' },
             },
@@ -110,11 +114,12 @@ async function main() {
     await ensureRuntimeRepository(readRuntimeVersion(cwd))
 
     const log_path = path.join(build_dir, 'gradle.log')
-    const label = `(${['debug', options.abi].filter(Boolean).join(', ')})`
+    const variant = options.release ? 'release' : 'debug'
+    const label = `(${[variant, options.abi].filter(Boolean).join(', ')})`
     await step(`Compiling with Gradle ${label}`, () =>
         gradle(
             [
-                'assembleDebug',
+                options.release ? 'assembleRelease' : 'assembleDebug',
                 '--console=plain',
                 `-Puno.config=${path.resolve(cwd, options.config)}`,
                 ...(options.abi ? [`-Puno.abi=${options.abi}`] : []),
@@ -125,7 +130,7 @@ async function main() {
     )
 
     // The APK goes out of the folder of Gradle, which names it after the project. The build folder keeps only it.
-    const outputs_dir = path.join(PROJECT_DIR, 'app/build/outputs/apk/debug')
+    const outputs_dir = path.join(PROJECT_DIR, 'app/build/outputs/apk', variant)
     const apk = readdirSync(outputs_dir).find((file) => file.endsWith('.apk'))
     for (const file of readdirSync(build_dir)) {
         if (file.endsWith('.apk')) await rm(path.join(build_dir, file))
@@ -135,6 +140,7 @@ async function main() {
     return {
         platform: 'android',
         apk: path.join(build_dir, apk),
+        variant,
         abi: options.abi ?? null,
         log: log_path,
     }

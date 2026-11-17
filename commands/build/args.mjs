@@ -1,4 +1,5 @@
-// The questions of uno build: the platform, where an iOS build runs, its signing and the config.
+// The questions of uno build: the platform, where an iOS build runs, its signing, whether an Android build is a
+// release one, and the config.
 // commands/build.js asks them on the command line, and the TUI in a dialog of its own, so both
 // ask the same.
 import { defineArgs } from '../../lib/args.js'
@@ -26,5 +27,13 @@ export const ARGS = defineArgs({
         when: (args) => args.platform === 'ios',
     },
     ...signingArgs((args) => args.target === 'device'),
+    // A release APK of Android, unsigned, instead of the debug one. Never asked: the TUI builds the debug one.
+    release: {
+        description: 'For Android: an unsigned release APK instead of a debug one',
+        type: 'boolean',
+        default: false,
+        ask: false,
+        when: (args) => args.platform === 'android',
+    },
     config: CONFIG_ARG,
 })
