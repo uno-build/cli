@@ -33,6 +33,9 @@ const BUILDER = path.join(
 )
 const CRASH_REPORTS_DIR = path.join(homedir(), 'Library/Logs/DiagnosticReports')
 const CRASH_REPORT_WAIT = 30000
+// macOS saves at most this many crash reports of an app in CRASH_REPORTS_DIR, and none more until
+// some go ("not saved because the limit of 25 logs has been reached").
+const CRASH_REPORT_LIMIT = 25
 // A device writes the crash report of an app within a moment of the crash; an app that closed
 // without one has none, so it is looked for this long.
 const DEVICE_CRASH_REPORT_WAIT = 5000
@@ -50,6 +53,7 @@ async function runOnSimulator(device, app_path, bundle_id, console_options) {
     await step(`Installing on ${device.name}`, () =>
         exec('xcrun', ['simctl', 'install', device.udid, app_path]),
     )
+    const executable = await appExecutable(app_path)
     const launched_at = Date.now()
     return launch(
         'xcrun',
@@ -63,15 +67,19 @@ async function runOnSimulator(device, app_path, bundle_id, console_options) {
         ],
         { SIMCTL_CHILD_UNO_CDP: 'true' },
         bundle_id,
-        { ...console_options, crashed: () => simulatorCrash(device, bundle_id, launched_at) },
+        {
+            ...console_options,
+            crashed: () => simulatorCrash(device, bundle_id, executable, launched_at),
+        },
     )
 }
 
 // The log event of the crash of an app that closed by itself on the simulator, or undefined when it
 // did not crash. Its launchd logs the signal that ended it as it exits; a SIGKILL is a close, from
 // the app switcher or the system. Its crash report, with the exception and the thread, takes some
-// seconds more.
-async function simulatorCrash(device, bundle_id, launched_at) {
+// seconds more, unless macOS has as many of the app as it keeps, whose names are those of its
+// executable: <executable>-<date>.ips.
+async function simulatorCrash(device, bundle_id, executable, launched_at) {
     const exits = await exec('xcrun', [
         'simctl',
         'spawn',
@@ -89,6 +97,17 @@ async function simulatorCrash(device, bundle_id, launched_at) {
     const exit = exits.split('\n').findLast((line) => line.includes(`UIKitApplication:${bundle_id}[`))
     const [, pid, signal] = /\[(\d+)\]:\] exited due to (SIG\w+)/.exec(exit) ?? []
     if (!signal || signal === 'SIGKILL') return undefined
+    const saved = readdirSync(CRASH_REPORTS_DIR).filter(
+        (name) => name.startsWith(`${executable}-`) && name.endsWith('.ips'),
+    ).length
+    if (saved >= CRASH_REPORT_LIMIT) {
+        return {
+            time: Date.now(),
+            level: 'error',
+            origin: 'native',
+            text: `The app crashed: ${signal}. macOS saved no crash report, since it keeps ${CRASH_REPORT_LIMIT} of each app: delete those of ${executable} in ${homePath(CRASH_REPORTS_DIR)} to have them again.`,
+        }
+    }
     const report = await step('Reading the crash report', () => crashReport(Number(pid), launched_at))
     if (!report) {
         return { time: Date.now(), level: 'error', origin: 'native', text: `The app crashed: ${signal}.` }
@@ -224,17 +243,17 @@ function untrustedHint(stderr) {
     return 'Trust the developer on the device, in Settings → General → VPN & Device Management, and run it again.'
 }
 
+// The name of the executable of the app, which its process and its crash reports have.
+function appExecutable(app_path) {
+    return exec('plutil', ['-extract', 'CFBundleExecutable', 'raw', path.join(app_path, 'Info.plist')])
+}
+
 async function runOnDevice(device, app_path, bundle_id, console_options) {
     await step(`Installing on ${device.name}`, () =>
         exec('xcrun', ['devicectl', 'device', 'install', 'app', '--device', device.udid, app_path]),
     )
     await waitUntilUnlocked(device)
-    const executable = await exec('plutil', [
-        '-extract',
-        'CFBundleExecutable',
-        'raw',
-        path.join(app_path, 'Info.plist'),
-    ])
+    const executable = await appExecutable(app_path)
     const reports_before = await deviceCrashReports(device, executable)
     return launch(
         'xcrun',

@@ -7,10 +7,13 @@
 // closes. The app gets the extra uno.cdp, for which MainActivity sets UNO_CDP=true, so it sends its console and its
 // errors as messages of the Chrome DevTools Protocol, which the log events have with their positions in the bundle mapped
 // back to the sources. They come from logcat, with the tag uno, and the crashes of the app with the tag AndroidRuntime.
+// When the app closes by itself, the tombstone of its crash, if it crashed, goes next to the APK, and its log event says
+// what crashed where.
 //
 // Usage: node commands/run/android.mjs --device <serial|virtual device> [--config <file>] [--timeout <seconds>]
 //                                      [--exit-on-error]
 import { readFileSync } from 'node:fs'
+import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { spawn, spawnSync } from 'node:child_process'
@@ -19,7 +22,7 @@ import { parseArgs } from 'node:util'
 import { emit, fail, forward, run, step } from '../../lib/output.js'
 import { runNativeConsole } from '../bundle/console.mjs'
 import { androidSdk } from '../build/android/sdk.mjs'
-import { exec } from '../build/native.mjs'
+import { exec, homePath } from '../build/native.mjs'
 import { androidDevices } from './devices.mjs'
 
 const cwd = process.cwd()
@@ -66,6 +69,43 @@ async function startEmulator(sdk, adb, name) {
                 }),
             ),
         ])
+}
+
+// The log event of the crash of the app whose process was pid, or undefined when it closed without one: its tombstone,
+// which debuggerd writes to the crash buffer of logcat before the process ends, saved into report_dir. A tombstone is
+// a block after a line of asterisks, with
+//   pid: 1976, tid: 2006, name: uno.javascript  >>> com.mycompany.mygame <<<
+//   signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x7c4a000000
+//   backtrace:
+//         #00 pc 00541bfe  /data/app/…/base.apk!libuno.so (offset 0x460000) (BuildId: …)
+//         #01 pc 00000000000cc748  /apex/…/libc.so (__epoll_pwait+8) (BuildId: …)
+// A library that the app loads from inside its APK has the APK in front, and where it is in the APK after it.
+async function androidCrash(adb, serial, pid, report_dir) {
+    const crashes = await exec(adb, ['-s', serial, 'logcat', '-d', '-b', 'crash', '-v', 'raw'])
+    const tombstone = crashes
+        .split(/^\*\*\* \*\*\* \*\*\*.*$/m)
+        .findLast((block) => block.includes(`\npid: ${pid}, `))
+    if (!tombstone) return undefined
+    const file = path.join(report_dir, `tombstone-${pid}.txt`)
+    await writeFile(file, tombstone.trim() + '\n')
+    const thread = /^pid: \d+, tid: \d+, name: (.*?)  >>>/m.exec(tombstone)?.[1]
+    const [, signal, code, address] =
+        /^signal \d+ \((\w+)\), code -?\d+ \(([^)]*)\)(?:, fault addr (\S+))?/m.exec(tombstone) ?? []
+    const frames = [
+        ...tombstone.matchAll(
+            /^\s+#\d+ pc ([0-9a-f]+)\s+(\S+(?: \(deleted\))?)(?: \(offset 0x[0-9a-f]+\))?(?: \((?!BuildId)(.+?)\))?(?: \(BuildId: \w+\))?$/gm,
+        ),
+    ]
+    return {
+        time: Date.now(),
+        level: 'error',
+        origin: 'native',
+        text: `The app crashed: ${signal} (${code})${address && address !== '--------' ? `, fault addr ${address}` : ''}${thread ? `, on thread ${thread}` : ''}. Crash report: ${homePath(file)}`,
+        stack: frames.map(([, pc, library, symbol]) => ({
+            function: `${path.basename(library).split('!').pop()} ${symbol ?? `+ 0x${pc.replace(/^0+(?=.)/, '')}`}`,
+            native: true,
+        })),
+    }
 }
 
 // The ABI of the runtime that the device runs, the first of the ones it supports. An emulator that is not running yet
@@ -156,10 +196,16 @@ async function main() {
     }
 
     emit('info', { text: `Launching ${app_id}` })
-    // logcat from the start of the app until it closes. Its lines go as they are, without its format and the lines that
-    // part its buffers, main and crash, where the crashes go.
-    const logcat = `logcat -v raw --pid=${pid} -s uno:V AndroidRuntime:E`
-    const log = `(${logcat} & while [ -d /proc/${pid} ]; do sleep 1; done; kill $!) | grep --line-buffered -v '^--------- beginning of '`
+    // logcat until the app closes, of its buffers main and crash, where the crashes go. It reads every process, and the
+    // lines of the app are those with its pid, as brief writes them, I/uno     ( 5653): <message>, which go without it:
+    // logcat --pid falls behind the log while other processes write much of it, as the device does as it boots, and
+    // logd drops it ("read: unexpected EOF!").
+    const logcat = 'logcat -v brief -s uno:V AndroidRuntime:E'
+    const log = `${logcat} & while [ -d /proc/${pid} ]; do sleep 1; done; kill $!`
+    const appLine = (line) => {
+        const [, line_pid, message] = /^\w\/[^(]*\(\s*(\d+)\): (.*?)\r?$/.exec(line) ?? []
+        return line_pid === pid ? message : undefined
+    }
     // Closing the app ends the loop of log, and so the console.
     const stop = () => spawnSync(adb, ['-s', serial, 'shell', 'am', 'force-stop', app_id])
     process.on('SIGINT', stop)
@@ -167,6 +213,8 @@ async function main() {
         stop,
         timeout: options.timeout ? Number(options.timeout) : undefined,
         exitOnError: options['exit-on-error'],
+        crashed: () => androidCrash(adb, serial, pid, path.dirname(apk_path)),
+        appLine,
     })
     return {
         platform: 'android',

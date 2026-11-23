@@ -23,7 +23,7 @@ import { CommandError, emit } from '../../lib/output.js'
 const RECORD_SEPARATOR = '\x1e'
 // A line that ends with it goes on in the next one: hosts whose log cuts long lines, like logcat on
 // Android, write them in pieces.
-const CONTINUED_LINE = '\x1f\n'
+const CONTINUED = '\x1f'
 
 // Resolves to { ended, logs, errors } once the command closes: ended is closed, when the app or the command ended by
 // itself, stopped, by Ctrl+C, which also reaches the command and closes the app, or timeout; logs and errors count the
@@ -34,13 +34,15 @@ const CONTINUED_LINE = '\x1f\n'
 //   exitOnError  Closes the app on its first error, and rejects with an app_error error that has its log event.
 //   crashed      Resolves, once the app closed by itself, to the log event of its crash, or undefined when it did
 //                not crash.
+//   appLine      Takes each line of the output of the command and returns the line of the app in it, or undefined
+//                when it is not of the app, like a line of logcat of another process; by default, the line itself.
 // It rejects with a launch_failed error when the command fails by itself.
 export function runNativeConsole(
     cwd,
     command,
     args,
     env,
-    { failureHint, stop, timeout, exitOnError, crashed } = {},
+    { failureHint, stop, timeout, exitOnError, crashed, appLine } = {},
 ) {
     const toEvent = createMessageReader(cwd)
     return new Promise((resolve, reject) => {
@@ -62,7 +64,7 @@ export function runNativeConsole(
                 stopApp()
             }
         }
-        readLines(child.stdout, onLine)
+        readLines(child.stdout, onLine, appLine)
         readLines(child.stderr, onLine)
         let stderr = ''
         child.stderr.on('data', (data) => (stderr = (stderr + data).slice(-65536)))
@@ -119,18 +121,29 @@ export function runNativeConsole(
     })
 }
 
-// Calls onLine with each line of the stream; the pieces of a line, each but the last ending in CONTINUED_LINE, go as
-// one.
-function readLines(input, onLine) {
+// Calls onLine with each line of the stream that toLine keeps, as toLine returns it; the pieces of a line, each but the
+// last ending in CONTINUED, go as one.
+function readLines(input, onLine, toLine = (line) => line) {
     let pending = ''
+    let pieces = ''
+    const take = (raw) => {
+        const line = toLine(raw)
+        if (line === undefined) return
+        if (line.endsWith(CONTINUED)) {
+            pieces += line.slice(0, -CONTINUED.length)
+            return
+        }
+        onLine(pieces + line)
+        pieces = ''
+    }
     input.setEncoding('utf8')
     input.on('data', (chunk) => {
-        const lines = (pending + chunk).replaceAll(CONTINUED_LINE, '').split('\n')
+        const lines = (pending + chunk).split('\n')
         pending = lines.pop()
-        for (const line of lines) onLine(line)
+        for (const line of lines) take(line)
     })
     input.on('end', () => {
-        if (pending) onLine(pending)
+        if (pending || pieces) take(pending)
     })
 }
 
