@@ -11,7 +11,7 @@ import { basename, dirname, join, resolve } from "node:path"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Box, Text, render, useApp, useBoxMetrics, useFocusManager, useInput, useWindowSize } from "ink"
 import { ARGS as BUILD_ARGS } from "../commands/build/args.mjs"
-import { asFlags as buildFlags } from "../commands/build/ios/args.mjs"
+import { P12_PASSWORD_ARG, asFlags as buildFlags } from "../commands/build/ios/args.mjs"
 import { ARGS as CREATE_ARGS } from "../commands/create/args.mjs"
 import { ARGS as RUN_ARGS, findDevice, setDevices } from "../commands/run/args.mjs"
 import { Button } from "./components/Button.jsx"
@@ -102,15 +102,25 @@ function buildDetail({ platform, target, signing, release }) {
     if (platform === "android") return release ? "release APK" : "debug APK"
     return "site"
 }
-function buildTarget({ platform, ...rest }) {
+// The password of the .p12 goes in the environment of the build, not in its flags.
+function buildTarget({ platform, "identity-password": password, ...rest }) {
     const detail = buildDetail({ platform, ...rest })
     return {
         key: `${platform}:${detail}`,
         label: PLATFORM_NAMES[platform],
         detail,
         args: ["build", platform, ...buildFlags(rest)],
+        env: password === undefined ? undefined : { UNO_IDENTITY_PASSWORD: password },
     }
 }
+
+// The questions of the build dialog: those of uno build, and after the .p12 its password, which
+// only the TUI asks.
+const BUILD_DIALOG_ARGS = Object.fromEntries(
+    Object.entries(BUILD_ARGS).flatMap(([name, arg]) =>
+        name === "identity-p12" ? [[name, arg], ["identity-password", P12_PASSWORD_ARG]] : [[name, arg]],
+    ),
+)
 
 // What a build made, from its result: the .app of iOS, the APK of Android or the folder of the web.
 const builtPath = (result) => result?.app ?? result?.apk ?? result?.dir
@@ -539,7 +549,7 @@ function ProjectScreen({ dir, quitting, onClose }) {
 
             {dialog === "build" && (
                 <QuestionsDialog
-                    ARGS={BUILD_ARGS}
+                    ARGS={BUILD_DIALOG_ARGS}
                     title="Build"
                     note="uno build"
                     onSubmit={startBuild}

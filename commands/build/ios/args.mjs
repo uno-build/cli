@@ -5,7 +5,12 @@
 import { existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fail } from '../../../lib/args.js'
-import { signingIdentities } from '../../../lib/apple.js'
+import {
+    hasSavedP12Password,
+    p12Opens,
+    p12Password,
+    signingIdentities,
+} from '../../../lib/apple.js'
 import { xcodeTeams } from '../../run/teams.mjs'
 
 function checkConfig(file) {
@@ -126,6 +131,26 @@ export function signingArgs(forDevice) {
             when: signedWith('keychain', 'p12'),
         },
     }
+}
+
+// The password of the .p12, which only the TUI asks, after it, and passes in UNO_IDENTITY_PASSWORD:
+// it is never a flag, so that it is in no command line. Asked only when the saved one, if any,
+// does not open it, and checked against it when it can be.
+export const P12_PASSWORD_ARG = {
+    badge: 'password',
+    description: 'What is the password of the .p12?',
+    default: '',
+    secret: true,
+    ask: (args) => {
+        const p12_path = resolve(args['identity-p12'])
+        const opens = p12Opens(p12_path, p12Password(p12_path))
+        return opens === undefined ? !hasSavedP12Password(p12_path) : !opens
+    },
+    validate: (value, args) =>
+        p12Opens(resolve(args['identity-p12']), value) === false
+            ? `Wrong password for ${args['identity-p12']}`
+            : true,
+    when: (args) => Boolean(args['identity-p12']),
 }
 
 export const CONFIG_ARG = {

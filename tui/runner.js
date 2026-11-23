@@ -65,9 +65,11 @@ export class Runner extends EventEmitter {
     }
 
     // Runs "uno <args>" for the target, like ["run", "web"], or runs it again when it is running.
-    start({ key, label, detail, args }) {
+    // env has variables for it on top of those of the TUI, like a password, which stays out of the
+    // command line and of the log.
+    start({ key, label, detail, args, env }) {
         const target = this.targets.get(key) ?? { key, lines: [] }
-        Object.assign(target, { label, detail, args })
+        Object.assign(target, { label, detail, args, env })
         this.targets.set(key, target)
         if (target.process) {
             target.restart = true
@@ -90,6 +92,7 @@ export class Runner extends EventEmitter {
         // runs, and so that Ctrl+C on the TUI does not reach them behind its back.
         const child = spawn(process.execPath, [UNO, ...args], {
             cwd: this.cwd,
+            env: { ...process.env, ...target.env },
             detached: true,
             stdio: ["ignore", "pipe", "pipe"],
         })

@@ -127,7 +127,8 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
                                 <TextInput
                                     key={step.name}
                                     initial={step.initial}
-                                    clean={ARGS[step.name].path ? droppedPath : undefined}
+                                    clean={ARGS[step.name].path ? droppedPath : ARGS[step.name].secret ? (text) => text : undefined}
+                                    secret={ARGS[step.name].secret}
                                     validate={(value) => check(step.name, ARGS[step.name], value, answers)}
                                     onSubmit={answer}
                                 />
@@ -196,7 +197,7 @@ function Answered({ ARGS, gutter, name, answers }) {
             <Badge ARGS={ARGS} gutter={gutter} name={name} done />
             <Text color={theme.text.secondary}>
                 {"  "}
-                {option?.label ?? answers[name]}
+                {arg.secret ? "••••••••" : (option?.label ?? answers[name])}
             </Text>
             {option?.hint && <Text color={theme.text.tertiary}> {option.hint}</Text>}
         </Text>
@@ -205,9 +206,9 @@ function Answered({ ARGS, gutter, name, answers }) {
 
 // A line of text: empty, it shows the default in grey, which
 // Enter takes and Tab writes into it to edit. Enter checks the value with validate, which gives
-// true or a message, shown under it. clean, when given, turns the text into the value first, like
+// true or a message, shown under it. secret shows dots instead of what is typed. clean, when given, turns the text into the value first, like
 // a path dropped onto the terminal into the path.
-function TextInput({ initial, validate, onSubmit, clean = (text) => text.trim() }) {
+function TextInput({ initial, validate, onSubmit, clean = (text) => text.trim(), secret = false }) {
     const [value, setValue] = useState("")
     const [error, setError] = useState(null)
 
@@ -240,7 +241,7 @@ function TextInput({ initial, validate, onSubmit, clean = (text) => text.trim() 
         <Box flexDirection="column">
             {value ? (
                 <Text>
-                    <Text color={theme.text.primary}>{value}</Text>
+                    <Text color={theme.text.primary}>{secret ? "•".repeat([...value].length) : value}</Text>
                     <Text inverse> </Text>
                 </Text>
             ) : (
