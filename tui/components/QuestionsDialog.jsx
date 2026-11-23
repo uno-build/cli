@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Box, Text, useBoxMetrics, useInput, useWindowSize } from "ink"
 import { CommandError, check, toOptions } from "../../lib/args.js"
+import { droppedPath } from "../paths.js"
 import { theme } from "../theme.js"
 import { Frame } from "./Frame.jsx"
 import { Select } from "./Select.jsx"
@@ -117,7 +118,7 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
                     {failure ? (
                         <Text color={theme.status.danger}>{failure}</Text>
                     ) : step.done ? null : (
-                        <Question ARGS={ARGS} gutter={gutter} name={step.name} placeholder={step.placeholder}>
+                        <Question ARGS={ARGS} gutter={gutter} name={step.name} placeholder={step.initial ? undefined : step.placeholder}>
                             {step.preparing ? (
                                 <Dots text={step.preparing} />
                             ) : step.options ? (
@@ -126,6 +127,7 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
                                 <TextInput
                                     key={step.name}
                                     initial={step.initial}
+                                    clean={ARGS[step.name].path ? droppedPath : undefined}
                                     validate={(value) => check(step.name, ARGS[step.name], value, answers)}
                                     onSubmit={answer}
                                 />
@@ -168,7 +170,7 @@ function Badge({ ARGS, gutter, name, done }) {
     )
 }
 
-// The placeholder is an example, shown only when there is no default, like on the command line.
+// The placeholder is an example, shown only when the default is empty, like on the command line.
 function Question({ ARGS, gutter, name, placeholder, children }) {
     const arg = ARGS[name]
     return (
@@ -179,7 +181,7 @@ function Question({ ARGS, gutter, name, placeholder, children }) {
                     {"  "}
                     {arg.description}
                 </Text>
-                {placeholder && arg.default === undefined && <Text color={theme.text.tertiary}> (e.g. {placeholder})</Text>}
+                {placeholder && <Text color={theme.text.tertiary}> (e.g. {placeholder})</Text>}
             </Text>
             <Box marginLeft={gutter + 4}>{children}</Box>
         </Box>
@@ -203,14 +205,15 @@ function Answered({ ARGS, gutter, name, answers }) {
 
 // A line of text: empty, it shows the default in grey, which
 // Enter takes and Tab writes into it to edit. Enter checks the value with validate, which gives
-// true or a message, shown under it.
-function TextInput({ initial, validate, onSubmit }) {
+// true or a message, shown under it. clean, when given, turns the text into the value first, like
+// a path dropped onto the terminal into the path.
+function TextInput({ initial, validate, onSubmit, clean = (text) => text.trim() }) {
     const [value, setValue] = useState("")
     const [error, setError] = useState(null)
 
     useInput((input, key) => {
         if (key.return) {
-            const text = (value || initial).trim()
+            const text = clean(value || initial)
             const result = validate(text)
             if (result === true) onSubmit(text)
             else setError(result)

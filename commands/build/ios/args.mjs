@@ -101,7 +101,8 @@ export function signingArgs(forDevice) {
         'identity-p12': {
             badge: 'p12',
             description: 'Which .p12 has the signing identity?',
-            placeholder: 'certificates/distribution.p12',
+            placeholder: 'certificates/distribution.p12, or drop it here',
+            path: true,
             default: () => process.env.UNO_IDENTITY_P12 ?? '',
             required: true,
             validate: checkP12,
@@ -118,7 +119,8 @@ export function signingArgs(forDevice) {
         profile: {
             badge: 'profile',
             description: 'Which provisioning profile? Empty for the one kept for the app',
-            placeholder: 'certificates/App.mobileprovision',
+            placeholder: 'certificates/App.mobileprovision, or drop it here',
+            path: true,
             default: '',
             validate: checkProfile,
             when: signedWith('keychain', 'p12'),
