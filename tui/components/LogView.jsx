@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Box, Text, useBoxMetrics, useFocus, useFocusManager, useInput } from "ink"
 import { copyToClipboard } from "../clipboard.js"
 import { useFocusVisible } from "../focus.js"
@@ -23,9 +23,10 @@ const KIND_COLORS = {
 // The lines of a log, in their colours (see events.js), under a row with its `title`, in white,
 // its `note` after it, in grey, and `right` on the right, a text in grey or an element, like a
 // button, and a line, like the panes of pine.
-// They scroll to the end while new ones arrive, unless the user scrolled up. Only the lines in
-// view are drawn, one row each, cut at the edge: a log has thousands of lines, and Ink lays out
-// and draws every element it is given on each frame.
+// They scroll to the end while new ones arrive, unless the user scrolled up. A line longer than
+// the width goes on in the rows under it, broken at a space where there is one. Only the rows in
+// view are drawn: a log has thousands of lines, and Ink lays out and draws every element it is
+// given on each frame.
 // It takes the focus, with Tab or a click, which dashes the line under the title once a key is
 // pressed (see focus.js): with it, ↑ ↓ scroll a line at a time.
 // Mouse: the wheel over it, a click or a drag on the scrollbar, and a drag over the lines, which
@@ -54,7 +55,8 @@ export function LogView({ lines, empty, title, note, right, source, inert = fals
     const viewport = useBoxMetrics(viewportRef)
 
     const height = viewport.height
-    const maxOffset = Math.max(0, lines.length - height)
+    const rows = useRows(lines, viewport.width)
+    const maxOffset = Math.max(0, rows.length - height)
     const [offset, setOffset] = useState(0)
     const [following, setFollowing] = useState(true)
     const y = following ? maxOffset : Math.min(offset, maxOffset)
@@ -93,8 +95,8 @@ export function LogView({ lines, empty, title, note, right, source, inert = fals
         if (row < 0 && y > 0) top = y - 1
         else if (row >= height && y < maxOffset) top = y + 1
         if (top !== y) scrollTo(top)
-        const line = Math.max(0, Math.min(lines.length - 1, top + Math.max(0, Math.min(height - 1, row))))
-        return { line, column: Math.max(0, event.x - box.x) }
+        const at = rows[Math.max(0, Math.min(rows.length - 1, top + Math.max(0, Math.min(height - 1, row))))]
+        return { line: at.line, column: at.from + Math.max(0, Math.min(at.to - at.from, event.x - box.x)) }
     }
 
     useInput(
@@ -174,16 +176,54 @@ export function LogView({ lines, empty, title, note, right, source, inert = fals
                 <Box ref={viewportRef} flexGrow={1} flexDirection="column" overflow="hidden">
                     {lines.length === 0
                         ? empty
-                        : lines
+                        : rows
                               .slice(y, y + height)
-                              .map((line, i) => <LogLine key={y + i} line={line} range={rangeOf(selection, y + i)} />)}
+                              .map((row, i) => (
+                                  <LogLine key={y + i} line={lines[row.line]} row={row} range={rangeOf(selection, row.line)} />
+                              ))}
                 </Box>
                 <Box ref={scrollbarRef} width={1} flexDirection="column">
-                    <Scrollbar height={height} offset={y} total={lines.length} active={dragging} />
+                    <Scrollbar height={height} offset={y} total={rows.length} active={dragging} />
                 </Box>
             </Box>
         </Box>
     )
+}
+
+// The rows of the lines at a width, each { line, from, to }: the index of its line and the
+// columns of its text in it. The rows of a line are kept for as long as the width does not change,
+// so that a new line costs only its own.
+function useRows(lines, width) {
+    const cache = useRef({ width: null, rows: new WeakMap() })
+    if (cache.current.width !== width) cache.current = { width, rows: new WeakMap() }
+    return useMemo(() => {
+        const { rows } = cache.current
+        return lines.flatMap((line, index) => {
+            let ranges = rows.get(line)
+            if (!ranges) rows.set(line, (ranges = wrap(line.plain, width)))
+            return ranges.map(([from, to]) => ({ line: index, from, to }))
+        })
+    }, [lines, width])
+}
+
+// The [from, to) of each row of a text at a width: at the last space that fits, which goes in
+// neither row, or at the width when there is none.
+function wrap(text, width) {
+    if (!width || width < 1 || text.length <= width) return [[0, text.length]]
+    const ranges = []
+    let from = 0
+    while (text.length - from > width) {
+        const space = text.lastIndexOf(" ", from + width)
+        if (space > from) {
+            ranges.push([from, space])
+            from = space + 1
+        } else {
+            ranges.push([from, from + width])
+            from += width
+        }
+    }
+    ranges.push([from, text.length])
+    return ranges
 }
 
 // The selection from its first point to its last, whichever way it was dragged.
@@ -214,11 +254,15 @@ function selectedText(lines, selection) {
     return parts.join("\n")
 }
 
-// A line in its colours, with the part in the selection, if any, on the colour of the selection.
-function LogLine({ line, range }) {
+// A row of a line in its colours, with the part in the selection, if any, on the colour of the
+// selection.
+function LogLine({ line, row, range }) {
     const base = KIND_COLORS[line.kind]
-    const pieces = range ? split(line.pieces, range) : line.pieces
-    if (pieces.length === 0) return <Text backgroundColor={range ? SELECTION : undefined}> </Text>
+    const own = slice(line.pieces, row.from, row.to)
+    const shifted = range && [Math.max(0, range[0] - row.from), range[1] - row.from]
+    const pieces = shifted && shifted[1] > 0 ? split(own, shifted) : own
+    const selected = shifted && shifted[1] > 0 && shifted[0] <= row.to - row.from
+    if (pieces.length === 0) return <Text backgroundColor={selected ? SELECTION : undefined}> </Text>
     return (
         <Text wrap="truncate-end">
             {pieces.map((piece, i) => (
@@ -233,6 +277,19 @@ function LogLine({ line, range }) {
             ))}
         </Text>
     )
+}
+
+// The pieces of a line between two columns.
+function slice(pieces, from, to) {
+    const result = []
+    let at = 0
+    for (const piece of pieces) {
+        const start = at
+        at += piece.text.length
+        if (at <= from || start >= to) continue
+        result.push({ ...piece, text: piece.text.slice(Math.max(0, from - start), to - start) })
+    }
+    return result
 }
 
 // The pieces of a line cut where the selection starts and ends, those inside it marked selected.

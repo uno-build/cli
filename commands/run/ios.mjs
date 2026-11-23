@@ -10,16 +10,16 @@
 //
 // Usage: node commands/run/ios.mjs --device <udid> --target simulator|device [--team <id>]
 //            [--config <file>] [--timeout <seconds>] [--exit-on-error]
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { emit, fail, forward, run, step } from '../../lib/output.js'
 import { loadUnoConfig } from '../bundle/config.mjs'
-import { exec as execIn } from '../build/native.mjs'
+import { exec as execIn, homePath } from '../build/native.mjs'
 import { runNativeConsole } from '../bundle/console.mjs'
 import { iosDevices } from './devices.mjs'
 
@@ -31,6 +31,8 @@ const BUILDER = path.join(
     'ios',
     'build.mjs',
 )
+const CRASH_REPORTS_DIR = path.join(homedir(), 'Library/Logs/DiagnosticReports')
+const CRASH_REPORT_WAIT = 30000
 const USAGE =
     'Usage: node commands/run/ios.mjs --device <udid> --target simulator|device [--team <id>] [--config <file>] [--timeout <seconds>] [--exit-on-error]'
 
@@ -45,6 +47,7 @@ async function runOnSimulator(device, app_path, bundle_id, console_options) {
     await step(`Installing on ${device.name}`, () =>
         exec('xcrun', ['simctl', 'install', device.udid, app_path]),
     )
+    const launched_at = Date.now()
     return launch(
         'xcrun',
         [
@@ -57,8 +60,67 @@ async function runOnSimulator(device, app_path, bundle_id, console_options) {
         ],
         { SIMCTL_CHILD_UNO_CDP: 'true' },
         bundle_id,
-        console_options,
+        { ...console_options, crashed: () => simulatorCrash(device, bundle_id, launched_at) },
     )
+}
+
+// The log event of the crash of an app that closed by itself on the simulator, or undefined when it
+// did not crash. Its launchd logs the signal that ended it as it exits; a SIGKILL is a close, from
+// the app switcher or the system. Its crash report, with the exception and the thread, takes some
+// seconds more.
+async function simulatorCrash(device, bundle_id, launched_at) {
+    const exits = await exec('xcrun', [
+        'simctl',
+        'spawn',
+        device.udid,
+        'log',
+        'show',
+        '--last',
+        `${Math.ceil((Date.now() - launched_at) / 1000)}s`,
+        '--style',
+        'compact',
+        '--predicate',
+        'process == "launchd_sim" AND eventMessage BEGINSWITH "exited due to"',
+    ])
+    // The line has the job of the app in front of the message: [user/…/UIKitApplication:<bundle id>[…] [<pid>]:]
+    const exit = exits.split('\n').findLast((line) => line.includes(`UIKitApplication:${bundle_id}[`))
+    const [, pid, signal] = /\[(\d+)\]:\] exited due to (SIG\w+)/.exec(exit) ?? []
+    if (!signal || signal === 'SIGKILL') return undefined
+    const report = await step('Reading the crash report', () => crashReport(Number(pid), launched_at))
+    if (!report) {
+        return { time: Date.now(), level: 'error', origin: 'native', text: `The app crashed: ${signal}.` }
+    }
+    const { exception, faultingThread, threads, usedImages } = report.body
+    const thread = threads[faultingThread]
+    return {
+        time: Date.now(),
+        level: 'error',
+        origin: 'native',
+        text: `The app crashed: ${exception.type} (${exception.signal})${exception.subtype ? `, ${exception.subtype}` : ''}, on thread ${thread.name ?? thread.queue ?? faultingThread}. Crash report: ${homePath(report.file)}`,
+        stack: thread.frames.map((frame) => ({
+            function:
+                frame.symbol ??
+                `${usedImages[frame.imageIndex].name} + 0x${frame.imageOffset.toString(16)}`,
+            native: true,
+        })),
+    }
+}
+
+// The crash report of the process pid, which macOS writes to DiagnosticReports some seconds after the
+// crash, as { file, body }; undefined when it is not there within CRASH_REPORT_WAIT.
+async function crashReport(pid, since) {
+    const deadline = Date.now() + CRASH_REPORT_WAIT
+    while (Date.now() < deadline) {
+        for (const name of readdirSync(CRASH_REPORTS_DIR)) {
+            const file = path.join(CRASH_REPORTS_DIR, name)
+            if (!name.endsWith('.ips') || statSync(file).mtimeMs < since) continue
+            // A header line of JSON, and the body.
+            const body = JSON.parse((await readFile(file, 'utf8')).split('\n').slice(1).join('\n'))
+            if (body.pid === pid) return { file, body }
+        }
+        await new Promise((done) => setTimeout(done, 500))
+    }
+    return undefined
 }
 
 // Whether the device is locked: it does not open apps then. devicectl only writes JSON to a file.

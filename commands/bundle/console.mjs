@@ -32,13 +32,15 @@ const CONTINUED_LINE = '\x1f\n'
 //   stop         Closes the app, for timeout and exitOnError; by default SIGINT to the command, as Ctrl+C does.
 //   timeout      Seconds after which it closes the app.
 //   exitOnError  Closes the app on its first error, and rejects with an app_error error that has its log event.
+//   crashed      Resolves, once the app closed by itself, to the log event of its crash, or undefined when it did
+//                not crash.
 // It rejects with a launch_failed error when the command fails by itself.
 export function runNativeConsole(
     cwd,
     command,
     args,
     env,
-    { failureHint, stop, timeout, exitOnError } = {},
+    { failureHint, stop, timeout, exitOnError, crashed } = {},
 ) {
     const toEvent = createMessageReader(cwd)
     return new Promise((resolve, reject) => {
@@ -81,9 +83,17 @@ export function runNativeConsole(
         child.on('error', (error) =>
             reject(new CommandError(`Failed to run ${command}: ${error.message}`)),
         )
-        child.on('close', (status) => {
+        child.on('close', (status) => onClose(status).catch(reject))
+        const onClose = async (status) => {
             clearTimeout(timer)
             process.off('SIGINT', onInterrupt)
+            const crash = ended === 'closed' && !status && !app_error && (await crashed?.())
+            if (crash) {
+                emit('log', crash)
+                counts.logs++
+                counts.errors++
+                if (exitOnError) app_error = crash
+            }
             if (app_error) {
                 reject(
                     new CommandError(`The app had an error: ${app_error.text}`, {
@@ -104,7 +114,7 @@ export function runNativeConsole(
                     }),
                 )
             }
-        })
+        }
     })
 }
 
