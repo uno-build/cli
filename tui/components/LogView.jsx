@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Box, Text, useBoxMetrics, useFocus, useFocusManager, useInput } from "ink"
 import { copyToClipboard } from "../clipboard.js"
 import { useFocusVisible } from "../focus.js"
@@ -191,19 +191,18 @@ export function LogView({ lines, empty, title, note, right, source, inert = fals
 }
 
 // The rows of the lines at a width, each { line, from, to }: the index of its line and the
-// columns of its text in it. The rows of a line are kept for as long as the width does not change,
-// so that a new line costs only its own.
+// columns of its text in it. The runner adds its lines to the same array and changes the line of a
+// step when it ends, so they are counted again on each render; the rows of a line are kept for as
+// long as its text and the width do not change, so that a new line costs only its own.
 function useRows(lines, width) {
     const cache = useRef({ width: null, rows: new WeakMap() })
     if (cache.current.width !== width) cache.current = { width, rows: new WeakMap() }
-    return useMemo(() => {
-        const { rows } = cache.current
-        return lines.flatMap((line, index) => {
-            let ranges = rows.get(line)
-            if (!ranges) rows.set(line, (ranges = wrap(line.plain, width)))
-            return ranges.map(([from, to]) => ({ line: index, from, to }))
-        })
-    }, [lines, width])
+    const { rows } = cache.current
+    return lines.flatMap((line, index) => {
+        let cached = rows.get(line)
+        if (cached?.plain !== line.plain) rows.set(line, (cached = { plain: line.plain, ranges: wrap(line.plain, width) }))
+        return cached.ranges.map(([from, to]) => ({ line: index, from, to }))
+    })
 }
 
 // The [from, to) of each row of a text at a width: at the last space that fits, which goes in

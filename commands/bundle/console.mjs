@@ -87,7 +87,8 @@ export function runNativeConsole(
         const onClose = async (status) => {
             clearTimeout(timer)
             process.off('SIGINT', onInterrupt)
-            const crash = ended === 'closed' && !status && !app_error && (await crashed?.())
+            // Whatever the command exits with: devicectl exits with 0 or 1 when the app crashes.
+            const crash = ended === 'closed' && !app_error && (await crashed?.())
             if (crash) {
                 emit('log', crash)
                 counts.logs++
@@ -102,7 +103,7 @@ export function runNativeConsole(
                         ...counts,
                     }),
                 )
-            } else if (ended !== 'closed' || !status) {
+            } else if (ended !== 'closed' || !status || crash) {
                 resolve({ ended, ...counts })
             } else {
                 const hint = failureHint?.(stderr)

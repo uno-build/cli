@@ -33,6 +33,9 @@ const BUILDER = path.join(
 )
 const CRASH_REPORTS_DIR = path.join(homedir(), 'Library/Logs/DiagnosticReports')
 const CRASH_REPORT_WAIT = 30000
+// A device writes the crash report of an app within a moment of the crash; an app that closed
+// without one has none, so it is looked for this long.
+const DEVICE_CRASH_REPORT_WAIT = 5000
 const USAGE =
     'Usage: node commands/run/ios.mjs --device <udid> --target simulator|device [--team <id>] [--config <file>] [--timeout <seconds>] [--exit-on-error]'
 
@@ -90,13 +93,19 @@ async function simulatorCrash(device, bundle_id, launched_at) {
     if (!report) {
         return { time: Date.now(), level: 'error', origin: 'native', text: `The app crashed: ${signal}.` }
     }
-    const { exception, faultingThread, threads, usedImages } = report.body
+    return crashEvent(report)
+}
+
+// The log event of a crash from its crash report, { file, body }: the exception, the thread and its
+// frames.
+function crashEvent({ file, body }) {
+    const { exception, faultingThread, threads, usedImages } = body
     const thread = threads[faultingThread]
     return {
         time: Date.now(),
         level: 'error',
         origin: 'native',
-        text: `The app crashed: ${exception.type} (${exception.signal})${exception.subtype ? `, ${exception.subtype}` : ''}, on thread ${thread.name ?? thread.queue ?? faultingThread}. Crash report: ${homePath(report.file)}`,
+        text: `The app crashed: ${exception.type} (${exception.signal})${exception.subtype ? `, ${exception.subtype}` : ''}, on thread ${thread.name ?? thread.queue ?? faultingThread}. Crash report: ${homePath(file)}`,
         stack: thread.frames.map((frame) => ({
             function:
                 frame.symbol ??
@@ -107,15 +116,15 @@ async function simulatorCrash(device, bundle_id, launched_at) {
 }
 
 // The crash report of the process pid, which macOS writes to DiagnosticReports some seconds after the
-// crash, as { file, body }; undefined when it is not there within CRASH_REPORT_WAIT.
+// crash, as { file, body }; undefined when it is not there within CRASH_REPORT_WAIT. It writes it
+// into a hidden file first, .<name>, which it then renames.
 async function crashReport(pid, since) {
     const deadline = Date.now() + CRASH_REPORT_WAIT
     while (Date.now() < deadline) {
         for (const name of readdirSync(CRASH_REPORTS_DIR)) {
             const file = path.join(CRASH_REPORTS_DIR, name)
-            if (!name.endsWith('.ips') || statSync(file).mtimeMs < since) continue
-            // A header line of JSON, and the body.
-            const body = JSON.parse((await readFile(file, 'utf8')).split('\n').slice(1).join('\n'))
+            if (name.startsWith('.') || !name.endsWith('.ips') || statSync(file).mtimeMs < since) continue
+            const body = await readCrashReport(file)
             if (body.pid === pid) return { file, body }
         }
         await new Promise((done) => setTimeout(done, 500))
@@ -123,32 +132,86 @@ async function crashReport(pid, since) {
     return undefined
 }
 
-// Whether the device is locked: it does not open apps then. devicectl only writes JSON to a file.
-async function isLocked(device) {
-    const work_dir = await mkdtemp(path.join(tmpdir(), 'uno-lock-'))
-    const json_path = path.join(work_dir, 'lock.json')
+// The body of a crash report, after its header: each is a line of JSON.
+async function readCrashReport(file) {
+    return JSON.parse((await readFile(file, 'utf8')).split('\n').slice(1).join('\n'))
+}
+
+// The log event of the crash of an app that closed by itself on the device, or undefined when it
+// did not crash: the crash report that the device wrote since the launch, which is not among those
+// it had before, copied next to the app.
+async function deviceCrash(device, executable, reports_before, report_dir) {
+    const name = await step('Looking for a crash report', async () => {
+        const deadline = Date.now() + DEVICE_CRASH_REPORT_WAIT
+        do {
+            const found = (await deviceCrashReports(device, executable)).find(
+                (report) => !reports_before.includes(report),
+            )
+            if (found) return found
+            await new Promise((done) => setTimeout(done, 1000))
+        } while (Date.now() < deadline)
+        return undefined
+    })
+    if (!name) return undefined
+    const file = path.join(report_dir, name)
+    await exec('xcrun', [
+        'devicectl',
+        'device',
+        'copy',
+        'from',
+        '--device',
+        device.udid,
+        '--domain-type',
+        'systemCrashLogs',
+        '--source',
+        name,
+        '--destination',
+        file,
+    ])
+    return crashEvent({ file, body: await readCrashReport(file) })
+}
+
+// The names of the crash reports of the app on the device, which are those of its executable:
+// <executable>-<date>.ips.
+async function deviceCrashReports(device, executable) {
+    const { files } = await devicectl([
+        'device',
+        'info',
+        'files',
+        '--device',
+        device.udid,
+        '--domain-type',
+        'systemCrashLogs',
+    ])
+    return files
+        .map((file) => file.name)
+        .filter((name) => name.startsWith(`${executable}-`) && name.endsWith('.ips'))
+}
+
+// The result of a devicectl command, which writes its JSON only to a file.
+async function devicectl(args) {
+    const work_dir = await mkdtemp(path.join(tmpdir(), 'uno-devicectl-'))
+    const json_path = path.join(work_dir, 'output.json')
     try {
-        await exec('xcrun', [
-            'devicectl',
-            'device',
-            'info',
-            'lockState',
-            '--device',
-            device.udid,
-            '--json-output',
-            json_path,
-        ])
-        return JSON.parse(await readFile(json_path, 'utf8')).result.passcodeRequired === true
+        await exec('xcrun', ['devicectl', ...args, '--json-output', json_path])
+        return JSON.parse(await readFile(json_path, 'utf8')).result
     } finally {
         await rm(work_dir, { recursive: true, force: true })
     }
 }
 
-// Waits, as a step, until the device is unlocked, checking each second.
+// Whether the device is locked: it does not open apps then.
+async function isLocked(device) {
+    const result = await devicectl(['device', 'info', 'lockState', '--device', device.udid])
+    return result.passcodeRequired === true
+}
+
+// Waits, as a step, until the device is unlocked, checking each second. While it unlocks, devicectl
+// fails to reach it for a moment ("Could not allocate a resource"), which counts as locked.
 async function waitUntilUnlocked(device) {
     if (!(await isLocked(device))) return
     await step(`Unlock ${device.name} to launch the app`, async () => {
-        while (await isLocked(device)) await new Promise((done) => setTimeout(done, 1000))
+        while (await isLocked(device).catch(() => true)) await new Promise((done) => setTimeout(done, 1000))
     })
 }
 
@@ -166,6 +229,13 @@ async function runOnDevice(device, app_path, bundle_id, console_options) {
         exec('xcrun', ['devicectl', 'device', 'install', 'app', '--device', device.udid, app_path]),
     )
     await waitUntilUnlocked(device)
+    const executable = await exec('plutil', [
+        '-extract',
+        'CFBundleExecutable',
+        'raw',
+        path.join(app_path, 'Info.plist'),
+    ])
+    const reports_before = await deviceCrashReports(device, executable)
     return launch(
         'xcrun',
         [
@@ -181,7 +251,11 @@ async function runOnDevice(device, app_path, bundle_id, console_options) {
         ],
         { DEVICECTL_CHILD_UNO_CDP: 'true' },
         bundle_id,
-        { ...console_options, failureHint: untrustedHint },
+        {
+            ...console_options,
+            failureHint: untrustedHint,
+            crashed: () => deviceCrash(device, executable, reports_before, path.dirname(app_path)),
+        },
     )
 }
 
