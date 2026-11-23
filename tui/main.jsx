@@ -11,6 +11,7 @@ import { basename, dirname, join, resolve } from "node:path"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Box, Text, render, useApp, useBoxMetrics, useFocusManager, useInput, useWindowSize } from "ink"
 import { ARGS as BUILD_ARGS } from "../commands/build/args.mjs"
+import { asFlags as buildFlags } from "../commands/build/ios/args.mjs"
 import { ARGS as CREATE_ARGS } from "../commands/create/args.mjs"
 import { ARGS as RUN_ARGS, findDevice, setDevices } from "../commands/run/args.mjs"
 import { Button } from "./components/Button.jsx"
@@ -91,17 +92,23 @@ function runTarget({ platform, device, team }) {
 }
 
 // What to build for the answers of the build dialog, as a target of the runner: "uno build" with
-// every answer as a flag, so it asks nothing. A build of each platform, and of each target of iOS,
-// has a row of its own, which builds it again.
+// every answer as a flag, so it asks nothing. A build of each platform, of each target of iOS and
+// way of signing a device build, and of each variant of Android, has a row of its own, which builds
+// it again.
 const PLATFORM_NAMES = { ios: "iOS", android: "Android", web: "Web" }
-const BUILD_DETAILS = { android: "debug APK", web: "site" }
-function buildTarget({ platform, target, team }) {
-    const detail = platform === "ios" ? target : BUILD_DETAILS[platform]
+const SIGNING_NAMES = { team: "Xcode team", keychain: "keychain", p12: ".p12" }
+function buildDetail({ platform, target, signing, release }) {
+    if (platform === "ios") return signing ? `${target}, ${SIGNING_NAMES[signing]}` : target
+    if (platform === "android") return release ? "release APK" : "debug APK"
+    return "site"
+}
+function buildTarget({ platform, ...rest }) {
+    const detail = buildDetail({ platform, ...rest })
     return {
         key: `${platform}:${detail}`,
         label: PLATFORM_NAMES[platform],
         detail,
-        args: ["build", platform, ...(platform === "ios" ? ["--target", target] : []), ...(team ? ["--team", team] : [])],
+        args: ["build", platform, ...buildFlags(rest)],
     }
 }
 

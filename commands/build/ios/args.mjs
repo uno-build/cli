@@ -1,6 +1,7 @@
 // The arguments uno build and uno run share: the signing of a device build and the config file.
-// A device build is signed by Xcode, with the team of an account of Xcode, which is asked; or, on
-// CI, with --identity or --identity-p12 and --profile, which are never asked.
+// A device build is signed in one of the ways of --signing, which is asked: by Xcode, with the team
+// of an account of Xcode; or with an identity of the keychain or of a .p12, and a provisioning
+// profile, for a machine without an Apple account in Xcode, like CI.
 import { existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fail } from '../../../lib/args.js'
@@ -12,9 +13,7 @@ function checkConfig(file) {
     return existsSync(path) && statSync(path).isFile() ? true : `Config file not found: ${file}`
 }
 
-// Empty when there is none: --identity or the team is used then.
 function checkP12(file) {
-    if (!file) return true
     if (!existsSync(resolve(file))) return `Identity file not found: ${file}`
     return file.endsWith('.p12') ? true : `Not a .p12 file: ${file}`
 }
@@ -27,20 +26,6 @@ function checkProfile(file) {
     if (!existsSync(path) || !statSync(path).isFile())
         return `Provisioning profile not found: ${file}`
     return file.endsWith('.mobileprovision') ? true : `Not a .mobileprovision file: ${file}`
-}
-
-// Empty when there is none: the team signs then. Else a valid identity of the keychain, by name
-// or SHA-1, looked up only when one is given.
-function checkIdentity(value) {
-    if (!value) return true
-    const found = signingIdentities().some(
-        (identity) => identity.value === value || identity.aliases?.includes(value),
-    )
-    return found
-        ? true
-        : `Invalid identity: ${value} (options: ${signingIdentities()
-              .map((identity) => identity.value)
-              .join(', ')})`
 }
 
 // Looked up once: they are asked, checked and passed on.
@@ -79,39 +64,65 @@ export function teamId(value) {
     return xcodeTeamList().find((team) => team.id === value || team.name === value)?.id ?? value
 }
 
-// The arguments of the signing of a device build, for when forDevice(args) holds.
+// How a device build is signed, without --signing: as the flags given say, a .p12 or an identity
+// of the keychain instead of the team, so that the flags of CI need no --signing.
+function signingFromFlags(given = {}) {
+    if (given['identity-p12'] || process.env.UNO_IDENTITY_P12) return 'p12'
+    if (given.identity || given.profile) return 'keychain'
+    return 'team'
+}
+
+// The arguments of the signing of a device build, for when forDevice(args) holds: how it is
+// signed, and then the team, or the identity and the provisioning profile.
 export function signingArgs(forDevice) {
-    const withIdentity = (args) => Boolean(args['identity-p12'] || args.identity || args.profile)
+    const signedWith =
+        (...ways) =>
+        (args) =>
+            forDevice(args) && ways.includes(args.signing)
     return {
-        // On a machine without an Apple account in Xcode, like a build server, the app is signed
-        // with an identity and a provisioning profile that includes it. The identity is one of
-        // the keychain, or comes in a .p12, whose password goes in UNO_IDENTITY_PASSWORD, out of
-        // the command line, or in a .password file next to it. Never asked.
-        'identity-p12': {
-            description: 'For a device: a .p12 with the signing identity, instead of --team',
-            default: () => process.env.UNO_IDENTITY_P12 ?? '',
-            validate: checkP12,
-            ask: false,
+        signing: {
+            badge: 'signing',
+            description: 'How should it be signed?',
+            options: [
+                { value: 'team', label: 'Xcode team', hint: '(an account of Xcode signs it)' },
+                {
+                    value: 'keychain',
+                    label: 'Identity of the keychain',
+                    hint: '(and a provisioning profile)',
+                },
+                { value: 'p12', label: '.p12 file', hint: '(and a provisioning profile)' },
+            ],
+            default: (_args, given) => signingFromFlags(given),
             when: forDevice,
+        },
+        team: teamArg(signedWith('team')),
+        // The identity comes in a .p12, whose password goes in UNO_IDENTITY_PASSWORD, out of the
+        // command line, or in a .password file next to it.
+        'identity-p12': {
+            badge: 'p12',
+            description: 'Which .p12 has the signing identity?',
+            placeholder: 'certificates/distribution.p12',
+            default: () => process.env.UNO_IDENTITY_P12 ?? '',
+            required: true,
+            validate: checkP12,
+            when: signedWith('p12'),
         },
         identity: {
-            description:
-                'For a device: an identity of the keychain, by name or SHA-1, instead of --team',
-            default: '',
-            validate: checkIdentity,
-            ask: false,
-            when: (args) => forDevice(args) && !args['identity-p12'],
+            badge: 'identity',
+            description: 'Which identity of the keychain should sign it?',
+            options: () => signingIdentities(),
+            default: () => signingIdentities()[0].value,
+            when: signedWith('keychain'),
         },
-        // Without it, the build uses the one kept for the app in ~/.uno/credentials/apple/profiles.
+        // Empty, the build uses the one kept for the app in ~/.uno/credentials/apple/profiles.
         profile: {
-            description:
-                'For a device with --identity: a provisioning profile, instead of the one kept for the app',
+            badge: 'profile',
+            description: 'Which provisioning profile? Empty for the one kept for the app',
+            placeholder: 'certificates/App.mobileprovision',
             default: '',
             validate: checkProfile,
-            ask: false,
-            when: forDevice,
+            when: signedWith('keychain', 'p12'),
         },
-        team: teamArg((args) => forDevice(args) && !withIdentity(args)),
     }
 }
 
