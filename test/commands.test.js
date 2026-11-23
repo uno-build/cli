@@ -177,6 +177,13 @@ describe('the iOS builder', () => {
             ['--target', 'device', '--team', 'T', '--identity', 'I'],
             ['--team', 'T'],
             ['--target', 'device', '--device', 'D', '--identity', 'I'],
+            ['--target', 'device', '--identity', 'I', '--managed'],
+            ['--target', 'device', '--team', 'T', '--distribution', 'ad-hoc'],
+            ['--target', 'device', '--team', 'T', '--profile', 'P'],
+            ['--target', 'device', '--unsigned', '--distribution', 'app-store'],
+            ['--target', 'device', '--managed', '--device', 'D'],
+            ['--distribution', 'ad-hoc'],
+            ['--managed'],
         ]) {
             const { code, last } = builder(args)
             assert.equal(code, 2, args.join(' '))
@@ -192,6 +199,41 @@ describe('the iOS builder', () => {
         assert.deepEqual(
             last.options.map((option) => option.value),
             ['simulator', 'device'],
+        )
+    })
+})
+
+describe('the Android builder', () => {
+    const BUILDER = join(import.meta.dirname, '../commands/build/android/build.mjs')
+
+    function builder(args) {
+        const result = spawnSync(process.execPath, [BUILDER, ...args], {
+            cwd: dir,
+            encoding: 'utf8',
+        })
+        return { code: result.status, last: JSON.parse(result.stdout.trim().split('\n').at(-1)) }
+    }
+
+    test('signing and AAB only go with --release, and --unsigned not with a keystore', () => {
+        for (const args of [
+            ['--format', 'aab'],
+            ['--keystore', 'K'],
+            ['--unsigned'],
+            ['--release', '--unsigned', '--keystore', 'K'],
+        ]) {
+            const { code, last } = builder(args)
+            assert.equal(code, 2, args.join(' '))
+            assert.equal(last.code, 'usage', args.join(' '))
+        }
+    })
+
+    test('an unknown format is an invalid_arg error with the formats', () => {
+        const { code, last } = builder(['--release', '--format', 'zip'])
+        assert.equal(code, 2)
+        assert.equal(last.code, 'invalid_arg')
+        assert.deepEqual(
+            last.options.map((option) => option.value),
+            ['apk', 'aab'],
         )
     })
 })

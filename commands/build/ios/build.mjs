@@ -1,6 +1,7 @@
 // Builds the app for the iOS simulator or a device with xcodebuild, from the Xcode project of
-// platforms/ios, App.xcodeproj, into <dist>/build/ios/<target>. "uno build ios" and "uno run ios"
-// run it. Its result is { platform, target, app, dsyms, log }.
+// platforms/ios, App.xcodeproj, into <dist>/build/ios/<target>, in the configuration of
+// --configuration, Release by default or Debug. "uno build ios" and "uno run ios" run it. Its result
+// is { platform, target, configuration, distribution, app, ipa, profile, dsyms, log }.
 //
 // With --device, for uno run on a device, the app goes into <dist>/run/ios/device instead: Xcode
 // builds it for that device only, with the images of its model, which the App Store does not take.
@@ -11,40 +12,50 @@
 // and tells xcodebuild to skip it. Xcode compiles and copies the resources; xcodebuild prints
 // nothing: its log is kept in the build folder, and when it fails, the error has its errors.
 //
-// A device build is signed in one of two ways:
+// A device build is for the distribution of --distribution: development, the default, ad-hoc,
+// app-store or enterprise, which says the profile it is signed with, and goes next to the app as
+// <App>.ipa, the app in Payload/ zipped, which installs or uploads as it is. It is signed in one of
+// these ways:
 //   --team       Xcode signs, with the account of the team in Xcode → Settings → Accounts, which
 //                may be a free one. It creates what it needs, and registers the device of
-//                --device. For uno run on a device.
-//   --identity   Xcode builds unsigned, and sign.mjs signs with the identity, of the keychain or of
-//                a .p12 with --identity-p12, and the profile of --profile or the one kept in
-//                ~/.uno/credentials/apple/profiles for the app (see profilePath of lib/apple.js).
-//                For CI, where the identity is not in the keychains of the user.
+//                --device. For uno run on a device, and development builds only.
+//   --identity   Xcode builds unsigned, and sign.mjs signs with the identity of the keychain, or
+//   --identity-p12  of a .p12, and the profile that credentials.mjs finds or makes: --profile, the
+//   --managed    one kept for the app, or a new one. --managed signs with an identity uno keeps,
+//                or makes, instead. What is made takes a key of App Store Connect, of --asc-key,
+//                --asc-key-id and --asc-issuer-id, or the one saved (see credentials.mjs).
 //   --unsigned   Xcode builds unsigned, and nothing signs: for publish/ios/build.mjs, whose app
-//                publish/ios/sign.mjs signs for each upload.
+//                publish/ios/sign.mjs signs for each upload. No .ipa then.
 //
-// Usage: node commands/build/ios/build.mjs [--target simulator|device]
+// Usage: node commands/build/ios/build.mjs [--target simulator|device] [--configuration release|debug]
+//                                    [--distribution development|ad-hoc|app-store|enterprise]
 //                                    [--team <id> [--device <udid>]
-//                                     | --identity <name> | --identity-p12 <file> | --unsigned]
-//                                    [--profile <file>] [--config <file>]
+//                                     | --identity <name> | --identity-p12 <file> | --managed | --unsigned]
+//                                    [--profile <file>] [--asc-key <p8> --asc-key-id <id> --asc-issuer-id <id>]
+//                                    [--config <file>]
 import { existsSync, readdirSync, statSync } from 'node:fs'
-import { cp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { spawn } from 'node:child_process'
 import { parseArgs } from 'node:util'
 import { CommandError, fail, run, step } from '../../../lib/output.js'
 import { loadUnoConfig } from '../../bundle/config.mjs'
-import { signApp, signerName, signingProfile } from './sign.mjs'
+import { DISTRIBUTIONS, projectBundleId } from '../../../lib/apple.js'
+import { signingFor } from './credentials.mjs'
+import { signApp } from './sign.mjs'
 import { exec as execIn, prepare, writeXcodeEnv } from './xcode.mjs'
 
 const cwd = process.cwd()
 const USAGE =
-    'Usage: node commands/build/ios/build.mjs [--target simulator|device] [--team <id> [--device <udid>] | --identity <name> | --identity-p12 <file> | --unsigned] [--profile <file>] [--config <file>]'
+    'Usage: node commands/build/ios/build.mjs [--target simulator|device] [--configuration release|debug] [--distribution development|ad-hoc|app-store|enterprise] [--team <id> [--device <udid>] | --identity <name> | --identity-p12 <file> | --managed | --unsigned] [--profile <file>] [--asc-key <p8> --asc-key-id <id> --asc-issuer-id <id>] [--config <file>]'
 // Tools run in the project root.
 const exec = (command, args) => execIn(command, args, { cwd })
 const SOURCES_DIR = path.join(cwd, 'platforms/ios')
 const PROJECT_PATH = path.join(SOURCES_DIR, 'App.xcodeproj')
-const CONFIGURATION = 'Release'
+// The configurations of the project, by the value of --configuration.
+const CONFIGURATIONS = { release: 'Release', debug: 'Debug' }
 // What changes between the simulator and a device: the SDK, the destination of xcodebuild and
 // the slice of uno.xcframework, which has the dSYM of the framework.
 const TARGETS = {
@@ -110,8 +121,8 @@ function xcodebuild(args, log_path) {
 
 // The build settings and options of xcodebuild for the signing: Xcode signs for the simulator, ad
 // hoc, and for a device with --team, with the account of the team in Xcode, which may create the
-// certificate and the profile and register the device of --device. With --identity or
-// --identity-p12 the app is built unsigned, for sign.mjs, and with --unsigned, for nothing to sign.
+// certificate and the profile and register the device of --device. Else the app is built unsigned,
+// for sign.mjs, or with --unsigned, for nothing to sign.
 function signingArgs(options) {
     if (options.target === 'simulator') return []
     if (!options.team) return ['CODE_SIGNING_ALLOWED=NO']
@@ -144,16 +155,47 @@ function buildDir(uno_config, { target, device }) {
         : path.join(cwd, uno_config.dist, 'build/ios', target)
 }
 
-// Resolves to { app, dsyms, log }: the paths of the app, of its dSYMs and of the log of xcodebuild.
-async function buildApp(uno_config, options, build_dir) {
+// The app in Payload/, zipped as an .ipa next to it, which installs on a device or uploads as it is.
+async function packIpa(app_path) {
+    const ipa_path = app_path.replace(/\.app$/, '.ipa')
+    const work_dir = await mkdtemp(path.join(tmpdir(), 'uno-ipa-'))
+    try {
+        const payload_dir = path.join(work_dir, 'Payload')
+        await mkdir(payload_dir)
+        await cp(app_path, path.join(payload_dir, path.basename(app_path)), {
+            recursive: true,
+            verbatimSymlinks: true,
+        })
+        await rm(ipa_path, { force: true })
+        await exec('ditto', ['-c', '-k', '--norsrc', '--keepParent', payload_dir, ipa_path])
+    } finally {
+        await rm(work_dir, { recursive: true, force: true })
+    }
+    return ipa_path
+}
+
+// The bundle id of the project, which Xcode writes into the app: read before the build, so that
+// its profile is found, or made, first.
+function bundleId() {
+    return (
+        projectBundleId(cwd) ??
+        fail('The Xcode project has no PRODUCT_BUNDLE_IDENTIFIER.', { code: 'build_failed' })
+    )
+}
+
+// Resolves to { app, ipa, dsyms, log }: the paths of the app, of its .ipa, of its dSYMs and of the
+// log of xcodebuild. signing is the { signer, profile } of credentials.mjs, when sign.mjs signs.
+async function buildApp(uno_config, options, build_dir, signing) {
     const target_options = TARGETS[options.target]
+    const configuration = CONFIGURATIONS[options.configuration]
     const log_path = path.join(build_dir, 'xcodebuild.log')
     // Kept between builds, so that Xcode only builds again what changed.
     const derived_dir = path.join(cwd, uno_config.dist, 'build/ios/xcode')
 
     const details = [
-        CONFIGURATION,
+        configuration,
         target_options.sdk,
+        ...(options.target === 'device' && !options.unsigned ? [options.distribution] : []),
         ...(options.team ? [`team ${options.team}`] : []),
         ...(options.unsigned ? ['unsigned'] : []),
     ]
@@ -165,7 +207,7 @@ async function buildApp(uno_config, options, build_dir) {
                 '-scheme',
                 'App',
                 '-configuration',
-                CONFIGURATION,
+                configuration,
                 '-sdk',
                 target_options.sdk,
                 '-destination',
@@ -177,8 +219,8 @@ async function buildApp(uno_config, options, build_dir) {
                 // Prepare ran above, and the resources phase reads the same config.
                 'UNO_SKIP_PREPARE=YES',
                 `UNO_CONFIG=${path.resolve(cwd, options.config)}`,
-                // Strips the debug symbols from the app, after Xcode keeps them in its dSYM.
-                'DEPLOYMENT_POSTPROCESSING=YES',
+                // Strips the debug symbols from a release app, after Xcode keeps them in its dSYM.
+                ...(options.configuration === 'release' ? ['DEPLOYMENT_POSTPROCESSING=YES'] : []),
                 // The simulator of this Mac runs its own architecture only.
                 ...(options.target === 'simulator'
                     ? [`ARCHS=${process.arch === 'arm64' ? 'arm64' : 'x86_64'}`]
@@ -195,7 +237,7 @@ async function buildApp(uno_config, options, build_dir) {
     const products_dir = path.join(
         derived_dir,
         'Build/Products',
-        `${CONFIGURATION}-${target_options.sdk}`,
+        `${configuration}-${target_options.sdk}`,
     )
     const app = builtApp(products_dir)
     const app_path = path.join(build_dir, app)
@@ -212,7 +254,7 @@ async function buildApp(uno_config, options, build_dir) {
         ],
     ]
     for (const file of readdirSync(build_dir)) {
-        if (file.endsWith('.app') || file.endsWith('.dSYM')) {
+        if (file.endsWith('.app') || file.endsWith('.dSYM') || file.endsWith('.ipa')) {
             await rm(path.join(build_dir, file), { recursive: true, force: true })
         }
     }
@@ -224,19 +266,17 @@ async function buildApp(uno_config, options, build_dir) {
         copied.push(path.join(build_dir, file))
     }
 
-    // Signed with --identity: the profile is checked for the bundle id the app has, which Xcode
-    // wrote into its Info.plist from the project.
-    if (options.target === 'device' && !options.team && !options.unsigned) {
-        const bundle_id = await exec('plutil', [
-            '-extract',
-            'CFBundleIdentifier',
-            'raw',
-            path.join(app_path, 'Info.plist'),
-        ])
-        const profile = await signingProfile(options, bundle_id, build_dir)
-        await step(`Signing (${signerName(options)})`, () => signApp(app_path, options, profile))
+    if (signing) {
+        await step(`Signing (${signing.signer.label}, ${signing.profile.name})`, () =>
+            signApp(app_path, signing.signer, signing.profile),
+        )
     }
-    return { app: app_path, dsyms: copied, log: log_path }
+    // A device build to install or upload has its .ipa; the one of uno run, or an unsigned one, not.
+    const ipa =
+        options.target === 'device' && !options.unsigned && !options.device
+            ? await step('Packing the .ipa', () => packIpa(app_path))
+            : undefined
+    return { app: app_path, ...(ipa ? { ipa } : {}), dsyms: copied, log: log_path }
 }
 
 function usageError(message) {
@@ -251,53 +291,83 @@ function parseOptions() {
             options: {
                 config: { type: 'string', default: 'uno.config.json' },
                 target: { type: 'string', default: 'simulator' },
+                configuration: { type: 'string', default: 'release' },
+                distribution: { type: 'string' },
                 identity: { type: 'string' },
                 'identity-p12': { type: 'string' },
                 profile: { type: 'string' },
                 team: { type: 'string' },
                 device: { type: 'string' },
+                managed: { type: 'boolean' },
                 unsigned: { type: 'boolean' },
+                'asc-key': { type: 'string' },
+                'asc-key-id': { type: 'string' },
+                'asc-issuer-id': { type: 'string' },
             },
         }).values
     } catch (error) {
         usageError(error.message)
     }
-    if (!(options.target in TARGETS)) {
-        fail(`Invalid target: ${options.target} (options: ${Object.keys(TARGETS).join(', ')})`, {
+    const invalid = (name, values) =>
+        fail(`Invalid ${name}: ${options[name]} (options: ${values.join(', ')})`, {
             code: 'invalid_arg',
             exitCode: 2,
-            arg: 'target',
-            value: options.target,
-            options: Object.keys(TARGETS).map((value) => ({ value })),
+            arg: name,
+            value: options[name],
+            options: values.map((value) => ({ value })),
         })
+    if (!(options.target in TARGETS)) invalid('target', Object.keys(TARGETS))
+    if (!(options.configuration in CONFIGURATIONS)) {
+        invalid('configuration', Object.keys(CONFIGURATIONS))
     }
-    if (options.identity && options['identity-p12']) {
-        usageError('Pass --identity or --identity-p12, not both.')
+    if (options.distribution !== undefined && !(options.distribution in DISTRIBUTIONS)) {
+        invalid('distribution', Object.keys(DISTRIBUTIONS))
     }
-    const identity = options.identity || options['identity-p12']
-    if (options.target === 'device' && !identity && !options.team && !options.unsigned) {
-        usageError('A device build needs --team, or --identity or --identity-p12, or --unsigned.')
+
+    const signers = ['team', 'identity', 'identity-p12', 'managed', 'unsigned'].filter(
+        (name) => options[name],
+    )
+    const asc = ['asc-key', 'asc-key-id', 'asc-issuer-id'].filter((name) => options[name])
+    if (options.target === 'simulator') {
+        const device_only = [...signers, ...asc, 'device', 'profile', 'distribution'].filter(
+            (name) => options[name],
+        )
+        if (device_only.length > 0) {
+            usageError(
+                `${device_only.map((name) => `--${name}`).join(', ')} only ${device_only.length === 1 ? 'applies' : 'apply'} with --target device.`,
+            )
+        }
+        return options
     }
-    if (options.unsigned && (identity || options.profile || options.team)) {
+    if (signers.length === 0) {
         usageError(
-            '--unsigned builds without signing: pass it without --team, --identity or --profile.',
+            'A device build needs --team, --identity, --identity-p12, --managed or --unsigned.',
         )
     }
-    if (options.team && (identity || options.profile)) {
+    if (signers.length > 1) {
+        usageError(`Pass one of ${signers.map((name) => `--${name}`).join(', ')}, not several.`)
+    }
+    const [signer] = signers
+    if (signer === 'unsigned' && (options.profile || options.distribution || asc.length > 0)) {
         usageError(
-            'Pass --team, for Xcode to sign, or --identity, --identity-p12 and --profile, not both.',
+            '--unsigned builds without signing: pass it without --profile, --distribution or the key of App Store Connect.',
         )
     }
-    if (options.device && !options.team) {
+    options.distribution ??= 'development'
+    if (signer === 'team') {
+        if (options.distribution !== 'development') {
+            usageError(
+                '--team signs development builds only, with the profile Xcode makes. Sign the others with --identity, --identity-p12 or --managed.',
+            )
+        }
+        if (options.profile || asc.length > 0) {
+            usageError(
+                '--team signs with what Xcode makes: pass it without --profile or the key of App Store Connect.',
+            )
+        }
+    }
+    if (options.device && signer !== 'team') {
         usageError('--device only applies with --team: Xcode registers it in the team.')
-    }
-    if (
-        options.target === 'simulator' &&
-        (identity || options.profile || options.team || options.device || options.unsigned)
-    ) {
-        usageError(
-            '--team, --device, --identity, --identity-p12, --profile and --unsigned only apply with --target device.',
-        )
     }
     return options
 }
@@ -316,12 +386,33 @@ async function main() {
     const uno_config = loadUnoConfig(cwd, options.config)
     const build_dir = buildDir(uno_config, options)
     await mkdir(build_dir, { recursive: true })
+    // The identity and the profile first, found or made, so that a missing one fails before the
+    // build.
+    const signs = options.target === 'device' && !options.team && !options.unsigned
+    const signing = signs ? await signingFor(options, bundleId(), build_dir) : undefined
     // So that the project also builds in Xcode, with the node and uno of this Mac.
     writeXcodeEnv(cwd)
     // The bundle goes first: it is quick and finds the errors in the code before a download.
     await prepare(cwd, uno_config)
-    const built = await buildApp(uno_config, options, build_dir)
-    return { platform: 'ios', target: options.target, ...built }
+    const built = await buildApp(uno_config, options, build_dir, signing)
+    return {
+        platform: 'ios',
+        target: options.target,
+        configuration: options.configuration,
+        ...(options.target === 'device' && !options.unsigned
+            ? { distribution: options.distribution }
+            : {}),
+        ...built,
+        ...(signing
+            ? {
+                  profile: {
+                      name: signing.profile.name,
+                      type: signing.profile.type,
+                      path: signing.profile.path,
+                  },
+              }
+            : {}),
+    }
 }
 
 run(main)

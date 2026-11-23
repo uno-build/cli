@@ -2,13 +2,21 @@
 // with --config. Each platform is a folder of its own in build/, whose build.mjs build.js runs
 // with the other arguments as flags. "uno build --help" lists the options, generated from ARGS.
 //
-// Usage: uno build [ios|android|web] [--target simulator|device] [--signing team|keychain|p12]
+// Usage: uno build [ios|android|web] [--target simulator|device] [--configuration release|debug]
+//                  [--distribution development|ad-hoc|app-store|enterprise]
+//                  [--signing managed|team|keychain|p12]
 //                  [--team <id|name> | --identity <name|sha1> | --identity-p12 <file>]
-//                  [--profile <file>] [--release] [--config <file>]
+//                  [--profile <file>] [--asc-key <p8> --asc-key-id <id> --asc-issuer-id <id>]
+//                  [--release [--format apk|aab] [--keystore <file> [--keystore-alias <alias>] | --unsigned]]
+//                  [--config <file>]
 //
-// A device build is signed as --signing says: by Xcode with the team, as uno run does, or, without an
-// Apple account in Xcode, like on CI, with --identity or --identity-p12 and --profile. Without --signing,
-// those flags say which. An Android build is a debug APK, or with --release an unsigned release one.
+// A device build of iOS is for the distribution of --distribution, and goes with its .ipa. It is signed
+// as --signing says: by Xcode with the team, as uno run does, for development; without an Apple account
+// in Xcode, like on CI, with --identity or --identity-p12 and a profile; or by uno, with an identity and
+// a profile it keeps, or makes with the key of App Store Connect given once. Without --signing, the flags
+// say which. An Android build is a debug APK, or with --release a release APK or AAB, signed with the key of
+// --keystore, whose password is UNO_KEYSTORE_PASSWORD or its .password file, or with the upload key uno keeps
+// for the app, which it generates the first time.
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { firstAsFlag, parseFlags, resolveArgs, run } from '../lib/args.js'
@@ -32,6 +40,7 @@ async function main() {
     // signing, which the flags of the signing say to it.
     const { platform, signing, ...rest } = args
     if (rest.team) rest.team = teamId(rest.team)
+    if (signing === 'managed') rest.managed = true
     const builder = join(BUILDERS, platform, 'build.mjs')
     return forward(builder, asFlags(rest), { failure: `The ${args.platform} build failed.` })
 }

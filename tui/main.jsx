@@ -10,7 +10,7 @@ import { existsSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Box, Text, render, useApp, useBoxMetrics, useFocusManager, useInput, useWindowSize } from "ink"
-import { ARGS as BUILD_ARGS } from "../commands/build/args.mjs"
+import { ARGS as BUILD_ARGS, KEYSTORE_PASSWORD_ARG } from "../commands/build/args.mjs"
 import { P12_PASSWORD_ARG, asFlags as buildFlags } from "../commands/build/ios/args.mjs"
 import { ARGS as CREATE_ARGS } from "../commands/create/args.mjs"
 import { ARGS as RUN_ARGS, findDevice, setDevices } from "../commands/run/args.mjs"
@@ -92,38 +92,52 @@ function runTarget({ platform, device, team }) {
 }
 
 // What to build for the answers of the build dialog, as a target of the runner: "uno build" with
-// every answer as a flag, so it asks nothing. A build of each platform, of each target of iOS and
-// way of signing a device build, and of each variant of Android, has a row of its own, which builds
-// it again.
+// every answer as a flag, so it asks nothing. A build of each platform, of each target and
+// configuration of iOS, distribution and way of signing a device build, and of each variant and
+// format of Android, has a row of its own, which builds it again.
 const PLATFORM_NAMES = { ios: "iOS", android: "Android", web: "Web" }
-const SIGNING_NAMES = { team: "Xcode team", keychain: "keychain", p12: ".p12" }
-function buildDetail({ platform, target, signing, release }) {
-    if (platform === "ios") return signing ? `${target}, ${SIGNING_NAMES[signing]}` : target
-    if (platform === "android") return release ? "release APK" : "debug APK"
+const SIGNING_NAMES = { managed: "uno", team: "Xcode team", keychain: "keychain", p12: ".p12" }
+const DISTRIBUTION_NAMES = { development: "development", "ad-hoc": "ad hoc", "app-store": "App Store", enterprise: "enterprise" }
+function buildDetail({ platform, target, configuration, distribution, signing, release, format }) {
+    if (platform === "ios") {
+        const debug = configuration === "debug" ? ", debug" : ""
+        if (target !== "device") return `simulator${debug}`
+        return `${DISTRIBUTION_NAMES[distribution]}, ${SIGNING_NAMES[signing]}${debug}`
+    }
+    if (platform === "android") return release ? `release ${format.toUpperCase()}` : "debug APK"
     return "site"
 }
-// The password of the .p12 goes in the environment of the build, not in its flags.
-function buildTarget({ platform, "identity-password": password, ...rest }) {
-    const detail = buildDetail({ platform, ...rest })
+
+// The passwords the TUI asks go in the environment of the build, not in its flags, so that they
+// are in no command line nor in the log.
+const SECRETS = { "identity-password": "UNO_IDENTITY_PASSWORD", "keystore-password": "UNO_KEYSTORE_PASSWORD" }
+function buildTarget({ platform, ...answers }) {
+    const flags = Object.fromEntries(Object.entries(answers).filter(([name]) => !(name in SECRETS)))
+    const env = Object.fromEntries(
+        Object.entries(SECRETS)
+            .filter(([name]) => answers[name] !== undefined)
+            .map(([name, variable]) => [variable, answers[name]]),
+    )
+    const detail = buildDetail({ platform, ...answers })
     return {
         key: `${platform}:${detail}`,
         label: PLATFORM_NAMES[platform],
         detail,
-        args: ["build", platform, ...buildFlags(rest)],
-        env: password === undefined ? undefined : { UNO_IDENTITY_PASSWORD: password },
+        args: ["build", platform, ...buildFlags(flags)],
+        env: Object.keys(env).length > 0 ? env : undefined,
     }
 }
 
-// The questions of the build dialog: those of uno build, and after the .p12 its password, which
-// only the TUI asks.
+// The questions of the build dialog: those of uno build, and after the .p12 and the keystore their
+// passwords, which only the TUI asks.
+const AFTER = { "identity-p12": ["identity-password", P12_PASSWORD_ARG], keystore: ["keystore-password", KEYSTORE_PASSWORD_ARG] }
 const BUILD_DIALOG_ARGS = Object.fromEntries(
-    Object.entries(BUILD_ARGS).flatMap(([name, arg]) =>
-        name === "identity-p12" ? [[name, arg], ["identity-password", P12_PASSWORD_ARG]] : [[name, arg]],
-    ),
+    Object.entries(BUILD_ARGS).flatMap(([name, arg]) => (AFTER[name] ? [[name, arg], AFTER[name]] : [[name, arg]])),
 )
 
-// What a build made, from its result: the .app of iOS, the APK of Android or the folder of the web.
-const builtPath = (result) => result?.app ?? result?.apk ?? result?.dir
+// What a build made, from its result: the .ipa or the .app of iOS, the AAB or the APK of Android or
+// the folder of the web.
+const builtPath = (result) => result?.ipa ?? result?.app ?? result?.aab ?? result?.apk ?? result?.dir
 
 // Shows it in the Finder, selected; elsewhere, opens the folder that has it.
 function reveal(file) {

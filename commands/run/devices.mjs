@@ -61,7 +61,7 @@ function simulators() {
 // disconnected otherwise, which devicectl opens again on its own when it installs or launches;
 // unavailable is the only state in which the Mac does not see the device. It only writes JSON to
 // a file while it shows its table.
-function connectedDevices() {
+export function connectedDevices() {
     const work_dir = mkdtempSync(path.join(tmpdir(), 'uno-devices-'))
     const json_path = path.join(work_dir, 'devices.json')
     try {

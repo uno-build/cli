@@ -3,11 +3,13 @@
 // and the options both take. It is a module, not a script.
 import { createHash, generateKeyPairSync } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { chmod, writeFile } from 'node:fs/promises'
 import process from 'node:process'
 import { parseArgs } from 'node:util'
 import forge from 'node-forge'
 import { fail } from '../../../lib/output.js'
+
+// Kept here too for the scripts that import it from this module.
+export { writePrivate } from '../../../lib/apple.js'
 
 // A new RSA key and a certificate signing request for it, both PEM. The key is made by node:crypto,
 // much faster than node-forge, and node-forge makes the request, which node:crypto cannot.
@@ -62,8 +64,10 @@ export function serialNumber(hex) {
     return hex.replace(/^0+/, '').toUpperCase()
 }
 
-// The serial number of the certificate of a .p12, which says which certificate of the team it is.
-// It fails when the password does not open it, or when its key is not the one of its certificate.
+// The certificate of a .p12, as { serialNumber, sha1, name, team, expires }: its serial number,
+// which says which certificate of the team it is, its SHA-1, which is how codesign and the
+// profiles name it, its common name, its team and when it expires. It fails when the password
+// does not open it, or when its key is not the one of its certificate.
 export function readP12(der, password) {
     let p12
     try {
@@ -83,13 +87,18 @@ export function readP12(der, password) {
     if (certificate.publicKey.n.compareTo(key.n) !== 0) {
         fail('The key of the .p12 is not the one of its certificate.', { code: 'signing_failed' })
     }
-    return { serialNumber: serialNumber(certificate.serialNumber) }
-}
-
-// Writes a file only its owner can read: with the .p12 and its password, anyone signs as the team.
-export async function writePrivate(file, data) {
-    await writeFile(file, data, { mode: 0o600 })
-    await chmod(file, 0o600)
+    const certificate_der = Buffer.from(
+        forge.asn1.toDer(forge.pki.certificateToAsn1(certificate)).getBytes(),
+        'binary',
+    )
+    const { sha1, name, team } = readCertificate(certificate_der)
+    return {
+        serialNumber: serialNumber(certificate.serialNumber),
+        sha1,
+        name,
+        team,
+        expires: certificate.validity.notAfter,
+    }
 }
 
 // The options of a script: all of them required, and the files among them there.

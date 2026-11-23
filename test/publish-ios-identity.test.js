@@ -87,12 +87,21 @@ describe('createP12', () => {
 })
 
 describe('readP12', () => {
-    test('reads the serial number of its certificate, as Apple gives it', () => {
+    test('reads its certificate: the serial number as Apple gives it, the SHA-1, the name and the team', () => {
         const { keyPem } = createKeyAndRequest()
-        const { certificate } = readCertificate(fakeAppleCertificate(keyPem))
+        const certificate_der = fakeAppleCertificate(keyPem)
+        const { certificate } = readCertificate(certificate_der)
         const der = createP12(keyPem, certificate, 'secret')
+        const read = readP12(der, 'secret')
         // The serial number 01, without its leading zero.
-        assert.deepEqual(readP12(der, 'secret'), { serialNumber: '1' })
+        assert.equal(read.serialNumber, '1')
+        assert.equal(
+            read.sha1,
+            createHash('sha1').update(certificate_der).digest('hex').toUpperCase(),
+        )
+        assert.equal(read.name, 'Apple Distribution: José Test (TEAM123456)')
+        assert.equal(read.team, 'TEAM123456')
+        assert.ok(read.expires > new Date())
     })
 
     test('fails with a wrong password', () => {

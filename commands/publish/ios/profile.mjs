@@ -25,6 +25,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fail, run } from '../../../lib/output.js'
 import { api, createToken, ensureBundleId } from '../../../lib/apple.js'
+import { createProfile } from '../../build/ios/credentials.mjs'
 import { parseOptions, readCertificate, readP12, serialNumber, writePrivate } from './identity.mjs'
 
 const USAGE =
@@ -74,21 +75,11 @@ async function main() {
 
     // The name says which certificate it is for: a new certificate makes a profile of its own.
     const name = `uno ${bundle_id} app store ${certificate.id}`
-    for (const old of await api(
-        token,
-        'GET',
-        `/profiles?filter[name]=${encodeURIComponent(name)}&limit=200`,
-    )) {
-        // The filter also matches names that only contain it.
-        if (old.attributes.name === name) await api(token, 'DELETE', `/profiles/${old.id}`)
-    }
-    const profile = await api(token, 'POST', '/profiles', {
-        type: 'profiles',
-        attributes: { name, profileType: 'IOS_APP_STORE' },
-        relationships: {
-            bundleId: { data: { type: 'bundleIds', id: bundle_resource.id } },
-            certificates: { data: [{ type: 'certificates', id: certificate.id }] },
-        },
+    const profile = await createProfile(token, {
+        name,
+        profileType: 'IOS_APP_STORE',
+        bundleIdId: bundle_resource.id,
+        certificateId: certificate.id,
     })
 
     const output_dir = path.resolve(options.output)
