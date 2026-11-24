@@ -27,7 +27,7 @@
 //   --unsigned   Xcode builds unsigned, and nothing signs: for publish/ios/build.mjs, whose app
 //                publish/ios/sign.mjs signs for each upload. No .ipa then.
 //
-// Usage: node commands/build/ios/build.mjs [--target simulator|device] [--configuration release|debug]
+// Usage: node commands/build/ios/build.mjs [--target device|simulator] [--configuration release|debug]
 //                                    [--distribution development|ad-hoc|app-store|enterprise]
 //                                    [--team <id> [--device <udid>]
 //                                     | --identity <name> | --identity-p12 <file> | --managed [--certificate-path <kept .p12>] | --unsigned]
@@ -50,7 +50,7 @@ import { exec as execIn, prepare, writeXcodeEnv } from './xcode.mjs'
 
 const cwd = process.cwd()
 const USAGE =
-    'Usage: node commands/build/ios/build.mjs [--target simulator|device] [--configuration release|debug] [--distribution development|ad-hoc|app-store|enterprise] [--team <id> [--device <udid>] | --identity <name> | --identity-p12 <file> | --managed [--certificate-path <kept .p12>] | --unsigned] [--profile <file>] [--config <file>]'
+    'Usage: node commands/build/ios/build.mjs [--target device|simulator] [--configuration release|debug] [--distribution development|ad-hoc|app-store|enterprise] [--team <id> [--device <udid>] | --identity <name> | --identity-p12 <file> | --managed [--certificate-path <kept .p12>] | --unsigned] [--profile <file>] [--config <file>]'
 // Tools run in the project root.
 const exec = (command, args) => execIn(command, args, { cwd })
 const SOURCES_DIR = path.join(cwd, 'platforms/ios')
@@ -290,7 +290,7 @@ function parseOptions() {
             args: process.argv.slice(2),
             options: {
                 config: { type: 'string', default: 'uno.config.json' },
-                target: { type: 'string', default: 'simulator' },
+                target: { type: 'string', default: 'device' },
                 configuration: { type: 'string', default: 'release' },
                 distribution: { type: 'string' },
                 identity: { type: 'string' },

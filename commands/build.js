@@ -2,7 +2,7 @@
 // with --config. Each platform is a folder of its own in build/, whose build.mjs build.js runs
 // with the other arguments as flags. "uno build --help" lists the options, generated from ARGS.
 //
-// Usage: uno build [--platform ios|android|web] [--target simulator|device] [--configuration release|debug]
+// Usage: uno build [--platform ios|android|web] [--target device|simulator] [--configuration release|debug]
 //                  [--distribution development|ad-hoc|app-store|enterprise]
 //                  [--signing managed|team|keychain|p12 (iOS) | project|keystore|unsigned (Android)]
 //                  [--team <id|name> | --identity <name|sha1> | --identity-p12 <file>]
@@ -10,7 +10,8 @@
 //                  [--release [--format apk|aab] [--keystore <file> [--keystore-alias <alias>] | --unsigned]]
 //                  [--config <file>]
 //
-// A device build of iOS is for the distribution of --distribution, and goes with its .ipa. It is signed
+// An iOS build is for devices, unless --target simulator, which is for CI, like tests on a simulator:
+// uno run makes its own. A device build of iOS is for the distribution of --distribution, and goes with its .ipa. It is signed
 // as --signing says: by Xcode with the team, as uno run does, for development; without an Apple account
 // in Xcode, like on CI, with --identity or --identity-p12 and a profile; or by uno, with an identity and
 // a profile it keeps in ~/.uno/credentials. Without --signing, the flags say which. An Android build is a

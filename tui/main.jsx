@@ -82,7 +82,7 @@ const DISTRIBUTION_NAMES = { development: "Development", "ad-hoc": "Ad hoc", "ap
 function buildDetail({ platform, target, configuration, distribution, signing, release, format, keystore }) {
     if (platform === "ios") {
         const debug = configuration === "debug" ? ", debug" : ""
-        if (target !== "device") return `Simulator${debug}`
+        if (target === "simulator") return `Simulator${debug}`
         return `${DISTRIBUTION_NAMES[distribution]}, ${SIGNING_NAMES[signing]}${debug}`
     }
     if (platform === "android") {

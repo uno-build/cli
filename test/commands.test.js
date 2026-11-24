@@ -175,7 +175,7 @@ describe('the iOS builder', () => {
         for (const args of [
             ['--target', 'device'],
             ['--target', 'device', '--team', 'T', '--identity', 'I'],
-            ['--team', 'T'],
+            ['--target', 'simulator', '--team', 'T'],
             ['--target', 'device', '--device', 'D', '--identity', 'I'],
             ['--target', 'device', '--identity', 'I', '--managed'],
             ['--target', 'device', '--team', 'T', '--distribution', 'ad-hoc'],
@@ -183,7 +183,8 @@ describe('the iOS builder', () => {
             ['--target', 'device', '--unsigned', '--distribution', 'app-store'],
             ['--target', 'device', '--managed', '--device', 'D'],
             ['--distribution', 'ad-hoc'],
-            ['--managed'],
+            ['--target', 'simulator', '--managed'],
+            ['--target', 'simulator', '--certificate-path', 'C.p12'],
             ['--certificate-path', 'C.p12'],
             ['--target', 'device', '--identity', 'I', '--certificate-path', 'C.p12'],
         ]) {

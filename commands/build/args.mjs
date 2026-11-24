@@ -8,7 +8,10 @@ import { defineArgs } from '../../lib/args.js'
 import { keystoreOpens, keystorePassword } from './android/sign.mjs'
 import { CONFIG_ARG, signingArgs } from './ios/args.mjs'
 
-const IOS_SIGNING = signingArgs((args) => args.target === 'device')
+// A device build of iOS: one not for the simulator, since the TUI never asks the target, which is a
+// device then.
+const forIosDevice = (args) => args.platform === 'ios' && args.target !== 'simulator'
+const IOS_SIGNING = signingArgs(forIosDevice)
 const { signing: _, ...IOS_REST } = IOS_SIGNING
 // Whether an argument is of the platform; true before the platform is known, so that a flag is
 // checked against every option it may have.
@@ -32,16 +35,20 @@ export const ARGS = defineArgs({
         ],
         default: 'ios',
     },
+    // Never asked: a build is for devices, to install or upload. One for the simulator, which uno
+    // run makes itself, is for CI, like tests on a simulator, with --target simulator.
     target: {
         badge: 'target',
         description: 'Where should it run?',
         options: [
-            { value: 'simulator', label: 'Simulator' },
             { value: 'device', label: 'Device' },
+            { value: 'simulator', label: 'Simulator' },
         ],
-        default: 'simulator',
+        default: 'device',
+        ask: false,
         when: (args) => args.platform === 'ios',
     },
+    // Never asked: release. A debug one, to debug the native code, is with --configuration debug.
     configuration: {
         badge: 'mode',
         description: 'Which configuration?',
@@ -50,6 +57,7 @@ export const ARGS = defineArgs({
             { value: 'debug', label: 'Debug', hint: '(to debug the native code)' },
         ],
         default: 'release',
+        ask: false,
         when: (args) => args.platform === 'ios',
     },
     // What the profile of a device build lets: development and ad hoc install on the devices
@@ -69,7 +77,7 @@ export const ARGS = defineArgs({
             { value: 'enterprise', label: 'Enterprise', hint: '(any device, Enterprise teams)' },
         ],
         default: 'development',
-        when: (args) => args.platform === 'ios' && args.target === 'device',
+        when: forIosDevice,
     },
     // A release build of Android instead of the debug one, signed as --signing says.
     release: {
