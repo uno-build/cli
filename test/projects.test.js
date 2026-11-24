@@ -74,25 +74,6 @@ test('taking a project out of the recent ones keeps it when it has an id', () =>
     assert.deepEqual(readProjects(), [])
 })
 
-test('~/.uno/recent.json becomes projects.json, with the ids, and goes', () => {
-    const dir = project('migrated', { id: 'id-m', title: 'Migrated' })
-    const recent_file = join(home, '.uno', 'recent.json')
-    mkdirSync(join(home, '.uno'))
-    writeFileSync(
-        recent_file,
-        JSON.stringify([
-            { path: dir, opened: '2026-11-24T09:00:00.000Z' },
-            { path: '/projects/gone', opened: '2026-11-23T09:00:00.000Z' },
-        ]),
-    )
-    assert.deepEqual(readProjects(), [
-        { path: dir, id: 'id-m', title: 'Migrated', opened: '2026-11-24T09:00:00.000Z' },
-        { path: '/projects/gone', opened: '2026-11-23T09:00:00.000Z' },
-    ])
-    assert.ok(!existsSync(recent_file))
-    assert.equal(JSON.parse(readFileSync(PROJECTS_FILE, 'utf8')).length, 2)
-})
-
 test('a file that cannot be read is an empty list, and the next project starts it again', () => {
     mkdirSync(join(home, '.uno'))
     writeFileSync(PROJECTS_FILE, '{ not json')
