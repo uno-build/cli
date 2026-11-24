@@ -73,6 +73,10 @@ export function hermesBytecodePath(bundle_path) {
 export function loadUnoConfig(cwd, config_path = 'uno.config.json') {
     const uno_config = loadJsonConfig(cwd, path.resolve(cwd, config_path), config_path)
 
+    // Projects made before uno create wrote it have none.
+    if (uno_config.id !== undefined && (typeof uno_config.id !== 'string' || !uno_config.id)) {
+        invalidConfig('`uno.config.json` must define `id` as a non-empty string.')
+    }
     if (typeof uno_config.entry !== 'string' || uno_config.entry.length === 0) {
         invalidConfig('`uno.config.json` must define a non-empty string `entry`.')
     }

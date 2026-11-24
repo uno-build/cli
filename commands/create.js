@@ -2,6 +2,7 @@
 // and installs the dependencies. "uno create --help" lists the options, generated from ARGS.
 import { chmodSync, cpSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CommandError, fail, parseFlags, resolveArgs, run } from '../lib/args.js'
@@ -83,12 +84,16 @@ function escapeXml(text) {
     return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 }
 
-function generatedFiles(args) {
+function generatedFiles(args, id) {
     const pkg = {}
+    // id names the project for good: its credentials in ~/.uno/credentials, and the cloud, are
+    // kept by it, so that the title, the bundle id of iOS and the application id of Android can
+    // differ and change. A random UUID, unique without asking anyone.
     // title is the name of the app under its icon, and version its version: the builds write both
     // into the app, CFBundleDisplayName and CFBundleShortVersionString on iOS (build/ios/xcode.mjs),
     // its label and versionName on Android (app/build.gradle). They are changed here.
     const config = {
+        id,
         title: args.title,
         version: '1.0.0',
         entry: 'src/main.ts',
@@ -126,7 +131,7 @@ function npm(dir, args) {
     })
 }
 
-function copyTemplate(dir, executable, args) {
+function copyTemplate(dir, executable, args, id) {
     cpSync(TEMPLATE_DIR, dir, { recursive: true })
     // npm drops .gitignore when packing the CLI, so the template ships it as "gitignore".
     renameSync(join(dir, 'gitignore'), join(dir, '.gitignore'))
@@ -138,7 +143,7 @@ function copyTemplate(dir, executable, args) {
             .replaceAll('{{app-id}}', args['app-id'])
         writeFileSync(path, content)
     }
-    for (const [file, content] of Object.entries(generatedFiles(args))) {
+    for (const [file, content] of Object.entries(generatedFiles(args, id))) {
         writeFileSync(join(dir, file), content)
     }
     // npm may drop the mode of the files when packing the CLI, and the Gradle wrapper runs as a command.
@@ -149,7 +154,8 @@ function copyTemplate(dir, executable, args) {
 
 async function main() {
     const flags = parseFlags(ARGS, {
-        description: 'Creates a new project. Its result has the options and the project directory.',
+        description:
+            'Creates a new project. Its result has the options, the id of the project and its directory.',
     })
     const args = resolveArgs(ARGS, flags)
 
@@ -163,8 +169,9 @@ async function main() {
         })
     }
     const dir = resolve(args.dir)
+    const id = randomUUID()
 
-    await step('Copying template', async () => copyTemplate(dir, executable, args))
+    await step('Copying template', async () => copyTemplate(dir, executable, args, id))
 
     const packages = unoPackages(args)
     try {
@@ -179,7 +186,7 @@ async function main() {
         })
     }
 
-    return { ...args, dir }
+    return { ...args, id, dir }
 }
 
 run(main)
