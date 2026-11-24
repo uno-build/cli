@@ -156,7 +156,7 @@ export async function releaseKey(options, id) {
     if (!options.keystore) {
         const saved = savedKeystore(id)
         if (!saved) {
-            fail('The project has no upload key to sign the release build.', {
+            fail('The project has no keystore to sign the release build.', {
                 code: 'missing_credentials',
                 hint: 'Make one with "uno credentials --platform android --type keystore --action create", or bring yours with --action import --file <keystore>. Or pass --keystore, or build it unsigned with --unsigned.',
             })

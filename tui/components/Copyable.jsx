@@ -43,7 +43,7 @@ export function Copyable({ value, color = theme.text.tertiary, wrap = "truncate-
             </Box>
             {copied && (
                 <Box flexShrink={0}>
-                    <Text color={theme.status.success}>copied</Text>
+                    <Text color={theme.status.success}>Copied</Text>
                 </Box>
             )}
         </Box>

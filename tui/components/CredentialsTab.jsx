@@ -41,11 +41,12 @@ const IMPORT_ARGS = {
 // What removing a key asks first: it is gone for good, and with it the updates of what it signed.
 const removeArgs = (key) => ({
     remove: {
-        badge: "remove",
-        description: `Delete the upload key of ${key.name}?`,
+        badge: "confirm",
+        description: `Delete the keystore of ${key.name}?`,
+        warning: "Without a copy of it, the apps it signed cannot be updated.",
         options: [
             { value: "cancel", label: "Cancel" },
-            { value: "delete", label: "Delete it for good", hint: "(the apps it signed can only be updated with it)" },
+            { value: "delete", label: "Yes, delete it" },
         ],
         default: "cancel",
     },
@@ -61,8 +62,8 @@ export function CredentialsTab({ dir, inert = false, onModal }) {
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" overflow="hidden">
             <Box height={1} flexShrink={0} paddingLeft={1} paddingRight={2} gap={1}>
-                <Tab label="android" active={platform === "android"} onSelect={() => setPlatform("android")} inert={inert} />
-                <Tab label="ios" active={platform === "ios"} onSelect={() => setPlatform("ios")} inert={inert} />
+                <Tab label="Android" active={platform === "android"} onSelect={() => setPlatform("android")} inert={inert} />
+                <Tab label="iOS" active={platform === "ios"} onSelect={() => setPlatform("ios")} inert={inert} />
             </Box>
             <Rule marginX={1} />
             {platform === "android" ? (
@@ -81,9 +82,9 @@ function Android({ dir, inert, onModal }) {
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" overflow="hidden">
             <Box height={1} flexShrink={0} paddingLeft={1} paddingRight={2} gap={1}>
-                <Tab label="projects" active={section === "projects"} onSelect={() => setSection("projects")} inert={inert} />
+                <Tab label="Projects" active={section === "projects"} onSelect={() => setSection("projects")} inert={inert} />
                 <Tab
-                    label="google service account key"
+                    label="Google service account key"
                     active={section === "service-account"}
                     onSelect={() => setSection("service-account")}
                     inert={inert}
@@ -179,7 +180,7 @@ function AndroidKeys({ dir, inert, onModal }) {
                             key={row.id ?? row.path}
                             row={row}
                             inert={quiet}
-                            onCreate={() => act(`Creating the upload key of ${row.name}`, ["--action", "create", "--id", row.id])}
+                            onCreate={() => act(`Creating the keystore of ${row.name}`, ["--action", "create", "--id", row.id])}
                             onImport={() => setDialog({ import: row })}
                             onRemove={() => setDialog({ remove: row })}
                         />,
@@ -219,11 +220,11 @@ function AndroidKeys({ dir, inert, onModal }) {
             {dialog?.remove && (
                 <QuestionsDialog
                     ARGS={removeArgs(dialog.remove)}
-                    title="Remove upload key"
+                    title="Remove keystore"
                     note={dialog.remove.name}
                     onSubmit={({ remove }) =>
                         remove === "delete"
-                            ? act(`Deleting the upload key of ${dialog.remove.name}`, ["--action", "remove", "--id", dialog.remove.id])
+                            ? act(`Deleting the keystore of ${dialog.remove.name}`, ["--action", "remove", "--id", dialog.remove.id])
                             : setDialog(null)
                     }
                     onCancel={() => setDialog(null)}
@@ -259,12 +260,12 @@ function ProjectRow({ row, inert, onCreate, onImport, onRemove }) {
                 </Box>
                 <Box flexShrink={0} gap={2}>
                     {key ? (
-                        <Button id={`remove-${row.id}`} label="remove" variant="link" inert={inert} onPress={onRemove} />
+                        <Button id={`remove-${row.id}`} label="Remove" variant="link" inert={inert} onPress={onRemove} />
                     ) : (
                         row.id && (
                             <>
-                                <Button id={`create-${row.id}`} label="+ create" variant="link" inert={inert} onPress={onCreate} />
-                                <Button id={`import-${row.id}`} label="+ import" variant="link" inert={inert} onPress={onImport} />
+                                <Button id={`create-${row.id}`} label="+ Create" variant="link" inert={inert} onPress={onCreate} />
+                                <Button id={`import-${row.id}`} label="+ Import" variant="link" inert={inert} onPress={onImport} />
                             </>
                         )
                     )}
@@ -275,7 +276,7 @@ function ProjectRow({ row, inert, onCreate, onImport, onRemove }) {
                     <>
                         <Box gap={2}>
                             <Box flexShrink={0}>
-                                <Text color={theme.text.tertiary}>until {key.expires.slice(0, 10)}  ·</Text>
+                                <Text color={theme.text.tertiary}>Until {key.expires.slice(0, 10)}  ·</Text>
                             </Box>
                             <Copyable value={key.sha256} inert={inert}>
                                 SHA-256 {key.sha256}
@@ -286,7 +287,7 @@ function ProjectRow({ row, inert, onCreate, onImport, onRemove }) {
                         </Copyable>
                     </>
                 ) : row.id ? (
-                    <Text color={theme.text.disabled}>No upload key: its release builds cannot be signed.</Text>
+                    <Text color={theme.text.disabled}>No keystore: its release builds cannot be signed.</Text>
                 ) : (
                     <Text color={theme.status.warning} wrap="truncate-end">
                         No id in its uno.config.json, which its credentials are kept by.

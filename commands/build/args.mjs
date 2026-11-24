@@ -84,7 +84,7 @@ export const ARGS = defineArgs({
     },
     keystore: {
         badge: 'keystore',
-        description: 'Which keystore signs it? Empty for the upload key of the project',
+        description: 'Which keystore signs it? Empty for the keystore of the project',
         placeholder: 'keys/upload.jks, or drop it here',
         path: true,
         default: () => process.env.UNO_KEYSTORE ?? '',

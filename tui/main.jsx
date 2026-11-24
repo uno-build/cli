@@ -7,7 +7,7 @@
 //   npm run tui -- <project folder>      (the folder npm runs in, without one)
 import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
-import { basename, join, resolve } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Box, Text, render, useApp, useBoxMetrics, useFocusManager, useInput, useWindowSize } from "ink"
 import { ARGS as BUILD_ARGS, KEYSTORE_PASSWORD_ARG } from "../commands/build/args.mjs"
@@ -47,6 +47,86 @@ const countText = ({ apps, builds }) =>
     [apps && `${apps} app${apps === 1 ? "" : "s"}`, builds && `${builds} build${builds === 1 ? "" : "s"}`]
         .filter(Boolean)
         .join(" and ")
+
+// What the questions of uno run need before they are asked: the devices of the platform, looked up
+// without blocking the TUI, as they take about a second, and each time the dialog opens, so that a
+// device plugged in meanwhile shows.
+const RUN_PREPARE = {
+    device: {
+        text: "Looking for devices",
+        run: async ({ platform }) => setDevices(platform, await findDevices(platform)),
+    },
+}
+
+// What to run for the answers of the run dialog, as a target of the runner: "uno run" with every
+// answer as a flag, so it asks nothing.
+function runTarget({ platform, device, team }) {
+    if (platform === "web") return { key: "web", label: "Web", detail: "Browser", args: ["run", "--platform", "web"] }
+    const found = findDevice(platform, device)
+    return {
+        key: `${platform}:${found.udid}`,
+        label: found.name,
+        detail: found.kind,
+        args: ["run", "--platform", platform, "--device", found.udid, ...(team ? ["--team", team] : [])],
+    }
+}
+
+// What to build for the answers of the build dialog, as a target of the runner: "uno build" with
+// every answer as a flag, so it asks nothing. A build of each platform, of each target and
+// configuration of iOS, distribution and way of signing a device build, and of each variant and
+// format of Android, has a row of its own, which builds it again.
+const PLATFORM_NAMES = { ios: "iOS", android: "Android", web: "Web" }
+const SIGNING_NAMES = { managed: "uno", team: "Xcode team", keychain: "keychain", p12: ".p12" }
+const DISTRIBUTION_NAMES = { development: "Development", "ad-hoc": "Ad hoc", "app-store": "App Store", enterprise: "Enterprise" }
+function buildDetail({ platform, target, configuration, distribution, signing, release, format }) {
+    if (platform === "ios") {
+        const debug = configuration === "debug" ? ", debug" : ""
+        if (target !== "device") return `Simulator${debug}`
+        return `${DISTRIBUTION_NAMES[distribution]}, ${SIGNING_NAMES[signing]}${debug}`
+    }
+    if (platform === "android") return release ? `Release ${format.toUpperCase()}` : "Debug APK"
+    return "Site"
+}
+
+// The passwords the TUI asks go in the environment of the build, not in its flags, so that they
+// are in no command line nor in the log.
+const SECRETS = { "identity-password": "UNO_IDENTITY_PASSWORD", "keystore-password": "UNO_KEYSTORE_PASSWORD" }
+function buildTarget({ platform, ...answers }) {
+    const flags = Object.fromEntries(Object.entries(answers).filter(([name]) => !(name in SECRETS)))
+    const env = Object.fromEntries(
+        Object.entries(SECRETS)
+            .filter(([name]) => answers[name] !== undefined)
+            .map(([name, variable]) => [variable, answers[name]]),
+    )
+    const detail = buildDetail({ platform, ...answers })
+    return {
+        key: `${platform}:${detail}`,
+        label: PLATFORM_NAMES[platform],
+        detail,
+        args: ["build", "--platform", platform, ...buildFlags(flags)],
+        env: Object.keys(env).length > 0 ? env : undefined,
+    }
+}
+
+// The questions of the build dialog: those of uno build, and after the .p12 and the keystore their
+// passwords, which only the TUI asks.
+const AFTER = { "identity-p12": ["identity-password", P12_PASSWORD_ARG], keystore: ["keystore-password", KEYSTORE_PASSWORD_ARG] }
+const BUILD_DIALOG_ARGS = Object.fromEntries(
+    Object.entries(BUILD_ARGS).flatMap(([name, arg]) => (AFTER[name] ? [[name, arg], AFTER[name]] : [[name, arg]])),
+)
+
+// What a build made, from its result: the .ipa or the .app of iOS, the AAB or the APK of Android or
+// the folder of the web.
+const builtPath = (result) => result?.ipa ?? result?.app ?? result?.aab ?? result?.apk ?? result?.dir
+
+// Shows it in the Finder, selected; elsewhere, opens the folder that has it.
+function reveal(file) {
+    const [command, args] = process.platform === "darwin" ? ["open", ["-R", file]] : ["xdg-open", [dirname(file)]]
+    spawn(command, args, { detached: true, stdio: "ignore" }).on("error", () => {}).unref()
+}
+const REVEAL_LABEL = process.platform === "darwin" ? "Show in Finder" : "Open folder"
+
+// The answers of a dialog as the flags of their command.
 
 const asFlags = (answers) => Object.entries(answers).flatMap(([name, value]) => [`--${name}`, value])
 
@@ -147,8 +227,8 @@ function Header({ path, name, note, tab, onTab, onAccount, inert = false }) {
                 // A column less on the left: the space before the label of each tab keeps run in
                 // line with the name.
                 <Box height={1} paddingLeft={1} paddingRight={2} gap={1}>
-                    <Tab label="run" active={tab === "run"} onSelect={() => onTab("run")} inert={inert} />
-                    <Tab label="build" active={tab === "build"} onSelect={() => onTab("build")} inert={inert} />
+                    <Tab label="Run" active={tab === "run"} onSelect={() => onTab("run")} inert={inert} />
+                    <Tab label="Build" active={tab === "build"} onSelect={() => onTab("build")} inert={inert} />
                     {/* Cloud is hidden until there is something in it: its tab, which shows
                         <ComingSoon title="Cloud" icon={CLOUD_ICON} />. */}
                 </Box>
@@ -161,7 +241,7 @@ function Header({ path, name, note, tab, onTab, onAccount, inert = false }) {
 
 // The rows of the start, without a project: + create new project.
 const START_ROWS = 1
-const CREATE_LABEL = "+ create new project"
+const CREATE_LABEL = "+ Create new project"
 
 // Whether the logo fits over the start, with two rows under it, between the header and the bottom,
 // with a row above and below.
@@ -236,7 +316,7 @@ function NoProjectScreen({ dir, quitting, covered, onAccount, onOpen }) {
                         lines={target?.lines ?? []}
                         flexGrow={1}
                     />
-                    {failed && <Button id="back" label="‹ back" variant="link" autoFocus onPress={() => setMode("idle")} />}
+                    {failed && <Button id="back" label="‹ Back" variant="link" autoFocus onPress={() => setMode("idle")} />}
                 </Box>
             ) : (
                 <Box
@@ -365,7 +445,7 @@ function ProjectScreen({ dir, quitting, covered, onAccount }) {
                             inert={inert}
                         />
                         <Box paddingLeft={2}>
-                            <Button id="run" label="+ run" variant="link" autoFocus inert={inert} onPress={() => setDialog("run")} />
+                            <Button id="run" label="+ Run" variant="link" autoFocus inert={inert} onPress={() => setDialog("run")} />
                         </Box>
                     </Box>
 
@@ -398,7 +478,7 @@ function ProjectScreen({ dir, quitting, covered, onAccount }) {
                         <Box paddingLeft={2}>
                             <Button
                                 id="build"
-                                label="+ build"
+                                label="+ Build"
                                 variant="link"
                                 disabled={building}
                                 inert={inert}
@@ -488,13 +568,13 @@ function AccountScreen({ dir, quitting, onClose }) {
                     {quitting ? (
                         <Text color={theme.status.warning}>Closing…</Text>
                     ) : (
-                        <Button id="account-close" label="× close" variant="link" inert={inert} onPress={onClose} />
+                        <Button id="account-close" label="× Close" variant="link" inert={inert} onPress={onClose} />
                     )}
                 </Box>
                 <Rule marginX={1} />
                 <Box height={1} paddingLeft={1} paddingRight={2} gap={1}>
                     {ACCOUNT_TABS.map((one) => (
-                        <Tab key={one.value} label={one.value} active={tab === one.value} onSelect={() => setTab(one.value)} inert={inert} />
+                        <Tab key={one.value} label={one.title} active={tab === one.value} onSelect={() => setTab(one.value)} inert={inert} />
                     ))}
                 </Box>
                 <Rule marginX={1} />
@@ -514,7 +594,7 @@ function NothingRunning() {
         <Box flexDirection="column" flexGrow={1} alignItems="center" justifyContent="center" gap={1}>
             <Text color={theme.text.secondary}>Nothing is running</Text>
             <Text color={theme.text.tertiary}>
-                <Text color={theme.brand.text}>+ run</Text> starts the app
+                <Text color={theme.brand.text}>+ Run</Text> starts the app
             </Text>
         </Box>
     )
@@ -526,7 +606,7 @@ function NothingBuilt() {
         <Box flexDirection="column" flexGrow={1} alignItems="center" justifyContent="center" gap={1}>
             <Text color={theme.text.secondary}>Nothing is built</Text>
             <Text color={theme.text.tertiary}>
-                <Text color={theme.brand.text}>+ build</Text> builds the app for iOS, Android or the web
+                <Text color={theme.brand.text}>+ Build</Text> builds the app for iOS, Android or the web
             </Text>
         </Box>
     )

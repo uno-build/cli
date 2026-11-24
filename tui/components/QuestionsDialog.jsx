@@ -139,20 +139,20 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
                     <Text color={theme.text.tertiary}>
                         {!failure && step.options && (
                             <>
-                                <Text color={theme.text.secondary}>enter</Text> choose ·{" "}
+                                <Text color={theme.text.secondary}>Enter</Text> choose ·{" "}
                             </>
                         )}
                         {!failure && step.text && (
                             <>
-                                <Text color={theme.text.secondary}>enter</Text> accept ·{" "}
+                                <Text color={theme.text.secondary}>Enter</Text> accept ·{" "}
                                 {step.initial && (
                                     <>
-                                        <Text color={theme.text.secondary}>tab</Text> edit the default ·{" "}
+                                        <Text color={theme.text.secondary}>Tab</Text> edit the default ·{" "}
                                     </>
                                 )}
                             </>
                         )}
-                        <Text color={theme.text.secondary}>esc</Text> {order.length === 0 ? "close" : "back"}
+                        <Text color={theme.text.secondary}>Esc</Text> {order.length === 0 ? "close" : "back"}
                     </Text>
                 </Box>
             </Frame>
@@ -163,7 +163,9 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
 // The badge of a question, right-aligned in a gutter as wide as the widest, as text with no fill,
 // like the labels of pine: in the brand while it is asked, grey once answered.
 function Badge({ ARGS, gutter, name, done }) {
-    const label = (ARGS[name].badge ?? name).padStart(gutter)
+    // With a capital, like every label of the TUI: platform → Platform.
+    const badge = ARGS[name].badge ?? name
+    const label = (badge.charAt(0).toUpperCase() + badge.slice(1)).padStart(gutter)
     return (
         <Text color={done ? theme.text.tertiary : theme.brand.text} bold={!done}>
             {` ${label} `}
@@ -172,18 +174,30 @@ function Badge({ ARGS, gutter, name, done }) {
 }
 
 // The placeholder is an example, shown only when the default is empty, like on the command line.
+// The warning of a question, if any, goes under it in red, like what deleting something loses.
 function Question({ ARGS, gutter, name, placeholder, children }) {
     const arg = ARGS[name]
     return (
         <Box flexDirection="column">
-            <Text>
-                <Badge ARGS={ARGS} gutter={gutter} name={name} />
-                <Text color={theme.text.primary} bold>
-                    {"  "}
-                    {arg.description}
-                </Text>
-                {placeholder && <Text color={theme.text.tertiary}> (e.g. {placeholder})</Text>}
-            </Text>
+            {/* A long question wraps in line with itself, right of its badge. */}
+            <Box>
+                <Box flexShrink={0}>
+                    <Badge ARGS={ARGS} gutter={gutter} name={name} />
+                </Box>
+                <Box marginLeft={2} flexShrink={1}>
+                    <Text>
+                        <Text color={theme.text.primary} bold>
+                            {arg.description}
+                        </Text>
+                        {placeholder && <Text color={theme.text.tertiary}> (e.g. {placeholder})</Text>}
+                    </Text>
+                </Box>
+            </Box>
+            {arg.warning && (
+                <Box marginLeft={gutter + 4}>
+                    <Text color={theme.status.danger}>{arg.warning}</Text>
+                </Box>
+            )}
             <Box marginLeft={gutter + 4}>{children}</Box>
         </Box>
     )

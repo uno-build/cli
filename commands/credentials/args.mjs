@@ -22,7 +22,7 @@ export const ARGS = defineArgs({
             {
                 value: 'keystore',
                 label: 'Keystore',
-                hint: '(the upload key that signs the release builds)',
+                hint: '(signs the release builds)',
             },
         ],
     },
@@ -30,10 +30,10 @@ export const ARGS = defineArgs({
         badge: 'do',
         description: 'What should we do?',
         options: [
-            { value: 'list', label: 'List', hint: '(the keys uno keeps)' },
-            { value: 'create', label: 'Create', hint: '(a new upload key)' },
+            { value: 'list', label: 'List', hint: '(the keystores uno keeps)' },
+            { value: 'create', label: 'Create', hint: '(a new keystore)' },
             { value: 'import', label: 'Import', hint: '(a keystore you already have)' },
-            { value: 'remove', label: 'Remove', hint: '(deletes the key for good)' },
+            { value: 'remove', label: 'Remove', hint: '(deletes the keystore for good)' },
         ],
     },
     // The keystore to import, whose password is UNO_KEYSTORE_PASSWORD or the .password file next to it.

@@ -36,7 +36,7 @@ function files(id) {
 
 function failIfExists(id) {
     if (existsSync(files(id).keystore)) {
-        fail(`The project ${id} has an upload key already.`, {
+        fail(`The project ${id} has a keystore already.`, {
             code: 'credentials_exist',
             hint: 'Remove it first with --action remove --id, if it is to be replaced: the builds signed with it can only be updated with it.',
         })
@@ -83,7 +83,7 @@ async function save(id, title, { keystore, info }, alias, password) {
         `${JSON.stringify({ alias, password, ...certificate, created }, null, 4)}\n`,
     )
     emit('warn', {
-        text: `The upload key of ${title ?? id} is in ${homePath(keystore)}, with its password in ${path.basename(info)}.`,
+        text: `The keystore of ${title ?? id} is in ${homePath(keystore)}, with its password in ${path.basename(info)}.`,
         hint: 'Keep a copy of both: the builds signed with this key can only be updated with it.',
     })
     return { id, ...(title ? { title } : {}), file: keystore, alias, ...certificate }
@@ -212,7 +212,7 @@ export function listKeystores(ids) {
         const paths = known.map((project) => project.path)
         if (paths.length > 1) {
             emit('warn', {
-                text: `The project ${title ?? id} is in ${paths.length} folders: ${paths.join(', ')}. They share its upload key.`,
+                text: `The project ${title ?? id} is in ${paths.length} folders: ${paths.join(', ')}. They share its keystore.`,
                 hint: 'A copy of a project needs an id of its own in its uno.config.json, to have credentials of its own.',
             })
         }
@@ -236,7 +236,7 @@ export function listKeystores(ids) {
 export async function removeKeystore(id) {
     const { dir } = files(id)
     if (!existsSync(dir)) {
-        fail(`The project ${id} has no upload key.`, {
+        fail(`The project ${id} has no keystore.`, {
             code: 'not_found',
             hint: 'uno credentials --platform android --type keystore --action list --all lists them.',
         })

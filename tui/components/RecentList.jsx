@@ -128,7 +128,7 @@ export function RecentList({ projects, rows = projects.length, onOpen, onRemove,
                             </Box>
                             <Box marginLeft={2}>
                                 <Text color={project.found ? theme.text.tertiary : theme.status.warning}>
-                                    {project.found ? `opened ${ago(project.opened)}` : NOT_FOUND}
+                                    {project.found ? `Opened ${ago(project.opened)}` : NOT_FOUND}
                                 </Text>
                             </Box>
                         </Box>,

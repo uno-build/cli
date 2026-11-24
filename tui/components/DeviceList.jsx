@@ -10,20 +10,20 @@ import { Button } from "./Button.jsx"
 // and the action it shows: stop while it runs, start once stopped or exited, and retry once
 // failed. Stopping has none.
 export const STATUS = {
-    running: { dot: theme.status.success, word: "running", color: theme.status.success, action: "stop", label: "stop" },
-    stopping: { dot: theme.status.warning, word: "stopping…", color: theme.status.warning },
-    stopped: { dot: theme.text.disabled, word: "stopped", color: theme.text.tertiary, action: "start", label: "start" },
-    exited: { dot: theme.text.disabled, word: "exited", color: theme.text.tertiary, action: "start", label: "start" },
-    failed: { dot: theme.status.danger, word: "failed", color: theme.status.danger, action: "start", label: "retry" },
+    running: { dot: theme.status.success, word: "Running", color: theme.status.success, action: "stop", label: "Stop" },
+    stopping: { dot: theme.status.warning, word: "Stopping…", color: theme.status.warning },
+    stopped: { dot: theme.text.disabled, word: "Stopped", color: theme.text.tertiary, action: "start", label: "Start" },
+    exited: { dot: theme.text.disabled, word: "Exited", color: theme.text.tertiary, action: "start", label: "Start" },
+    failed: { dot: theme.status.danger, word: "Failed", color: theme.status.danger, action: "start", label: "Retry" },
 }
 
 // The same for a build, which ends on its own: building, then built or failed, with how long it
 // took, and cancelled when it was stopped. Its actions are cancel and build again.
 export const BUILD_STATUS = {
-    running: { ...STATUS.running, dot: theme.status.warning, word: "building…", color: theme.status.warning, label: "cancel" },
-    stopping: { ...STATUS.stopping, word: "cancelling…" },
-    stopped: { ...STATUS.stopped, word: "cancelled", label: "build" },
-    exited: { ...STATUS.exited, dot: theme.status.success, word: "built", color: theme.status.success, label: "rebuild", timed: true },
+    running: { ...STATUS.running, dot: theme.status.warning, word: "Building…", color: theme.status.warning, label: "Cancel" },
+    stopping: { ...STATUS.stopping, word: "Cancelling…" },
+    stopped: { ...STATUS.stopped, word: "Cancelled", label: "Build" },
+    exited: { ...STATUS.exited, dot: theme.status.success, word: "Built", color: theme.status.success, label: "Rebuild", timed: true },
     failed: { ...STATUS.failed, timed: true },
 }
 
@@ -39,6 +39,9 @@ export const BUILD_STATUS = {
 // target starts would come last, after the log. With it, Enter or Space press it, and a click on
 // any of them presses its own. inert: no focus, keys nor clicks.
 // statuses: STATUS, or BUILD_STATUS for builds, which also say how long they took once they end.
+// The detail of a target with a capital, like the device kind of uno devices: simulator → Simulator.
+const capitalized = (text = "") => text.charAt(0).toUpperCase() + text.slice(1)
+
 export function DeviceList({ targets, selected, onSelect, onStop, onStart, statuses = STATUS, inert = false }) {
     const STATUS = statuses
     const id = useId()
@@ -138,7 +141,7 @@ export function DeviceList({ targets, selected, onSelect, onStop, onStart, statu
                         </Box>
                         <Box paddingLeft={4}>
                             <Text color={theme.text.tertiary} wrap="truncate-end">
-                                {target.detail} · {status.word}
+                                {capitalized(target.detail)} · {status.word}
                                 {status.timed && target.ended ? ` in ${durationText(target.ended - target.started)}` : ""}
                             </Text>
                         </Box>
