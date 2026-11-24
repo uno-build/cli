@@ -28,7 +28,8 @@ import { Tab } from "./components/Tab.jsx"
 import { FocusVisibility } from "./focus.js"
 import { MouseContext, createMouseInput } from "./mouse.js"
 import { toOptions } from "../lib/args.js"
-import { savedKeystore } from "../lib/credentials.js"
+import { savedCertificates, savedKeystore, savedProfile } from "../lib/credentials.js"
+import { DISTRIBUTIONS } from "../lib/apple.js"
 import { forgetRecent, projectConfig, projectName, recentProjects, rememberProject } from "../lib/projects.js"
 import { Runner, findDevices, useTargets } from "./runner.js"
 import { theme } from "./theme.js"
@@ -134,6 +135,7 @@ const SIGNING_ARG = {
     ...BUILD_ARGS.signing,
     options: (args) => {
         const options = toOptions(BUILD_ARGS.signing.options).filter((option) => !option.when || option.when(args))
+        if (args.platform === "ios") return options.map((option) => (option.value === "managed" ? { ...option, hint: projectProfileHint(args.distribution) } : option))
         if (args.platform !== "android") return options
         const { id, keystore } = projectKeystore()
         return options.flatMap((option) => {
@@ -154,8 +156,49 @@ const SIGNING_ARG = {
     },
 }
 
+// The profile of the project open for a distribution of iOS, as uno credentials keeps it (see
+// lib/credentials.js), or undefined.
+function projectProfile(distribution) {
+    const id = projectConfig(process.cwd())?.id
+    return id ? savedProfile(id, distribution) : undefined
+}
+
+// The hint of Project credentials for iOS: the profile of the project for the distribution, by when
+// it expires, or that there is none yet, which Account imports.
+function projectProfileHint(distribution) {
+    const profile = projectProfile(distribution)
+    const name = DISTRIBUTION_NAMES[distribution].toLowerCase()
+    return profile ? `(the ${name} profile, until ${profile.expires.slice(0, 10)})` : `(no ${name} profile yet: import it in ☰ Account)`
+}
+
+// The certificates uno keeps that may sign a build of Project credentials: of the kind of the
+// distribution, not expired and, when the profile is the one of the project, among the ones it
+// includes; each by its name, with when it expires and the start of its SHA-1.
+function certificateOptions(args) {
+    const kind = DISTRIBUTIONS[args.distribution]?.identity
+    const profile = args.profile ? undefined : projectProfile(args.distribution)
+    return savedCertificates()
+        .filter((certificate) => certificate.kind === kind && new Date(certificate.expires) > new Date())
+        .filter((certificate) => !profile || profile.certificates.includes(certificate.sha1))
+        .map((certificate) => ({
+            value: certificate.file,
+            label: certificate.name,
+            hint: `(until ${certificate.expires.slice(0, 10)} · ${certificate.sha1.slice(0, 8)}…)`,
+        }))
+}
+
+// Which certificate signs a build of Project credentials, asked when uno keeps one that may: with
+// none, the build says what to import.
+const CERTIFICATE_ARG = {
+    ...BUILD_ARGS["certificate-path"],
+    description: "Which certificate should sign it?",
+    options: certificateOptions,
+    default: (args) => certificateOptions(args)[0]?.value ?? "",
+    ask: (args) => certificateOptions(args).length > 0,
+}
+
 const BUILD_DIALOG_ARGS = Object.fromEntries(
-    Object.entries({ ...BUILD_ARGS, signing: SIGNING_ARG }).flatMap(([name, arg]) =>
+    Object.entries({ ...BUILD_ARGS, signing: SIGNING_ARG, "certificate-path": CERTIFICATE_ARG }).flatMap(([name, arg]) =>
         AFTER[name] ? [[name, arg], AFTER[name]] : [[name, arg]],
     ),
 )

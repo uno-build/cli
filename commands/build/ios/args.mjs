@@ -14,6 +14,7 @@ import {
     p12Password,
     signingIdentities,
 } from '../../../lib/apple.js'
+import { CERTIFICATES_DIR, keptIn } from '../../../lib/credentials.js'
 import { xcodeTeams } from '../../run/teams.mjs'
 
 function checkConfig(file) {
@@ -157,6 +158,20 @@ export function signingArgs(forDevice) {
             default: '',
             validate: checkProfile,
             when: byUno,
+        },
+        // Which certificate uno keeps signs a build of the project credentials, by the path it
+        // keeps it at; empty for the one the profile includes. Only the TUI asks it, with the
+        // certificates there are as options (see tui/main.jsx).
+        'certificate-path': {
+            badge: 'certificate',
+            description: 'Which certificate that uno keeps? Empty for the one the profile includes',
+            default: '',
+            ask: false,
+            validate: (file) =>
+                !file ||
+                (keptIn(file, CERTIFICATES_DIR, '.p12') && existsSync(resolve(file))) ||
+                `Not a certificate that uno keeps: ${file}`,
+            when: signedWith('managed'),
         },
     }
 }

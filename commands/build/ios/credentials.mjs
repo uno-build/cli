@@ -7,7 +7,8 @@
 //   --identity       an identity of the keychain;
 //   --identity-p12   the one of a .p12, whose password is UNO_IDENTITY_PASSWORD or its .password file;
 //   --managed        a certificate uno keeps in apple/certificates, of the kind the distribution takes (Apple
-//                    Development for development, Apple Distribution for the rest), that the profile includes.
+//                    Development for development, Apple Distribution for the rest): the one of --certificate-path,
+//                    or else one that the profile includes.
 // The profile is --profile, or else the one kept for the project and the distribution, in
 // projects/<id>/ios/<distribution>.mobileprovision.
 import { existsSync, readFileSync } from 'node:fs'
@@ -36,8 +37,20 @@ function savedIdentities() {
 }
 
 // The signer of the flags, as signApp takes it, with sha1, the SHA-1 of its certificate when it can be told, and
-// kind, development or distribution. undefined for --managed, whose identity is the one the profile includes.
+// kind, development or distribution. undefined for --managed without --certificate-path, whose identity is the one
+// the profile includes.
 async function givenSigner(options) {
+    if (options['certificate-path']) {
+        const p12 = path.resolve(cwd, options['certificate-path'])
+        const found = savedIdentities().find((identity) => identity.p12 === p12)
+        if (!found) {
+            fail(`uno keeps no valid certificate ${homePath(p12)}: it is not there, or it expired.`, {
+                code: 'missing_credentials',
+                hint: 'uno credentials --platform ios --type certificate --action list gives the ones it keeps.',
+            })
+        }
+        return { p12, password: found.password, sha1: found.sha1, label: found.name, kind: found.kind }
+    }
     if (options.identity) {
         const sha1 = await identityHash(options.identity)
         return {

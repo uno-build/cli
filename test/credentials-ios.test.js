@@ -205,20 +205,33 @@ describe('uno credentials of iOS', () => {
                 [{ distribution: 'ad-hoc', certificate: kept.sha1 }],
             )
 
-            // The build finds both, in the home of the tests.
-            const found = spawnSync(
-                process.execPath,
-                [
-                    '--input-type=module',
-                    '-e',
-                    `const { signingFor } = await import(${JSON.stringify(join(import.meta.dirname, '../commands/build/ios/credentials.mjs'))})
-                     const { signer, profile } = await signingFor({ distribution: 'ad-hoc', managed: true }, ${JSON.stringify(BUNDLE)}, ${JSON.stringify(dir)}, () => ${JSON.stringify(ID)})
-                     console.log(JSON.stringify({ sha1: signer.sha1, saved: profile.saved, type: profile.type }))`,
-                ],
-                { cwd: root, encoding: 'utf8', env: { ...process.env, HOME: home } },
-            )
+            // The build finds both, in the home of the tests, or signs with the certificate given, which the profile
+            // must include.
+            const other = join(root, 'secret/other.p12')
+            writeP12(other, certificate(`Apple Distribution: Other (${TEAM})`), '')
+            const outside = uno(['--type', 'certificate', '--action', 'import', '--file', other]).data
+            const signing = (options) =>
+                spawnSync(
+                    process.execPath,
+                    [
+                        '--input-type=module',
+                        '-e',
+                        `const { signingFor } = await import(${JSON.stringify(join(import.meta.dirname, '../commands/build/ios/credentials.mjs'))})
+                         try {
+                             const { signer, profile } = await signingFor(${JSON.stringify({ distribution: 'ad-hoc', managed: true, ...options })}, ${JSON.stringify(BUNDLE)}, ${JSON.stringify(dir)}, () => ${JSON.stringify(ID)})
+                             console.log(JSON.stringify({ sha1: signer.sha1, saved: profile.saved, type: profile.type }))
+                         } catch (error) {
+                             console.log(JSON.stringify({ code: error.code }))
+                         }`,
+                    ],
+                    { cwd: root, encoding: 'utf8', env: { ...process.env, HOME: home } },
+                )
+            const found = signing({})
             assert.equal(found.status, 0, found.stderr)
             assert.deepEqual(JSON.parse(found.stdout), { sha1: kept.sha1, saved: true, type: 'ad-hoc' })
+            assert.equal(JSON.parse(signing({ 'certificate-path': kept.file }).stdout).sha1, kept.sha1)
+            assert.equal(JSON.parse(signing({ 'certificate-path': outside.file }).stdout).code, 'signing_failed')
+            uno(['--type', 'certificate', '--action', 'remove', '--certificate-path', outside.file])
 
             const removed = uno(['--type', 'profile', '--action', 'remove', '--profile-path', imported.data.file])
             assert.equal(removed.code, 0)
