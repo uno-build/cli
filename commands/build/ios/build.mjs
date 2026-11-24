@@ -232,7 +232,8 @@ async function buildApp(uno_config, options, build_dir, signing) {
 
     // The app goes out of the folder of Xcode, with the dSYMs that symbolicate crash reports: the
     // one of the app, which Xcode makes, and the one of the framework, when the release has one.
-    // The build folder keeps only these, so that uno run finds the app in it.
+    // The ones of an earlier build are replaced, and its .ipa goes, which this one may not make; any
+    // other file of the folder stays as it is, like one renamed to keep it.
     const products_dir = path.join(
         derived_dir,
         'Build/Products',
@@ -252,10 +253,8 @@ async function buildApp(uno_config, options, build_dir, signing) {
             'uno.framework.dSYM',
         ],
     ]
-    for (const file of readdirSync(build_dir)) {
-        if (file.endsWith('.app') || file.endsWith('.dSYM') || file.endsWith('.ipa')) {
-            await rm(path.join(build_dir, file), { recursive: true, force: true })
-        }
+    for (const file of [app, app.replace(/\.app$/, '.ipa'), ...dsyms.map(([, name]) => name)]) {
+        await rm(path.join(build_dir, file), { recursive: true, force: true })
     }
     await cp(path.join(products_dir, app), app_path, { recursive: true })
     const copied = []

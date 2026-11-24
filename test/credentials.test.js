@@ -116,6 +116,25 @@ describe('uno credentials', () => {
     )
 
     test(
+        'import takes a keystore made by uno without its password, which is in the .json next to it',
+        { skip: !hasKeytool },
+        () => {
+            const OTHER = '9d1f3a7e-2b4c-4e6d-8f0a-1c2b3d4e5f60'
+            const root = project('made', { id: ID, title: 'Made' })
+            const made = uno(keystore('--action', 'create'), { cwd: root })
+            assert.equal(made.code, 0, JSON.stringify(made.data))
+            const imported = uno(
+                keystore('--action', 'import', '--file', join(KEYS, 'upload.jks'), '--id', OTHER),
+                { env: { UNO_KEYSTORE_PASSWORD: undefined } },
+            )
+            assert.equal(imported.code, 0, JSON.stringify(imported.data))
+            assert.equal(imported.data.sha256, made.data.sha256)
+            uno(keystore('--action', 'remove', '--id', ID))
+            uno(keystore('--action', 'remove', '--id', OTHER))
+        },
+    )
+
+    test(
         'import takes the key of a keystore with its passwords, and keeps its certificate',
         { skip: !hasKeytool },
         () => {

@@ -178,13 +178,16 @@ async function main() {
         ),
     )
 
-    // The build goes out of the folder of Gradle, which names it after the project. The build folder keeps only it.
+    // The build goes out of the folder of Gradle, which names it after the project. It replaces the
+    // one of an earlier build, signed or not, and its .idsig; any other file of the folder stays as it
+    // is, like one renamed to keep it.
     const outputs_dir = aab
         ? path.join(PROJECT_DIR, 'app/build/outputs/bundle', variant)
         : path.join(PROJECT_DIR, 'app/build/outputs/apk', variant)
     const built = readdirSync(outputs_dir).find((file) => file.endsWith(`.${options.format}`))
-    for (const file of readdirSync(build_dir)) {
-        if (/\.(apk|aab|idsig)$/.test(file)) await rm(path.join(build_dir, file))
+    for (const file of new Set([built, built.replace(/-unsigned(?=\.\w+$)/, '')])) {
+        for (const name of [file, `${file}.idsig`])
+            await rm(path.join(build_dir, name), { force: true })
     }
     let output_path = path.join(build_dir, built)
     if (key) {

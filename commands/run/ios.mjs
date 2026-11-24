@@ -18,7 +18,6 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { emit, fail, forward, run, step } from '../../lib/output.js'
-import { loadUnoConfig } from '../bundle/config.mjs'
 import { exec as execIn, homePath } from '../build/native.mjs'
 import { runNativeConsole } from '../bundle/console.mjs'
 import { iosDevices } from './devices.mjs'
@@ -322,26 +321,14 @@ async function main() {
     const build_args = Object.entries(build_options)
         .filter(([, value]) => value !== undefined && value !== '')
         .flatMap(([name, value]) => [`--${name}`, value])
-    await forward(BUILDER, build_args, { cwd, failure: 'The iOS build failed.' })
-
-    // The build leaves only the app it built in its folder. Its bundle id is the one Xcode wrote
-    // into its Info.plist, from the project.
-    const uno_config = loadUnoConfig(cwd, options.config)
-    // A device build goes apart, into run/ios/device: it has only what that device needs (see
-    // build/ios/build.mjs).
-    const build_dir =
-        device.kind === 'device'
-            ? path.join(cwd, uno_config.dist, 'run/ios/device')
-            : path.join(cwd, uno_config.dist, 'build/ios/simulator')
-    const app = existsSync(build_dir)
-        ? readdirSync(build_dir).find((file) => file.endsWith('.app'))
-        : undefined
-    if (!app) {
-        fail(`The build did not leave an app in ${path.relative(cwd, build_dir)}.`, {
-            code: 'build_failed',
-        })
+    // The app the build made, which its result names: a device build goes apart, into
+    // run/ios/device, with only what that device needs (see build/ios/build.mjs). Its bundle id is
+    // the one Xcode wrote into its Info.plist, from the project.
+    const built = await forward(BUILDER, build_args, { cwd, failure: 'The iOS build failed.' })
+    const app_path = built?.app
+    if (!app_path || !existsSync(app_path)) {
+        fail('The build did not leave an app.', { code: 'build_failed' })
     }
-    const app_path = path.join(build_dir, app)
     const bundle_id = await exec('plutil', [
         '-extract',
         'CFBundleIdentifier',

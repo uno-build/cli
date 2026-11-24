@@ -17,7 +17,7 @@ const forAndroidRelease = (args) => args.platform === 'android' && args.release
 const signedWith = (way) => (args) => forAndroidRelease(args) && args.signing === way
 const ANDROID_SIGNING = [
     { value: 'project', label: 'Project keystore', hint: '(the one uno keeps for the project)' },
-    { value: 'keystore', label: 'Another keystore', hint: '(a .jks file, and its password)' },
+    { value: 'keystore', label: 'Import keystore', hint: '(a .jks file, and its password)' },
     { value: 'unsigned', label: 'Unsigned', hint: '(to sign it later)' },
 ]
 
@@ -110,8 +110,8 @@ export const ARGS = defineArgs({
                 ? given.keystore
                     ? 'keystore'
                     : given.unsigned
-                      ? 'unsigned'
-                      : 'project'
+                        ? 'unsigned'
+                        : 'project'
                 : IOS_SIGNING.signing.default(args, given),
         when: (args) => IOS_SIGNING.signing.when(args) || forAndroidRelease(args),
     },
@@ -119,7 +119,7 @@ export const ARGS = defineArgs({
     keystore: {
         badge: 'keystore',
         description: 'Which keystore signs it?',
-        placeholder: 'keys/upload.jks, or drop it here',
+        placeholder: 'secret/upload.jks, or drop it here',
         path: true,
         default: () => process.env.UNO_KEYSTORE,
         required: true,

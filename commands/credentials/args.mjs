@@ -6,8 +6,8 @@ import { defineArgs } from '../../lib/args.js'
 
 const doing =
     (...actions) =>
-    (args) =>
-        actions.includes(args.action)
+        (args) =>
+            actions.includes(args.action)
 
 export const ARGS = defineArgs({
     platform: {
@@ -40,7 +40,7 @@ export const ARGS = defineArgs({
     file: {
         badge: 'file',
         description: 'Which keystore?',
-        placeholder: 'keys/release.jks, or drop it here',
+        placeholder: 'secret/release.jks, or drop it here',
         path: true,
         required: true,
         validate: (file) =>

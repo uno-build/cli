@@ -103,11 +103,18 @@ export function buildTools(sdk) {
     return path.join(dir, newest)
 }
 
-// The password of a keystore: UNO_KEYSTORE_PASSWORD, or else the .password file next to it; undefined when neither.
+// The password of a keystore: UNO_KEYSTORE_PASSWORD, or else the .password file next to it, or the password of the
+// .json next to it, as uno credentials keeps it; undefined when none.
 export function keystorePassword(keystore) {
     if (process.env.UNO_KEYSTORE_PASSWORD !== undefined) return process.env.UNO_KEYSTORE_PASSWORD
-    const password_path = keystore.replace(/\.[^./]+$/, '') + '.password'
-    return existsSync(password_path) ? readFileSync(password_path, 'utf8').trim() : undefined
+    const base = keystore.replace(/\.[^./]+$/, '')
+    if (existsSync(`${base}.password`)) return readFileSync(`${base}.password`, 'utf8').trim()
+    // One that uno credentials made, whose password is in the .json next to it.
+    try {
+        const { password } = JSON.parse(readFileSync(`${base}.json`, 'utf8'))
+        if (typeof password === 'string') return password
+    } catch {}
+    return undefined
 }
 
 // Whether a password opens a keystore, for the TUI, which checks it as it is typed: true or false, or undefined when
