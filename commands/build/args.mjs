@@ -60,7 +60,7 @@ export const ARGS = defineArgs({
     },
     ...signingArgs((args) => args.target === 'device'),
     // A release build of Android instead of the debug one, signed with the key of --keystore or
-    // the upload key uno keeps for the app.
+    // the upload key of the project, which uno credentials makes.
     release: {
         badge: 'variant',
         description: 'For Android: a release build instead of a debug one',
@@ -84,7 +84,7 @@ export const ARGS = defineArgs({
     },
     keystore: {
         badge: 'keystore',
-        description: 'Which keystore signs it? Empty for the upload key uno keeps',
+        description: 'Which keystore signs it? Empty for the upload key of the project',
         placeholder: 'keys/upload.jks, or drop it here',
         path: true,
         default: () => process.env.UNO_KEYSTORE ?? '',

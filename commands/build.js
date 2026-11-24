@@ -15,7 +15,7 @@
 // in Xcode, like on CI, with --identity or --identity-p12 and a profile; or by uno, with an identity and
 // a profile it keeps in ~/.uno/credentials. Without --signing, the flags say which. An Android build is a
 // debug APK, or with --release a release APK or AAB, signed with the key of --keystore, whose password is
-// UNO_KEYSTORE_PASSWORD or its .password file, or with the upload key uno keeps for the app. A build
+// UNO_KEYSTORE_PASSWORD or its .password file, or with the upload key of the project (uno credentials). A build
 // makes no credentials: a missing one fails before compiling.
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'

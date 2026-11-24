@@ -1,0 +1,181 @@
+// uno credentials, run as a command with a home of its own, so that it never writes the credentials of the user: the
+// upload key of a project, made and imported with keytool when the JDK is there, listed and removed.
+import { after, describe, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const UNO = join(import.meta.dirname, '..', 'bin', 'uno.js')
+// Real, as the commands see their folder: /var of macOS is /private/var.
+const dir = realpathSync(mkdtempSync(join(tmpdir(), 'uno-credentials-')))
+const home = join(dir, 'home')
+after(() => rmSync(dir, { recursive: true, force: true }))
+
+const hasKeytool = spawnSync('keytool', ['-help']).status === 0
+const ID = '0b6e2a1c-5f4d-4c3b-9a8e-7d6c5b4a3f21'
+const KEYS = join(home, '.uno/credentials/projects', ID, 'android')
+
+// Runs uno in the folder given, with the home of the tests and the environment given; returns its exit code and the
+// data of its result, or its error.
+function uno(args, { cwd = dir, env = {} } = {}) {
+    const result = spawnSync(process.execPath, [UNO, 'credentials', ...args], {
+        cwd,
+        encoding: 'utf8',
+        env: { ...process.env, HOME: home, ...env },
+    })
+    const events = result.stdout
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
+    const last = events.at(-1)
+    return { code: result.status, events, data: last.type === 'result' ? last.data : last }
+}
+
+const keystore = (...flags) => ['--platform', 'android', '--type', 'keystore', ...flags]
+
+function project(name, config) {
+    const root = join(dir, name)
+    mkdirSync(root, { recursive: true })
+    writeFileSync(join(root, 'uno.config.json'), JSON.stringify(config))
+    return root
+}
+
+describe('uno credentials', () => {
+    test('says which platform, type and action it takes', () => {
+        const { code, data } = uno([])
+        assert.equal(code, 2)
+        assert.equal(data.code, 'missing_arg')
+        assert.equal(data.arg, 'platform')
+        assert.equal(uno(['--platform', 'android', '--type', 'keystore']).data.arg, 'action')
+    })
+
+    test('a project without an id has no credentials', () => {
+        const root = project('no-id', { title: 'Old' })
+        const { code, data } = uno(keystore('--action', 'create'), { cwd: root })
+        assert.equal(code, 1)
+        assert.equal(data.code, 'no_project_id')
+        assert.equal(uno(keystore('--action', 'create')).data.code, 'no_project')
+    })
+
+    test('remove takes the id always given', () => {
+        const root = project('remove', { id: ID })
+        const { code, data } = uno(keystore('--action', 'remove'), { cwd: root })
+        assert.equal(code, 2)
+        assert.equal(data.arg, 'id')
+        assert.equal(uno(keystore('--action', 'remove', '--id', ID)).data.code, 'not_found')
+    })
+
+    test(
+        'create makes the upload key of the project once, private, and list and remove find it',
+        { skip: !hasKeytool },
+        () => {
+            const root = project('game', { id: ID, title: 'My, Game' })
+            const created = uno(keystore('--action', 'create'), { cwd: root })
+            assert.equal(created.code, 0, JSON.stringify(created.data))
+            assert.equal(created.data.id, ID)
+            assert.equal(created.data.title, 'My, Game')
+            assert.equal(created.data.alias, 'upload')
+            assert.match(created.data.sha256, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/)
+            assert.ok(created.events.some((event) => event.type === 'warn'))
+            for (const file of ['upload.jks', 'upload.json']) {
+                assert.equal(statSync(join(KEYS, file)).mode & 0o777, 0o600, file)
+            }
+            assert.equal(
+                JSON.parse(readFileSync(join(KEYS, 'upload.json'), 'utf8')).sha256,
+                created.data.sha256,
+            )
+
+            assert.equal(
+                uno(keystore('--action', 'create'), { cwd: root }).data.code,
+                'credentials_exist',
+            )
+
+            const listed = uno(keystore('--action', 'list'), { cwd: root }).data.keystores
+            assert.deepEqual(
+                listed.map(({ id, title, paths }) => ({ id, title, paths })),
+                [{ id: ID, title: 'My, Game', paths: [root] }],
+            )
+            assert.equal(uno(keystore('--action', 'list')).data.keystores.length, 1)
+
+            const removed = uno(keystore('--action', 'remove', '--id', ID))
+            assert.equal(removed.code, 0)
+            assert.ok(!existsSync(KEYS))
+            assert.deepEqual(uno(keystore('--action', 'list', '--all')).data.keystores, [])
+        },
+    )
+
+    test(
+        'import takes the key of a keystore with its passwords, and keeps its certificate',
+        { skip: !hasKeytool },
+        () => {
+            const root = project('imported', { id: ID, title: 'Imported' })
+            const source = join(dir, 'mine.jks')
+            for (const alias of ['one', 'two']) {
+                spawnSync('keytool', [
+                    '-genkeypair',
+                    '-keystore',
+                    source,
+                    '-storetype',
+                    'JKS',
+                    '-alias',
+                    alias,
+                    '-keyalg',
+                    'RSA',
+                    '-keysize',
+                    '2048',
+                    '-validity',
+                    '100',
+                    '-dname',
+                    `CN=${alias}`,
+                    '-storepass',
+                    'store123',
+                    '-keypass',
+                    'key12345',
+                ])
+            }
+            const run = (env, ...flags) =>
+                uno(keystore('--action', 'import', '--file', source, ...flags), { cwd: root, env })
+
+            assert.equal(
+                run({ UNO_KEYSTORE_PASSWORD: 'wrong123' }).data.code,
+                'invalid_credentials',
+            )
+            const several = run({ UNO_KEYSTORE_PASSWORD: 'store123' })
+            assert.equal(several.data.arg, 'alias')
+            assert.deepEqual(several.data.options, [{ value: 'one' }, { value: 'two' }])
+            assert.equal(
+                run({ UNO_KEYSTORE_PASSWORD: 'store123' }, '--alias', 'two').data.code,
+                'invalid_credentials',
+            )
+            assert.ok(!existsSync(join(KEYS, 'upload.jks')))
+
+            const imported = run(
+                { UNO_KEYSTORE_PASSWORD: 'store123', UNO_KEY_PASSWORD: 'key12345' },
+                '--alias',
+                'two',
+            )
+            assert.equal(imported.code, 0, JSON.stringify(imported.data))
+            const original = spawnSync(
+                'keytool',
+                ['-list', '-v', '-keystore', source, '-alias', 'two', '-storepass', 'store123'],
+                {
+                    encoding: 'utf8',
+                    env: { ...process.env, JAVA_TOOL_OPTIONS: '-Duser.language=en' },
+                },
+            ).stdout
+            assert.ok(original.includes(imported.data.sha256))
+            uno(keystore('--action', 'remove', '--id', ID))
+        },
+    )
+})

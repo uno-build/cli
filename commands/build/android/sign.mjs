@@ -3,22 +3,20 @@
 // signingConfig of build.gradle, works on every project, also the ones made before.
 //
 // The key is of a keystore: --keystore, with --keystore-alias or its only alias, and its password in
-// UNO_KEYSTORE_PASSWORD or in a .password file next to it; or else the upload key uno keeps for the app in
-// ~/.uno/credentials/android/<application id>/upload.jks, with its password in upload.password. It makes no key: a
-// missing one fails with what to give. The password never goes on a command line: the tools read it from the
+// UNO_KEYSTORE_PASSWORD or in a .password file next to it; or else the upload key kept for the project, which uno
+// credentials makes or imports (see lib/credentials.js). It makes no key: a missing one fails with what to do. The password never goes on a command line: the tools read it from the
 // environment.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { spawn, spawnSync } from 'node:child_process'
+import { savedKeystore } from '../../../lib/credentials.js'
 import { CommandError, fail } from '../../../lib/output.js'
 import { homePath } from '../native.mjs'
 
-const ANDROID_DIR = path.join(homedir(), '.uno/credentials/android')
 // The variable the tools read the password from.
-const PASSWORD_VAR = 'UNO_KEYSTORE_SECRET'
+export const PASSWORD_VAR = 'UNO_KEYSTORE_SECRET'
 
 const WINDOWS = process.platform === 'win32'
 
@@ -36,14 +34,14 @@ function spawnArgs(command, args) {
     return ['cmd.exe', ['/d', '/s', '/c', `"${line}"`], { windowsVerbatimArguments: true }]
 }
 
-// Runs a tool with the password of the key in its environment, and resolves with its stdout. A failure fails with what
-// it said, without the password.
-function run(command, args, password) {
+// Runs a tool with the password of the key in its environment, in PASSWORD_VAR, and the variables of env, and resolves
+// with its stdout. A failure fails with what it said, without the password nor the values of env.
+export function runTool(command, args, password, env = {}) {
     return new Promise((resolve, reject) => {
         const [file, file_args, options] = spawnArgs(command, args)
         const child = spawn(file, file_args, {
             ...options,
-            env: { ...process.env, [PASSWORD_VAR]: password ?? '' },
+            env: { ...process.env, ...env, [PASSWORD_VAR]: password ?? '' },
             stdio: ['ignore', 'pipe', 'pipe'],
         })
         let stdout = ''
@@ -60,7 +58,9 @@ function run(command, args, password) {
         child.on('close', (code) => {
             if (code === 0) return resolve(stdout.trim())
             let output = (stderr.trim() || stdout.trim()).trim()
-            if (password) output = output.replaceAll(password, '…')
+            for (const secret of [password, ...Object.values(env)]) {
+                if (secret) output = output.replaceAll(secret, '…')
+            }
             reject(
                 new CommandError(`${path.basename(command)} failed with exit code ${code}.`, {
                     code: 'signing_failed',
@@ -72,7 +72,7 @@ function run(command, args, password) {
 }
 
 // A tool of the JDK: the one of JAVA_HOME, as Gradle takes, or else the one of the PATH.
-function jdkTool(name) {
+export function jdkTool(name) {
     return process.env.JAVA_HOME ? executable(path.join(process.env.JAVA_HOME, 'bin'), name) : name
 }
 
@@ -126,7 +126,7 @@ export function keystoreOpens(keystore, password) {
 
 // The aliases of the keys of a keystore, which also checks its password.
 export async function keystoreAliases(keystore, password) {
-    const output = await run(
+    const output = await runTool(
         jdkTool('keytool'),
         [
             '-J-Duser.language=en',
@@ -150,26 +150,25 @@ export async function keystoreAliases(keystore, password) {
     return [...output.matchAll(/^Alias name: (.+)$/gm)].map(([, alias]) => alias.trim())
 }
 
-// The upload key uno keeps for an app, with its password in upload.password next to it.
-export function uploadKeystorePath(app_id) {
-    return path.join(ANDROID_DIR, path.basename(app_id), 'upload.jks')
-}
-
-// The key a release build is signed with, as { keystore, alias, password }: the keystore of --keystore, or the upload
-// key uno keeps for the app. It makes none: without one, it fails with what to give.
-export async function releaseKey(options, app_id) {
-    const keystore = options.keystore ? path.resolve(options.keystore) : uploadKeystorePath(app_id)
-    if (!existsSync(keystore)) {
-        if (options.keystore) {
-            fail(`Keystore not found: ${options.keystore}`, {
-                code: 'invalid_arg',
-                exitCode: 2,
-                arg: 'keystore',
+// The key a release build is signed with, as { keystore, alias, password }: the keystore of --keystore, or else the
+// upload key kept for the project of id (see lib/credentials.js). It makes none: without one, it fails with what to do.
+export async function releaseKey(options, id) {
+    if (!options.keystore) {
+        const saved = savedKeystore(id)
+        if (!saved) {
+            fail('The project has no upload key to sign the release build.', {
+                code: 'missing_credentials',
+                hint: 'Make one with "uno credentials --platform android --type keystore --action create", or bring yours with --action import --file <keystore>. Or pass --keystore, or build it unsigned with --unsigned.',
             })
         }
-        fail(`There is no upload key of ${app_id}.`, {
-            code: 'missing_credentials',
-            hint: `Pass a keystore with --keystore, or keep it in ${homePath(keystore)} with its password in upload.password next to it. keytool of the JDK makes one: keytool -genkeypair -keystore upload.jks -storetype PKCS12 -alias upload -keyalg RSA -keysize 2048 -validity 10000. Or build it unsigned with --unsigned.`,
+        return { keystore: saved.keystore, alias: saved.alias, password: saved.password }
+    }
+    const keystore = path.resolve(options.keystore)
+    if (!existsSync(keystore)) {
+        fail(`Keystore not found: ${options.keystore}`, {
+            code: 'invalid_arg',
+            exitCode: 2,
+            arg: 'keystore',
         })
     }
     const password = keystorePassword(keystore)
@@ -202,9 +201,9 @@ export async function releaseKey(options, app_id) {
 export async function signApk(sdk, input, output, key) {
     const tools = buildTools(sdk)
     const aligned = `${output}.aligned`
-    await run(executable(tools, 'zipalign'), ['-f', '-p', '4', input, aligned])
+    await runTool(executable(tools, 'zipalign'), ['-f', '-p', '4', input, aligned])
     try {
-        await run(
+        await runTool(
             executable(tools, 'apksigner'),
             [
                 'sign',
@@ -231,7 +230,7 @@ export async function signApk(sdk, input, output, key) {
 
 // Signs an AAB into output with jarsigner, as Google Play takes it.
 export async function signAab(input, output, key) {
-    await run(
+    await runTool(
         jdkTool('jarsigner'),
         [
             '-keystore',

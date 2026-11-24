@@ -4,7 +4,8 @@
 //
 // With --release, the build is a release one instead, not debuggable: an APK, <project>-release.apk, or with
 // --format aab the bundle that Google Play takes, <project>-release.aab. sign.mjs signs it after Gradle, with the key of
-// --keystore or the upload key uno keeps for the app; without either, it fails before the build. With --unsigned, it stays
+// --keystore or the upload key kept for the project, which uno credentials makes; without either, it fails before the
+// build. With --unsigned, it stays
 // unsigned, as Gradle makes it: <project>-release-unsigned.apk, which installs nowhere until it is signed.
 //
 // With --abi, for uno run, the APK goes into <dist>/run/android instead, with the native libraries of that ABI only, the
@@ -21,12 +22,13 @@
 // Usage: node commands/build/android/build.mjs [--release [--format apk|aab]
 //                                               [--keystore <file> [--keystore-alias <alias>] | --unsigned]]
 //                                              [--abi arm64-v8a|armeabi-v7a|x86_64] [--config <file>]
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { cp, mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { spawn } from 'node:child_process'
 import { parseArgs } from 'node:util'
+import { projectId } from '../../../lib/credentials.js'
 import { CommandError, fail, run, step } from '../../../lib/output.js'
 import { loadUnoConfig } from '../../bundle/config.mjs'
 import { bundleNative, ensureRuntime, exec, homePath, readRuntimeVersion } from '../native.mjs'
@@ -134,15 +136,6 @@ function parseOptions() {
     return options
 }
 
-// The application id of the project, which names the upload key uno keeps for it.
-function applicationId() {
-    const gradle_path = path.join(PROJECT_DIR, 'app/build.gradle')
-    const found = existsSync(gradle_path)
-        ? /applicationId\s*=?\s*['"]([^'"]+)['"]/.exec(readFileSync(gradle_path, 'utf8'))?.[1]
-        : undefined
-    return found ?? fail('The Gradle project has no applicationId.', { code: 'build_failed' })
-}
-
 async function main() {
     const options = parseOptions()
     if (!existsSync(PROJECT_DIR)) {
@@ -158,7 +151,10 @@ async function main() {
     // The key first, so that a missing or wrong one fails before the build.
     const key =
         options.release && !options.unsigned
-            ? await releaseKey(options, applicationId())
+            ? await releaseKey(
+                  options,
+                  options.keystore ? undefined : projectId(path.resolve(cwd, options.config)),
+              )
             : undefined
     // The bundle goes first: it is quick and finds the errors in the code before a download.
     await bundleNative(cwd, uno_config)

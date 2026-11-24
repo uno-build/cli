@@ -235,8 +235,8 @@ describe('a build makes no credentials', () => {
         )
     })
 
-    test('an Android release build without an upload key fails with what to give', async () => {
-        await assert.rejects(releaseKey({}, 'com.example.uno-no-key'), {
+    test('an Android release build of a project without an upload key fails with what to do', async () => {
+        await assert.rejects(releaseKey({}, 'uno-test-project-without-key'), {
             code: 'missing_credentials',
         })
     })
