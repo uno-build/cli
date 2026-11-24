@@ -20,11 +20,29 @@ const ANDROID_DIR = path.join(homedir(), '.uno/credentials/android')
 // The variable the tools read the password from.
 const PASSWORD_VAR = 'UNO_KEYSTORE_SECRET'
 
+const WINDOWS = process.platform === 'win32'
+
+// The file of a tool on this system: on Windows the ones of the JDK and zipalign are .exe, and apksigner is a .bat.
+function executable(dir, name) {
+    if (!WINDOWS) return path.join(dir, name)
+    return path.join(dir, `${name}${name === 'apksigner' ? '.bat' : '.exe'}`)
+}
+
+// How spawn runs a tool: a .bat of Windows only through cmd.exe, which Node does not do on its own, with every argument
+// quoted, so that a path with spaces stays one.
+function spawnArgs(command, args) {
+    if (!WINDOWS || !/\.(bat|cmd)$/i.test(command)) return [command, args, {}]
+    const line = [command, ...args].map((arg) => `"${arg.replaceAll('"', '""')}"`).join(' ')
+    return ['cmd.exe', ['/d', '/s', '/c', `"${line}"`], { windowsVerbatimArguments: true }]
+}
+
 // Runs a tool with the password of the key in its environment, and resolves with its stdout. A failure fails with what
 // it said, without the password.
 function run(command, args, password) {
     return new Promise((resolve, reject) => {
-        const child = spawn(command, args, {
+        const [file, file_args, options] = spawnArgs(command, args)
+        const child = spawn(file, file_args, {
+            ...options,
             env: { ...process.env, [PASSWORD_VAR]: password ?? '' },
             stdio: ['ignore', 'pipe', 'pipe'],
         })
@@ -55,14 +73,16 @@ function run(command, args, password) {
 
 // A tool of the JDK: the one of JAVA_HOME, as Gradle takes, or else the one of the PATH.
 function jdkTool(name) {
-    return process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', name) : name
+    return process.env.JAVA_HOME ? executable(path.join(process.env.JAVA_HOME, 'bin'), name) : name
 }
 
 // The newest build-tools of the SDK that has apksigner, whose zipalign goes with it.
 export function buildTools(sdk) {
     const dir = path.join(sdk, 'build-tools')
     const versions = existsSync(dir)
-        ? readdirSync(dir).filter((version) => existsSync(path.join(dir, version, 'apksigner')))
+        ? readdirSync(dir).filter((version) =>
+              existsSync(executable(path.join(dir, version), 'apksigner')),
+          )
         : []
     const compare = (a, b) => {
         const [x, y] = [a, b].map((version) =>
@@ -182,10 +202,10 @@ export async function releaseKey(options, app_id) {
 export async function signApk(sdk, input, output, key) {
     const tools = buildTools(sdk)
     const aligned = `${output}.aligned`
-    await run(path.join(tools, 'zipalign'), ['-f', '-p', '4', input, aligned])
+    await run(executable(tools, 'zipalign'), ['-f', '-p', '4', input, aligned])
     try {
         await run(
-            path.join(tools, 'apksigner'),
+            executable(tools, 'apksigner'),
             [
                 'sign',
                 '--ks',
