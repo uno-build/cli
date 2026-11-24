@@ -132,7 +132,7 @@ export function signingArgs(forDevice) {
         'identity-p12': {
             badge: 'p12',
             description: 'Which .p12 has the signing identity?',
-            placeholder: 'certificates/distribution.p12, or drop it here',
+            placeholder: 'secret/distribution.p12, or drop it here',
             path: true,
             default: () => process.env.UNO_IDENTITY_P12 ?? '',
             required: true,
@@ -152,7 +152,7 @@ export function signingArgs(forDevice) {
         profile: {
             badge: 'profile',
             description: 'Which provisioning profile? Empty for the one uno keeps',
-            placeholder: 'certificates/App.mobileprovision, or drop it here',
+            placeholder: 'secret/App.mobileprovision, or drop it here',
             path: true,
             default: '',
             validate: checkProfile,

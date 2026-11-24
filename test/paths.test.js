@@ -15,7 +15,7 @@ test('a dropped path loses the quotes and escapes of the terminal', () => {
 })
 
 test('a typed path stays as it is, with ~ expanded', () => {
-    assert.equal(droppedPath(' certificates/dist.p12 '), 'certificates/dist.p12')
+    assert.equal(droppedPath(' secret/dist.p12 '), 'secret/dist.p12')
     assert.equal(droppedPath('~/dist.p12'), `${homedir()}/dist.p12`)
     assert.equal(droppedPath(''), '')
 })
