@@ -21,7 +21,7 @@
 //                --device. For uno run on a device, and development builds only.
 //   --identity   Xcode builds unsigned, and sign.mjs signs with the identity of the keychain, or
 //   --identity-p12  of a .p12, and the profile that credentials.mjs finds: --profile, or the one
-//   --managed    kept for the app. --managed signs with an identity uno keeps instead. Nothing is
+//   --managed    kept for the project. --managed signs with a certificate uno keeps instead. Nothing is
 //                made: a missing identity or profile fails before the build.
 //   --unsigned   Xcode builds unsigned, and nothing signs: for publish/ios/build.mjs, whose app
 //                publish/ios/sign.mjs signs for each upload. No .ipa then.
@@ -42,6 +42,7 @@ import { parseArgs } from 'node:util'
 import { CommandError, fail, run, step } from '../../../lib/output.js'
 import { loadUnoConfig } from '../../bundle/config.mjs'
 import { DISTRIBUTIONS, projectBundleId } from '../../../lib/apple.js'
+import { projectId } from '../../../lib/credentials.js'
 import { signingFor } from './credentials.mjs'
 import { signApp } from './sign.mjs'
 import { exec as execIn, prepare, writeXcodeEnv } from './xcode.mjs'
@@ -380,7 +381,11 @@ async function main() {
     await mkdir(build_dir, { recursive: true })
     // The identity and the profile first, so that a missing one fails before the build.
     const signs = options.target === 'device' && !options.team && !options.unsigned
-    const signing = signs ? await signingFor(options, bundleId(), build_dir) : undefined
+    const signing = signs
+        ? await signingFor(options, bundleId(), build_dir, () =>
+              projectId(path.resolve(cwd, options.config)),
+          )
+        : undefined
     // So that the project also builds in Xcode, with the node and uno of this Mac.
     writeXcodeEnv(cwd)
     // The bundle goes first: it is quick and finds the errors in the code before a download.

@@ -1,0 +1,229 @@
+// uno credentials of iOS, run as a command with a home of its own, so that it never writes the credentials of the
+// user: a certificate of the account and a provisioning profile of a project, both made here with node-forge, as
+// Apple would make them but signed by themselves, imported, listed and removed; and an iOS build that finds them.
+import { after, describe, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import forge from 'node-forge'
+
+const UNO = join(import.meta.dirname, '..', 'bin', 'uno.js')
+const dir = realpathSync(mkdtempSync(join(tmpdir(), 'uno-credentials-ios-')))
+const home = join(dir, 'home')
+after(() => rmSync(dir, { recursive: true, force: true }))
+
+const ID = '3c1d2e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f'
+const TEAM = 'ABCDE12345'
+const BUNDLE = 'com.example.game'
+
+function uno(args, { cwd = dir, env = {} } = {}) {
+    const result = spawnSync(process.execPath, [UNO, 'credentials', '--platform', 'ios', ...args], {
+        cwd,
+        encoding: 'utf8',
+        env: { ...process.env, HOME: home, ...env },
+    })
+    const events = result.stdout
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
+    const last = events.at(-1)
+    return { code: result.status, events, data: last.type === 'result' ? last.data : last }
+}
+
+// A certificate of the name given and its key, signed by itself, valid for a year or until the date given.
+function certificate(name, notAfter = new Date(Date.now() + 365 * 864e5)) {
+    const keys = forge.pki.rsa.generateKeyPair(1024)
+    const cert = forge.pki.createCertificate()
+    cert.publicKey = keys.publicKey
+    cert.serialNumber = '0a1b2c'
+    cert.validity.notBefore = new Date(Date.now() - 864e5)
+    cert.validity.notAfter = notAfter
+    const subject = [
+        { name: 'commonName', value: name },
+        { name: 'organizationalUnitName', value: TEAM },
+    ]
+    cert.setSubject(subject)
+    cert.setIssuer(subject)
+    cert.sign(keys.privateKey)
+    return { key: keys.privateKey, cert }
+}
+
+function writeP12(file, { key, cert }, password) {
+    const p12 = forge.pkcs12.toPkcs12Asn1(key, [cert], password, { algorithm: '3des' })
+    writeFileSync(file, Buffer.from(forge.asn1.toDer(p12).getBytes(), 'binary'))
+}
+
+// A provisioning profile of the distribution given, for the app id given, that includes the certificate given.
+function writeProfile(file, { distribution, appId = BUNDLE, includes }) {
+    const der = forge.util.encode64(forge.asn1.toDer(forge.pki.certificateToAsn1(includes.cert)).getBytes())
+    const devices =
+        distribution === 'development' || distribution === 'ad-hoc'
+            ? '<key>ProvisionedDevices</key><array><string>00008150-000168A61445401C</string></array>'
+            : ''
+    const plist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Name</key><string>Game ${distribution}</string>
+<key>UUID</key><string>a0b1c2d3-e4f5-4a6b-8c7d-9e0f1a2b3c4d</string>
+<key>ExpirationDate</key><date>2099-01-01T00:00:00Z</date>
+<key>DeveloperCertificates</key><array><data>${der}</data></array>
+<key>Entitlements</key><dict>
+<key>application-identifier</key><string>${TEAM}.${appId}</string>
+<key>get-task-allow</key>${distribution === 'development' ? '<true/>' : '<false/>'}
+</dict>
+${devices}
+</dict></plist>`
+    const signed = forge.pkcs7.createSignedData()
+    signed.content = forge.util.createBuffer(plist, 'utf8')
+    signed.addCertificate(includes.cert)
+    signed.addSigner({ key: includes.key, certificate: includes.cert, digestAlgorithm: forge.pki.oids.sha256 })
+    signed.sign()
+    writeFileSync(file, Buffer.from(forge.asn1.toDer(signed.toAsn1()).getBytes(), 'binary'))
+}
+
+// A project with an id and the bundle id of its Xcode project.
+function project(name) {
+    const root = join(dir, name)
+    mkdirSync(join(root, 'platforms/ios/App.xcodeproj'), { recursive: true })
+    mkdirSync(join(root, 'secret'), { recursive: true })
+    writeFileSync(join(root, 'uno.config.json'), JSON.stringify({ id: ID, title: 'Game' }))
+    writeFileSync(
+        join(root, 'platforms/ios/App.xcodeproj/project.pbxproj'),
+        `PRODUCT_BUNDLE_IDENTIFIER = ${BUNDLE};\n`,
+    )
+    return root
+}
+
+describe('uno credentials of iOS', () => {
+    test('remove takes only what uno keeps', () => {
+        const certificate_path = join(dir, 'mine.p12')
+        writeFileSync(certificate_path, 'mine')
+        const removed = uno(['--type', 'certificate', '--action', 'remove', '--certificate-path', certificate_path])
+        assert.equal(removed.code, 2)
+        assert.equal(removed.data.arg, 'certificate-path')
+        assert.ok(existsSync(certificate_path))
+        assert.equal(
+            uno(['--type', 'profile', '--action', 'remove', '--profile-path', join(dir, 'App.mobileprovision')]).data
+                .arg,
+            'profile-path',
+        )
+        assert.equal(uno(['--type', 'certificate', '--action', 'create']).data.arg, 'action')
+    })
+
+    test('a certificate is imported with its password, once, and listed and removed', () => {
+        const source = join(dir, 'dist.p12')
+        writeP12(source, certificate(`Apple Distribution: Game (${TEAM})`), 'pw1234')
+        assert.equal(
+            uno(['--type', 'certificate', '--action', 'import', '--file', source], {
+                env: { UNO_CERTIFICATE_PASSWORD: 'wrong' },
+            }).data.code,
+            'invalid_credentials',
+        )
+        writeFileSync(join(dir, 'dist.password'), 'pw1234\n')
+        const imported = uno(['--type', 'certificate', '--action', 'import', '--file', source])
+        assert.equal(imported.code, 0, JSON.stringify(imported.data))
+        assert.equal(imported.data.kind, 'distribution')
+        assert.equal(imported.data.team, TEAM)
+        assert.match(imported.data.sha1, /^[0-9A-F]{40}$/)
+        assert.equal(statSync(imported.data.file).mode & 0o777, 0o600)
+        assert.equal(imported.data.password, undefined)
+        assert.equal(
+            uno(['--type', 'certificate', '--action', 'import', '--file', source]).data.code,
+            'credentials_exist',
+        )
+        const listed = uno(['--type', 'certificate', '--action', 'list']).data.certificates
+        assert.deepEqual(
+            listed.map((certificate) => certificate.sha1),
+            [imported.data.sha1],
+        )
+        const removed = uno(['--type', 'certificate', '--action', 'remove', '--certificate-path', imported.data.file])
+        assert.equal(removed.code, 0)
+        assert.ok(!existsSync(imported.data.file))
+        assert.ok(!existsSync(imported.data.file.replace(/\.p12$/, '.json')))
+    })
+
+    test('a certificate that is not of Apple, or expired, is not imported', () => {
+        const other = join(dir, 'other.p12')
+        writeP12(other, certificate('Someone'), '')
+        assert.equal(
+            uno(['--type', 'certificate', '--action', 'import', '--file', other]).data.code,
+            'invalid_credentials',
+        )
+        const expired = join(dir, 'expired.p12')
+        writeP12(expired, certificate(`Apple Development: Game (${TEAM})`, new Date(Date.now() - 1000)), '')
+        assert.equal(
+            uno(['--type', 'certificate', '--action', 'import', '--file', expired]).data.code,
+            'invalid_credentials',
+        )
+    })
+
+    test(
+        'a profile is of a project and its distribution, and a build signs with it and the certificate it includes',
+        { skip: process.platform !== 'darwin' },
+        async () => {
+            const root = project('game')
+            const signer = certificate(`Apple Distribution: Game (${TEAM})`)
+            writeP12(join(root, 'secret/dist.p12'), signer, '')
+            writeProfile(join(root, 'secret/other.mobileprovision'), {
+                distribution: 'ad-hoc',
+                appId: 'com.example.other',
+                includes: signer,
+            })
+            assert.equal(
+                uno(['--type', 'profile', '--action', 'import', '--file', 'secret/other.mobileprovision'], {
+                    cwd: root,
+                }).data.code,
+                'invalid_credentials',
+            )
+
+            writeProfile(join(root, 'secret/adhoc.mobileprovision'), { distribution: 'ad-hoc', includes: signer })
+            const imported = uno(['--type', 'profile', '--action', 'import', '--file', 'secret/adhoc.mobileprovision'], {
+                cwd: root,
+            })
+            assert.equal(imported.code, 0, JSON.stringify(imported.data))
+            assert.equal(imported.data.distribution, 'ad-hoc')
+            assert.equal(imported.data.id, ID)
+            assert.equal(imported.data.devices, 1)
+            assert.equal(imported.data.certificate, null)
+            assert.ok(imported.events.some((event) => event.type === 'warn'))
+            assert.equal(statSync(imported.data.file).mode & 0o777, 0o600)
+            assert.equal(
+                uno(['--type', 'profile', '--action', 'import', '--file', 'secret/adhoc.mobileprovision'], {
+                    cwd: root,
+                }).data.code,
+                'credentials_exist',
+            )
+
+            const kept = uno(['--type', 'certificate', '--action', 'import', '--file', 'secret/dist.p12'], {
+                cwd: root,
+            }).data
+            const listed = uno(['--type', 'profile', '--action', 'list'], { cwd: root }).data.profiles
+            assert.deepEqual(
+                listed.map(({ distribution, certificate }) => ({ distribution, certificate })),
+                [{ distribution: 'ad-hoc', certificate: kept.sha1 }],
+            )
+
+            // The build finds both, in the home of the tests.
+            const found = spawnSync(
+                process.execPath,
+                [
+                    '--input-type=module',
+                    '-e',
+                    `const { signingFor } = await import(${JSON.stringify(join(import.meta.dirname, '../commands/build/ios/credentials.mjs'))})
+                     const { signer, profile } = await signingFor({ distribution: 'ad-hoc', managed: true }, ${JSON.stringify(BUNDLE)}, ${JSON.stringify(dir)}, () => ${JSON.stringify(ID)})
+                     console.log(JSON.stringify({ sha1: signer.sha1, saved: profile.saved, type: profile.type }))`,
+                ],
+                { cwd: root, encoding: 'utf8', env: { ...process.env, HOME: home } },
+            )
+            assert.equal(found.status, 0, found.stderr)
+            assert.deepEqual(JSON.parse(found.stdout), { sha1: kept.sha1, saved: true, type: 'ad-hoc' })
+
+            const removed = uno(['--type', 'profile', '--action', 'remove', '--profile-path', imported.data.file])
+            assert.equal(removed.code, 0)
+            assert.ok(!existsSync(join(home, '.uno/credentials/projects', ID)))
+            uno(['--type', 'certificate', '--action', 'remove', '--certificate-path', kept.file])
+        },
+    )
+})

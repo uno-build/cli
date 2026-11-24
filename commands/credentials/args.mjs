@@ -6,14 +6,25 @@ import { defineArgs } from '../../lib/args.js'
 
 const doing =
     (...actions) =>
-        (args) =>
-            actions.includes(args.action)
+    (args) =>
+        actions.includes(args.action)
+// For an option: parseFlags checks a flag before the arguments above it are known, and resolveArgs
+// with them, so it holds while the one it depends on is not known.
+const ofType = (type) => (args) => !args.type || args.type === type
+const onPlatform = (platform) => (args) => !args.platform || args.platform === platform
+const removing = (type) => (args) => args.type === type && args.action === 'remove'
+
+// The extension of the file each type imports.
+const EXTENSIONS = { keystore: '', certificate: '.p12', profile: '.mobileprovision' }
 
 export const ARGS = defineArgs({
     platform: {
         badge: 'platform',
         description: 'Which platform?',
-        options: [{ value: 'android', label: 'Android' }],
+        options: [
+            { value: 'android', label: 'Android' },
+            { value: 'ios', label: 'iOS' },
+        ],
     },
     type: {
         badge: 'type',
@@ -22,7 +33,20 @@ export const ARGS = defineArgs({
             {
                 value: 'keystore',
                 label: 'Keystore',
-                hint: '(signs the release builds)',
+                hint: '(signs the release builds of a project)',
+                when: onPlatform('android'),
+            },
+            {
+                value: 'certificate',
+                label: 'Certificate',
+                hint: '(a .p12 of the account, which signs the apps of every project)',
+                when: onPlatform('ios'),
+            },
+            {
+                value: 'profile',
+                label: 'Provisioning profile',
+                hint: '(a .mobileprovision of a project, for one distribution)',
+                when: onPlatform('ios'),
             },
         ],
     },
@@ -30,22 +54,36 @@ export const ARGS = defineArgs({
         badge: 'do',
         description: 'What should we do?',
         options: [
-            { value: 'list', label: 'List', hint: '(the keystores uno keeps)' },
-            { value: 'create', label: 'Create', hint: '(a new keystore)' },
-            { value: 'import', label: 'Import', hint: '(a keystore you already have)' },
-            { value: 'remove', label: 'Remove', hint: '(deletes the keystore for good)' },
+            { value: 'list', label: 'List', hint: '(the ones uno keeps)' },
+            {
+                value: 'create',
+                label: 'Create',
+                hint: '(a new keystore)',
+                when: ofType('keystore'),
+            },
+            { value: 'import', label: 'Import', hint: '(one you already have)' },
+            { value: 'remove', label: 'Remove', hint: '(deletes it for good)' },
         ],
     },
-    // The keystore to import, whose password is UNO_KEYSTORE_PASSWORD or the .password file next to it.
+    // The file to import. The password of a keystore is UNO_KEYSTORE_PASSWORD, and the one of a .p12
+    // UNO_CERTIFICATE_PASSWORD, or else the .password file next to it.
     file: {
         badge: 'file',
-        description: 'Which keystore?',
-        placeholder: 'secret/release.jks, or drop it here',
+        description: 'Which file? A keystore, a .p12 or a .mobileprovision',
+        placeholder: (args) =>
+            ({
+                keystore: 'secret/release.jks',
+                certificate: 'secret/distribution.p12',
+                profile: 'secret/App.mobileprovision',
+            })[args.type],
         path: true,
         required: true,
-        validate: (file) =>
-            (existsSync(resolve(file)) && statSync(resolve(file)).isFile()) ||
-            `Keystore not found: ${file}`,
+        validate: (file, args) => {
+            if (!existsSync(resolve(file)) || !statSync(resolve(file)).isFile())
+                return `File not found: ${file}`
+            const extension = EXTENSIONS[args.type]
+            return !extension || file.endsWith(extension) || `Not a ${extension} file: ${file}`
+        },
         when: doing('import'),
     },
     // Never asked: the only key of the keystore, unless it has several.
@@ -53,26 +91,43 @@ export const ARGS = defineArgs({
         description: 'The key of the keystore, when it has several',
         default: '',
         ask: false,
-        when: doing('import'),
+        when: (args) => args.type === 'keystore' && args.action === 'import',
     },
-    // The project, by the id of its uno.config.json. Removing takes it always given, never from the folder, so that
-    // the key of another project is not removed by mistake.
+    // The certificate to remove, by the path uno keeps it at, which list gives: never one out of
+    // ~/.uno/credentials/apple/certificates.
+    'certificate-path': {
+        badge: 'certificate',
+        description: 'The .p12 that uno keeps, as list gives it',
+        required: true,
+        when: removing('certificate'),
+    },
+    // The profile to remove, by the path uno keeps it at, which list gives: never one out of
+    // ~/.uno/credentials/projects.
+    'profile-path': {
+        badge: 'profile',
+        description: 'The .mobileprovision that uno keeps, as list gives it',
+        required: true,
+        when: removing('profile'),
+    },
+    // The project, by the id of its uno.config.json. Removing a keystore takes it always given,
+    // never from the folder, so that the key of another project is not removed by mistake.
     id: {
         badge: 'project',
         description: 'The id of the project',
         default: '',
-        ask: doing('remove'),
+        ask: removing('keystore'),
         validate: (value, args) =>
-            args.action === 'remove' && !value
+            args.type === 'keystore' && args.action === 'remove' && !value
                 ? '--id is required to remove a keystore: it is never taken from the folder.'
                 : true,
+        when: (args) => args.type !== 'certificate',
     },
     all: {
-        description: 'The keys of every project, not only of this one',
+        description: 'Those of every project, not only of this one',
         type: 'boolean',
         default: false,
         ask: false,
-        when: doing('list'),
+        when: (args) => args.type !== 'certificate' && args.action === 'list',
     },
     config: {
         description: 'The uno.config.json of the project',

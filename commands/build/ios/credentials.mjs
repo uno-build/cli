@@ -1,28 +1,21 @@
 // The identity and the provisioning profile that sign a device build of iOS which Xcode does not sign: the ones given,
-// or the ones uno keeps in ~/.uno/credentials/apple (see lib/apple.js). It makes nothing: a missing or wrong one fails
-// with missing_credentials or signing_failed, which says what to give. build.mjs runs it before compiling, so that it
-// fails before the build.
+// or the ones uno keeps in ~/.uno/credentials (see lib/credentials.js), which uno credentials imports. It makes
+// nothing: a missing or wrong one fails with missing_credentials or signing_failed, which says what to give. build.mjs
+// runs it before compiling, so that it fails before the build.
 //
 // The signer is, by the flags of build.mjs:
 //   --identity       an identity of the keychain;
 //   --identity-p12   the one of a .p12, whose password is UNO_IDENTITY_PASSWORD or its .password file;
-//   --managed        one uno keeps in identities/, of the kind the distribution takes (Apple Development for
-//                    development, Apple Distribution for the rest), that the profile includes.
-// The profile is --profile, or else the one kept for the app and the distribution, in
-// profiles/<bundle id>/ios-<distribution>.mobileprovision.
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+//   --managed        a certificate uno keeps in apple/certificates, of the kind the distribution takes (Apple
+//                    Development for development, Apple Distribution for the rest), that the profile includes.
+// The profile is --profile, or else the one kept for the project and the distribution, in
+// projects/<id>/ios/<distribution>.mobileprovision.
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { fail } from '../../../lib/output.js'
-import {
-    DISTRIBUTIONS,
-    IDENTITIES_DIR,
-    IDENTITY_KINDS,
-    identityKind,
-    p12Opens,
-    p12Password,
-    profilePath,
-} from '../../../lib/apple.js'
+import { DISTRIBUTIONS, IDENTITY_KINDS, identityKind, p12Opens, p12Password } from '../../../lib/apple.js'
+import { iosDir, savedCertificates } from '../../../lib/credentials.js'
 import { readP12 } from '../../publish/ios/identity.mjs'
 import { identityHash, readProfile } from './sign.mjs'
 import { homePath } from './xcode.mjs'
@@ -35,25 +28,11 @@ const LABELS = {
     enterprise: 'enterprise',
 }
 
-// The identities uno keeps in identities/, as { p12, password, sha1, name, team, expires, kind }, the valid ones only.
-// A .p12 that does not open is left out.
+// The certificates uno keeps that have not expired, as { p12, password, sha1, name, kind }.
 function savedIdentities() {
-    if (!existsSync(IDENTITIES_DIR)) return []
-    return readdirSync(IDENTITIES_DIR)
-        .filter((file) => file.endsWith('.p12'))
-        .flatMap((file) => {
-            const p12 = path.join(IDENTITIES_DIR, file)
-            const password_path = p12.replace(/\.p12$/, '.password')
-            if (!existsSync(password_path)) return []
-            const password = readFileSync(password_path, 'utf8').trim()
-            try {
-                const read = readP12(readFileSync(p12), password)
-                if (read.expires < new Date()) return []
-                return [{ p12, password, ...read, kind: identityKind(read.name) }]
-            } catch {
-                return []
-            }
-        })
+    return savedCertificates()
+        .filter((certificate) => new Date(certificate.expires) > new Date())
+        .map(({ file, password, sha1, name, kind }) => ({ p12: file, password, sha1, name, kind }))
 }
 
 // The signer of the flags, as signApp takes it, with sha1, the SHA-1 of its certificate when it can be told, and
@@ -120,8 +99,9 @@ function savedSigner(profile, distribution) {
 
 // The signer and the profile of a device build signed by uno, as { signer, profile }: signer as signApp takes it, and
 // profile as readProfile returns it, with its path and whether it is the one kept. bundle_id is the one of the
-// project, and build_dir where readProfile writes the entitlements.
-export async function signingFor(options, bundle_id, build_dir) {
+// project, build_dir where readProfile writes the entitlements, and projectId a function that gives the id of the
+// project, which the profile kept goes by, called only without --profile.
+export async function signingFor(options, bundle_id, build_dir, projectId) {
     const distribution = options.distribution
     const label = LABELS[distribution]
     const kind = DISTRIBUTIONS[distribution].identity
@@ -136,12 +116,12 @@ export async function signingFor(options, bundle_id, build_dir) {
     const given = Boolean(options.profile)
     const profile_path = given
         ? path.resolve(cwd, options.profile)
-        : profilePath(bundle_id, distribution)
+        : path.join(iosDir(projectId()), `${distribution}.mobileprovision`)
     const name = given ? options.profile : homePath(profile_path)
     if (!given && !existsSync(profile_path)) {
-        fail(`There is no ${label} provisioning profile of ${bundle_id}.`, {
+        fail(`uno keeps no ${label} provisioning profile of this project.`, {
             code: 'missing_credentials',
-            hint: `Pass one with --profile, or keep it in ${name}.`,
+            hint: 'Pass one with --profile, or import it with uno credentials --platform ios --type profile --action import --file.',
         })
     }
     const profile = await readProfile(profile_path, bundle_id, build_dir)
@@ -154,10 +134,10 @@ export async function signingFor(options, bundle_id, build_dir) {
     signer ??= savedSigner(profile, distribution)
     if (!signer) {
         fail(
-            `uno keeps no ${IDENTITY_KINDS[kind].name} identity that the provisioning profile ${name} includes.`,
+            `uno keeps no ${IDENTITY_KINDS[kind].name} certificate that the provisioning profile ${name} includes.`,
             {
                 code: 'missing_credentials',
-                hint: `Pass it with --identity or --identity-p12, or keep its .p12 and its .password in ${homePath(IDENTITIES_DIR)}.`,
+                hint: 'Pass it with --identity or --identity-p12, or import its .p12 with uno credentials --platform ios --type certificate --action import --file.',
             },
         )
     }

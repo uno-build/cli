@@ -258,6 +258,7 @@ describe('a build makes no credentials', () => {
                 { distribution: 'ad-hoc', managed: true },
                 'com.example.uno-no-profile',
                 dir,
+                () => 'uno-test-project-without-profile',
             ),
             { code: 'missing_credentials' },
         )

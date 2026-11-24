@@ -3,6 +3,8 @@ import { basename, resolve } from 'node:path'
 import { useEffect, useRef, useState } from 'react'
 import { Box, Text, useBoxMetrics } from 'ink'
 import { keystoreOpens, keystorePassword } from '../../commands/build/android/sign.mjs'
+import { certificatePassword } from '../../commands/credentials/ios/certificate.mjs'
+import { p12Opens } from '../../lib/apple.js'
 import { projectConfig, readProjects } from '../../lib/projects.js'
 import { tildePath } from '../paths.js'
 import { runUno } from '../runner.js'
@@ -15,6 +17,70 @@ import { Rule } from './Rule.jsx'
 import { Tab } from './Tab.jsx'
 
 const KEYSTORE = ['credentials', '--platform', 'android', '--type', 'keystore']
+const CERTIFICATE = ['credentials', '--platform', 'ios', '--type', 'certificate']
+const PROFILE = ['credentials', '--platform', 'ios', '--type', 'profile']
+
+// The distributions of iOS, each with a profile of its own.
+const DISTRIBUTION_LABELS = {
+    development: 'Development',
+    'ad-hoc': 'Ad hoc',
+    'app-store': 'App Store',
+    enterprise: 'Enterprise',
+}
+
+// A file there, of the extension given.
+const fileOf = (extension, what) => (file) => {
+    if (!existsSync(resolve(file)) || !statSync(resolve(file)).isFile()) return `${what} not found: ${file}`
+    return file.endsWith(extension) || `Not a ${extension} file: ${file}`
+}
+
+// The questions of importing a certificate: the .p12, and its password, asked only when the
+// .password file next to it, if any, does not open it. It goes in UNO_CERTIFICATE_PASSWORD.
+const CERTIFICATE_ARGS = {
+    file: {
+        badge: 'file',
+        description: 'Which .p12?',
+        placeholder: 'secret/distribution.p12, or drop it here',
+        path: true,
+        required: true,
+        validate: fileOf('.p12', 'Certificate'),
+    },
+    password: {
+        badge: 'password',
+        description: 'What is the password of the .p12?',
+        default: '',
+        secret: true,
+        ask: (args) => p12Opens(resolve(args.file), certificatePassword(resolve(args.file))) !== true,
+        validate: (value, args) =>
+            p12Opens(resolve(args.file), value) === false ? `Wrong password for ${args.file}` : true,
+    },
+}
+
+// The question of importing a provisioning profile, whose distribution it says itself.
+const PROFILE_ARGS = {
+    file: {
+        badge: 'file',
+        description: 'Which provisioning profile?',
+        placeholder: 'secret/App.mobileprovision, or drop it here',
+        path: true,
+        required: true,
+        validate: fileOf('.mobileprovision', 'Provisioning profile'),
+    },
+}
+
+// What removing a credential asks first: it is gone for good.
+const confirmArgs = (description, warning) => ({
+    remove: {
+        badge: 'confirm',
+        description,
+        warning,
+        options: [
+            { value: 'cancel', label: 'Cancel' },
+            { value: 'delete', label: 'Yes, delete it' },
+        ],
+        default: 'cancel',
+    },
+})
 
 // The questions of importing a keystore: the file, which may be dropped onto the terminal, and its
 // password, asked only when the .password file next to it, if any, does not open it, and checked as
@@ -45,24 +111,19 @@ const IMPORT_ARGS = {
 }
 
 // What removing a key asks first: it is gone for good, and with it the updates of what it signed.
-const removeArgs = (key) => ({
-    remove: {
-        badge: 'confirm',
-        description: `Delete the keystore of ${key.name}?`,
-        warning: 'Without a copy of it, the apps it signed cannot be updated.',
-        options: [
-            { value: 'cancel', label: 'Cancel' },
-            { value: 'delete', label: 'Yes, delete it' },
-        ],
-        default: 'cancel',
-    },
-})
+const removeArgs = (key) =>
+    confirmArgs(
+        `Delete the keystore of ${key.name}?`,
+        'Without a copy of it, the apps it signed cannot be updated.',
+    )
 
 // The tab of the credentials of Account, under a row of tabs of its own with a line under it, one
-// for each platform: android, and ios, which has nothing in it yet. Android has another row, with
-// projects, every project and its upload key (see AndroidKeys), and google service account key, the
-// key that uploads to Google Play, which has nothing in it yet. dir: the folder open, a project or
-// not. onModal: called with true while a dialog is open over it, and false after.
+// for each platform: android and ios, each with another row. Android has projects, every project and
+// its keystore (see AndroidKeys), and google service account key, the key that uploads to Google
+// Play, which has nothing in it yet. iOS has certificates, those of the account (see Certificates),
+// projects, every project and its provisioning profiles (see IosProfiles), and app store connect api
+// key, which has nothing in it yet. dir: the folder open, a project or not. onModal: called with
+// true while a dialog is open over it, and false after.
 export function CredentialsTab({ dir, inert = false, onModal }) {
     const [platform, setPlatform] = useState('android')
     return (
@@ -85,33 +146,28 @@ export function CredentialsTab({ dir, inert = false, onModal }) {
             {platform === 'android' ? (
                 <Android dir={dir} inert={inert} onModal={onModal} />
             ) : (
-                <Box paddingX={2} paddingY={1}>
-                    <Text color={theme.text.tertiary}>
-                        The certificates and profiles of iOS are coming soon.
-                    </Text>
-                </Box>
+                <Ios dir={dir} inert={inert} onModal={onModal} />
             )}
         </Box>
     )
 }
 
-function Android({ dir, inert, onModal }) {
-    const [section, setSection] = useState('projects')
+// A row of tabs with a line under it, and the one chosen under them. sections: [{ id, label, render }].
+function Sections({ sections, inert }) {
+    const [chosen, setChosen] = useState(sections[0].id)
+    const section = sections.find((section) => section.id === chosen)
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" overflow="hidden">
             <Box height={1} flexShrink={0} paddingLeft={1} paddingRight={2} gap={1}>
-                <Tab
-                    label="Projects"
-                    active={section === 'projects'}
-                    onSelect={() => setSection('projects')}
-                    inert={inert}
-                />
-                <Tab
-                    label="Google service account key"
-                    active={section === 'service-account'}
-                    onSelect={() => setSection('service-account')}
-                    inert={inert}
-                />
+                {sections.map((section) => (
+                    <Tab
+                        key={section.id}
+                        label={section.label}
+                        active={section.id === chosen}
+                        onSelect={() => setChosen(section.id)}
+                        inert={inert}
+                    />
+                ))}
             </Box>
             <Rule marginX={1} />
             <Box
@@ -122,16 +178,125 @@ function Android({ dir, inert, onModal }) {
                 paddingY={1}
                 overflow="hidden"
             >
-                {section === 'projects' ? (
-                    <AndroidKeys dir={dir} inert={inert} onModal={onModal} />
-                ) : (
-                    <Text color={theme.text.tertiary}>
-                        The Google service account key, which uploads to Google Play, is coming
-                        soon.
-                    </Text>
-                )}
+                {section.render()}
             </Box>
         </Box>
+    )
+}
+
+function Android({ dir, inert, onModal }) {
+    return (
+        <Sections
+            inert={inert}
+            sections={[
+                {
+                    id: 'projects',
+                    label: 'Projects',
+                    render: () => <AndroidKeys dir={dir} inert={inert} onModal={onModal} />,
+                },
+                {
+                    id: 'service-account',
+                    label: 'Google service account key',
+                    render: () => (
+                        <Text color={theme.text.tertiary}>
+                            The Google service account key, which uploads to Google Play, is coming
+                            soon.
+                        </Text>
+                    ),
+                },
+            ]}
+        />
+    )
+}
+
+function Ios({ dir, inert, onModal }) {
+    return (
+        <Sections
+            inert={inert}
+            sections={[
+                {
+                    id: 'certificates',
+                    label: 'Certificates',
+                    render: () => <Certificates inert={inert} onModal={onModal} />,
+                },
+                {
+                    id: 'projects',
+                    label: 'Projects',
+                    render: () => <IosProfiles dir={dir} inert={inert} onModal={onModal} />,
+                },
+                {
+                    id: 'app-store-connect',
+                    label: 'App Store Connect API key',
+                    render: () => (
+                        <Text color={theme.text.tertiary}>
+                            The App Store Connect API key, which uploads to the App Store, is coming
+                            soon.
+                        </Text>
+                    ),
+                },
+            ]}
+        />
+    )
+}
+
+// What the lists of credentials share: what they read with uno credentials, which load gives, the
+// action running, what it said, and the dialog open, which onModal hears of. act runs an action of
+// uno credentials, with what it says under the list, and then reads the list again.
+function useCredentials(load, onModal) {
+    const [data, setData] = useState(null)
+    const [busy, setBusy] = useState(null)
+    const [message, setMessage] = useState(null)
+    const [dialog, setDialog] = useState(null)
+
+    const reload = () =>
+        load()
+            .then(setData)
+            .catch((error) => setMessage({ error: error.message }))
+
+    useEffect(() => {
+        reload()
+    }, [])
+
+    useEffect(() => {
+        onModal?.(dialog !== null)
+    }, [dialog])
+
+    const act = (text, args, env) => {
+        setDialog(null)
+        setBusy(text)
+        setMessage(null)
+        runUno(args, { env })
+            .then(
+                ({ warnings }) =>
+                    warnings[0] && setMessage({ warn: warnings[0].text, hint: warnings[0].hint }),
+            )
+            .catch((error) => setMessage({ error: error.message, hint: error.event?.hint }))
+            .finally(() => {
+                setBusy(null)
+                reload()
+            })
+    }
+    return { data, busy, message, dialog, setDialog, act }
+}
+
+// Under a list: the action running, and what uno credentials said, an error in red or a warning.
+function Status({ busy, message }) {
+    return (
+        <>
+            {busy && <Text color={theme.text.tertiary}>{busy}…</Text>}
+            {message?.error && (
+                <Box flexDirection="column">
+                    <Text color={theme.status.danger}>{message.error}</Text>
+                    {message.hint && <Text color={theme.text.tertiary}>{message.hint}</Text>}
+                </Box>
+            )}
+            {message?.warn && (
+                <Box flexDirection="column">
+                    <Text color={theme.status.warning}>{message.warn}</Text>
+                    {message.hint && <Text color={theme.text.tertiary}>{message.hint}</Text>}
+                </Box>
+            )}
+        </>
     )
 }
 
@@ -167,41 +332,11 @@ function projectRows(keys, dir) {
 // ProjectRow): remove asks first, and + import asks the keystore and its password. What uno credentials says goes under them: an error in red, or
 // the warning of a key made, to keep a copy.
 function AndroidKeys({ dir, inert, onModal }) {
-    const [keys, setKeys] = useState(null)
-    const [busy, setBusy] = useState(null)
-    const [message, setMessage] = useState(null)
-    // The dialog open: null, { import: row } or { remove: row }.
-    const [dialog, setDialog] = useState(null)
-
-    const load = () =>
-        runUno([...KEYSTORE, '--action', 'list', '--all'])
-            .then(({ data }) => setKeys(data.keystores))
-            .catch((error) => setMessage({ error: error.message }))
-
-    useEffect(() => {
-        load()
-    }, [])
-
-    useEffect(() => {
-        onModal?.(dialog !== null)
-    }, [dialog])
-
-    // Runs an action of uno credentials, with what it says under the list, and the list again.
-    const act = (text, args, env) => {
-        setDialog(null)
-        setBusy(text)
-        setMessage(null)
-        runUno([...KEYSTORE, ...args], { env })
-            .then(
-                ({ warnings }) =>
-                    warnings[0] && setMessage({ warn: warnings[0].text, hint: warnings[0].hint }),
-            )
-            .catch((error) => setMessage({ error: error.message, hint: error.event?.hint }))
-            .finally(() => {
-                setBusy(null)
-                load()
-            })
-    }
+    const { data: keys, busy, message, dialog, setDialog, act: run } = useCredentials(
+        () => runUno([...KEYSTORE, '--action', 'list', '--all']).then(({ data }) => data.keystores),
+        onModal,
+    )
+    const act = (text, args, env) => run(text, [...KEYSTORE, ...args], env)
 
     const quiet = inert || busy !== null || dialog !== null
     const rows = keys ? projectRows(keys, dir) : []
@@ -234,19 +369,7 @@ function AndroidKeys({ dir, inert, onModal }) {
                 </Box>
             )}
 
-            {busy && <Text color={theme.text.tertiary}>{busy}…</Text>}
-            {message?.error && (
-                <Box flexDirection="column">
-                    <Text color={theme.status.danger}>{message.error}</Text>
-                    {message.hint && <Text color={theme.text.tertiary}>{message.hint}</Text>}
-                </Box>
-            )}
-            {message?.warn && (
-                <Box flexDirection="column">
-                    <Text color={theme.status.warning}>{message.warn}</Text>
-                    {message.hint && <Text color={theme.text.tertiary}>{message.hint}</Text>}
-                </Box>
-            )}
+            <Status busy={busy} message={message} />
 
             {dialog?.import && (
                 <QuestionsDialog
@@ -383,6 +506,326 @@ function ProjectRow({ row, inert, onCreate, onImport, onRemove }) {
                         No id in its uno.config.json, which its credentials are kept by.
                     </Text>
                 )}
+            </Box>
+        </Box>
+    )
+}
+
+// The certificates of the account that uno keeps, which sign the apps of every project, the ones
+// that expire last first, each in a few rows with a line between them (see CertificateRow): + import
+// asks the .p12 and its password, and remove asks first.
+function Certificates({ inert, onModal }) {
+    const { data: certificates, busy, message, dialog, setDialog, act } = useCredentials(
+        () => runUno([...CERTIFICATE, '--action', 'list']).then(({ data }) => data.certificates),
+        onModal,
+    )
+    const quiet = inert || busy !== null || dialog !== null
+    return (
+        <Box flexGrow={1} flexBasis={0} flexDirection="column" gap={1} overflow="hidden">
+            <Box gap={2}>
+                <Box flexGrow={1} flexShrink={1}>
+                    <Text color={theme.text.tertiary} wrap="truncate-end">
+                        Those of your Apple account, which sign the apps of every project.
+                    </Text>
+                </Box>
+                <Button
+                    id="import-certificate"
+                    label="+ Import"
+                    variant="link"
+                    inert={quiet}
+                    onPress={() => setDialog({ import: true })}
+                />
+            </Box>
+            {certificates === null && !message?.error ? (
+                <Text color={theme.text.tertiary}>Reading the certificates…</Text>
+            ) : certificates?.length === 0 ? (
+                <Text color={theme.text.disabled}>
+                    No certificates: the device builds can only be signed by Xcode.
+                </Text>
+            ) : (
+                <Box flexDirection="column">
+                    {(certificates ?? []).map((certificate, index) => [
+                        index > 0 && <Rule key={`rule-${certificate.sha1}`} marginY={0} />,
+                        <CertificateRow
+                            key={certificate.sha1}
+                            certificate={certificate}
+                            inert={quiet}
+                            onRemove={() => setDialog({ remove: certificate })}
+                        />,
+                    ])}
+                </Box>
+            )}
+
+            <Status busy={busy} message={message} />
+
+            {dialog?.import && (
+                <QuestionsDialog
+                    ARGS={CERTIFICATE_ARGS}
+                    title="Import certificate"
+                    onSubmit={({ file, password }) =>
+                        act(
+                            'Importing the certificate',
+                            [...CERTIFICATE, '--action', 'import', '--file', resolve(file)],
+                            password ? { UNO_CERTIFICATE_PASSWORD: password } : {},
+                        )
+                    }
+                    onCancel={() => setDialog(null)}
+                />
+            )}
+            {dialog?.remove && (
+                <QuestionsDialog
+                    ARGS={confirmArgs(
+                        `Delete the certificate ${dialog.remove.name}?`,
+                        'Without a copy of its .p12, its key is lost: Apple cannot give it back.',
+                    )}
+                    title="Remove certificate"
+                    onSubmit={({ remove }) =>
+                        remove === 'delete'
+                            ? act(`Deleting the certificate ${dialog.remove.name}`, [
+                                  ...CERTIFICATE,
+                                  '--action',
+                                  'remove',
+                                  '--certificate-path',
+                                  dialog.remove.file,
+                              ])
+                            : setDialog(null)
+                    }
+                    onCancel={() => setDialog(null)}
+                />
+            )}
+        </Box>
+    )
+}
+
+// A certificate, in three rows: its name, in white, with remove on the right; when it expires and
+// its SHA-1, and where it is kept, darker, both of which a click copies.
+function CertificateRow({ certificate, inert, onRemove }) {
+    return (
+        <Box flexDirection="column">
+            <Box gap={2}>
+                <Box flexGrow={1} flexShrink={1} flexBasis={0} overflow="hidden">
+                    <Text color={theme.text.primary} bold wrap="truncate-end">
+                        {certificate.name}
+                    </Text>
+                </Box>
+                <Button
+                    id={`remove-${certificate.sha1}`}
+                    label="Remove"
+                    variant="link"
+                    inert={inert}
+                    onPress={onRemove}
+                />
+            </Box>
+            <Box gap={2}>
+                <Box flexShrink={0}>
+                    <Text color={theme.text.tertiary}>
+                        Until {certificate.expires.slice(0, 10)} ·
+                    </Text>
+                </Box>
+                <Copyable value={certificate.sha1} inert={inert}>
+                    SHA-1 {certificate.sha1}
+                </Copyable>
+            </Box>
+            <Copyable
+                value={certificate.file}
+                color={theme.text.disabled}
+                wrap="truncate-start"
+                inert={inert}
+            >
+                {tildePath(certificate.file)}
+            </Copyable>
+        </Box>
+    )
+}
+
+// The projects and their provisioning profiles, each in a few rows with a line between them (see
+// IosProjectRow): + import asks a profile, whose distribution it says, and remove asks first.
+function IosProfiles({ dir, inert, onModal }) {
+    const { data, busy, message, dialog, setDialog, act } = useCredentials(
+        () =>
+            Promise.all([
+                runUno([...PROFILE, '--action', 'list', '--all']),
+                runUno([...CERTIFICATE, '--action', 'list']),
+            ]).then(([profiles, certificates]) => ({
+                profiles: profiles.data.profiles,
+                certificates: certificates.data.certificates,
+            })),
+        onModal,
+    )
+    const quiet = inert || busy !== null || dialog !== null
+    // The profiles by project, as projectRows takes them.
+    const projects = new Map()
+    for (const profile of data?.profiles ?? []) {
+        if (!projects.has(profile.id))
+            projects.set(profile.id, { id: profile.id, title: profile.title, paths: profile.paths, profiles: [] })
+        projects.get(profile.id).profiles.push(profile)
+    }
+    const rows = data ? projectRows([...projects.values()], dir) : []
+    const certificateName = (sha1) => data?.certificates.find((certificate) => certificate.sha1 === sha1)?.name
+    return (
+        <Box flexGrow={1} flexBasis={0} flexDirection="column" gap={1} overflow="hidden">
+            {data === null && !message?.error ? (
+                <Text color={theme.text.tertiary}>Reading the profiles…</Text>
+            ) : rows.length === 0 ? (
+                <Text color={theme.text.tertiary}>No projects yet.</Text>
+            ) : (
+                <Box flexDirection="column">
+                    {rows.map((row, index) => [
+                        index > 0 && <Rule key={`rule-${row.id ?? row.path}`} marginY={0} />,
+                        <IosProjectRow
+                            key={row.id ?? row.path}
+                            row={row}
+                            certificateName={certificateName}
+                            inert={quiet}
+                            onImport={() => setDialog({ import: row })}
+                            onRemove={(profile) => setDialog({ remove: { row, profile } })}
+                        />,
+                    ])}
+                </Box>
+            )}
+
+            <Status busy={busy} message={message} />
+
+            {dialog?.import && (
+                <QuestionsDialog
+                    ARGS={PROFILE_ARGS}
+                    title="Import provisioning profile"
+                    note={dialog.import.name}
+                    onSubmit={({ file }) =>
+                        act(`Importing the provisioning profile of ${dialog.import.name}`, [
+                            ...PROFILE,
+                            '--action',
+                            'import',
+                            '--file',
+                            resolve(file),
+                            '--id',
+                            dialog.import.id,
+                        ])
+                    }
+                    onCancel={() => setDialog(null)}
+                />
+            )}
+            {dialog?.remove && (
+                <QuestionsDialog
+                    ARGS={confirmArgs(
+                        `Delete the ${DISTRIBUTION_LABELS[dialog.remove.profile.distribution]} profile of ${dialog.remove.row.name}?`,
+                    )}
+                    title="Remove provisioning profile"
+                    note={dialog.remove.row.name}
+                    onSubmit={({ remove }) =>
+                        remove === 'delete'
+                            ? act(`Deleting the provisioning profile of ${dialog.remove.row.name}`, [
+                                  ...PROFILE,
+                                  '--action',
+                                  'remove',
+                                  '--profile-path',
+                                  dialog.remove.profile.file,
+                              ])
+                            : setDialog(null)
+                    }
+                    onCancel={() => setDialog(null)}
+                />
+            )}
+        </Box>
+    )
+}
+
+// A project and its provisioning profiles: › for the one open, its name, in white, and the folder it
+// is in, in orange, with + import on the right; then each profile, by its distribution, when it
+// expires, its devices and the certificate uno keeps that it includes, or that there is none, in
+// orange, with remove on the right, and where it is kept, darker, which a click copies; or that it
+// has none, or no id, which its credentials are kept by.
+function IosProjectRow({ row, certificateName, inert, onImport, onRemove }) {
+    const ref = useRef(null)
+    const { width } = useBoxMetrics(ref)
+    const profiles = row.key?.profiles ?? []
+    return (
+        <Box flexDirection="column">
+            <Box gap={2}>
+                <Box ref={ref} flexGrow={1} flexShrink={1} flexBasis={0} gap={1} overflow="hidden">
+                    <Text color={theme.brand.text}>{row.open ? '›' : ' '}</Text>
+                    <Box flexShrink={0}>
+                        <Text color={theme.text.primary} bold wrap="truncate-end">
+                            {row.name}
+                        </Text>
+                    </Box>
+                    {row.path && (
+                        <Box marginLeft={1}>
+                            <PathLabel
+                                path={row.path}
+                                width={Math.max(0, width - row.name.length - 5)}
+                                muted
+                                color={palette.orange}
+                            />
+                        </Box>
+                    )}
+                </Box>
+                {row.id && (
+                    <Button
+                        id={`import-profile-${row.id}`}
+                        label="+ Import"
+                        variant="link"
+                        inert={inert}
+                        onPress={onImport}
+                    />
+                )}
+            </Box>
+            <Box marginLeft={2} flexDirection="column">
+                {profiles.map((profile) => {
+                    const signer = profile.certificate && certificateName(profile.certificate)
+                    const devices =
+                        profile.distribution === 'development' || profile.distribution === 'ad-hoc'
+                            ? ` · ${profile.devices} ${profile.devices === 1 ? 'device' : 'devices'}`
+                            : ''
+                    return (
+                        <Box key={profile.file} flexDirection="column">
+                            <Box gap={2}>
+                                <Box flexGrow={1} flexShrink={1} flexBasis={0} overflow="hidden">
+                                    <Text wrap="truncate-end">
+                                        <Text color={theme.text.primary}>
+                                            {DISTRIBUTION_LABELS[profile.distribution]}
+                                        </Text>
+                                        <Text color={theme.text.tertiary}>
+                                            {` · Until ${profile.expires.slice(0, 10)}${devices} · `}
+                                        </Text>
+                                        {signer ? (
+                                            <Text color={theme.text.tertiary}>{signer}</Text>
+                                        ) : (
+                                            <Text color={theme.status.warning}>
+                                                No certificate of it: import its .p12
+                                            </Text>
+                                        )}
+                                    </Text>
+                                </Box>
+                                <Button
+                                    id={`remove-${profile.file}`}
+                                    label="Remove"
+                                    variant="link"
+                                    inert={inert}
+                                    onPress={() => onRemove(profile)}
+                                />
+                            </Box>
+                            <Copyable
+                                value={profile.file}
+                                color={theme.text.disabled}
+                                wrap="truncate-start"
+                                inert={inert}
+                            >
+                                {tildePath(profile.file)}
+                            </Copyable>
+                        </Box>
+                    )
+                })}
+                {profiles.length === 0 &&
+                    (row.id ? (
+                        <Text color={theme.text.disabled}>
+                            No provisioning profiles: its device builds can only be signed by Xcode.
+                        </Text>
+                    ) : (
+                        <Text color={theme.status.warning} wrap="truncate-end">
+                            No id in its uno.config.json, which its credentials are kept by.
+                        </Text>
+                    ))}
             </Box>
         </Box>
     )

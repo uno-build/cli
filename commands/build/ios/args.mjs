@@ -26,8 +26,8 @@ function checkP12(file) {
     return file.endsWith('.p12') ? true : `Not a .p12 file: ${file}`
 }
 
-// Empty when there is none: the one kept for the app is used then (see profilePath of
-// lib/apple.js).
+// Empty when there is none: the one uno keeps for the project is used then (see
+// build/ios/credentials.mjs).
 function checkProfile(file) {
     if (!file) return true
     const path = resolve(file)
@@ -107,8 +107,8 @@ export function signingArgs(forDevice) {
             options: [
                 {
                     value: 'managed',
-                    label: 'Managed by uno',
-                    hint: '(an identity and a profile it keeps)',
+                    label: 'Project credentials',
+                    hint: '(the profile of the project and a certificate uno keeps)',
                 },
                 {
                     value: 'team',
@@ -148,7 +148,7 @@ export function signingArgs(forDevice) {
             default: (args) => identitiesFor(args.distribution)[0].value,
             when: signedWith('keychain'),
         },
-        // Empty, the build uses the one kept for the app in ~/.uno/credentials/apple/profiles.
+        // Empty, the build uses the one uno keeps for the project, in ~/.uno/credentials/projects.
         profile: {
             badge: 'profile',
             description: 'Which provisioning profile? Empty for the one uno keeps',

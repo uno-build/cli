@@ -2,10 +2,13 @@
 // credentials.mjs found or created: an identity of the keychain, or the one of a .p12 in a keychain of its own. Xcode
 // would want the profile installed and the identity in the keychains of the user, which a CI machine does not have.
 import { createHash } from 'node:crypto'
-import { cp, rm, writeFile } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
+import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { fail } from '../../../lib/args.js'
+import forge from 'node-forge'
 import { withP12Identity } from '../../../lib/apple.js'
 import { exec as execIn, homePath } from './xcode.mjs'
 
@@ -13,59 +16,98 @@ const cwd = process.cwd()
 // Tools run in the project root.
 const exec = (command, args) => execIn(command, args, { cwd })
 
-// Reads a provisioning profile, a plist signed with CMS, and checks that it can sign this app:
-// not expired, and with an app id that is the bundle id or a wildcard that covers it. Writes the
-// entitlements to sign with into the build directory, with the app id of this app in place of a
-// wildcard. Returns { entitlements_path, certificates, devices, name, team, type, expires },
-// certificates being the SHA-1 of the ones it was made with: only an identity of one of them can
-// sign with it, and devices the UDIDs it lets install the app. type is development, ad-hoc,
-// enterprise or app-store, the values of --distribution. The profile has dates and data, which JSON cannot
-// hold, so its keys are read one by one. publish/ios/sign.mjs reads its profile with it too.
-export async function readProfile(profile_path, bundle_id, build_dir) {
-    const profile_plist_path = path.join(build_dir, 'profile.plist')
-    const entitlements_path = path.join(build_dir, 'entitlements.plist')
-    await exec('security', ['cms', '-D', '-i', profile_path, '-o', profile_plist_path])
-    const extract = (key, format) =>
-        exec('plutil', ['-extract', key, format, '-o', '-', profile_plist_path])
-    // A key the profile may not have.
-    const optional = (key, format = 'raw') => extract(key, format).catch(() => undefined)
-    const expiration = await extract('ExpirationDate', 'raw')
-    const app_id = await extract('Entitlements.application-identifier', 'raw')
-    await writeFile(entitlements_path, await extract('Entitlements', 'xml1'))
-    // For an array, raw is the number of its items; each certificate is its DER in base64.
-    const certificates = new Set()
-    const count = Number(await extract('DeveloperCertificates', 'raw'))
-    for (let index = 0; index < count; index++) {
-        const der = Buffer.from(await extract(`DeveloperCertificates.${index}`, 'raw'), 'base64')
-        certificates.add(createHash('sha1').update(der).digest('hex').toUpperCase())
+// The plist of a provisioning profile, the content of its CMS, read with node-forge: security cms would want a
+// keychain, which a CI machine may not have. A file that is not a profile fails with invalid_credentials.
+function profilePlist(profile_path) {
+    try {
+        const der = forge.util.createBuffer(readFileSync(profile_path).toString('binary'))
+        const message = forge.pkcs7.messageFromAsn1(forge.asn1.fromDer(der, { strict: false }))
+        const content = message.rawCapture.content
+        // An OCTET STRING, whole or in parts.
+        const bytes = Array.isArray(content.value)
+            ? content.value.map((part) => part.value).join('')
+            : content.value
+        const plist = Buffer.from(bytes, 'binary')
+        if (!plist.includes('<plist')) throw new Error('no plist')
+        return plist
+    } catch {
+        fail(`${homePath(profile_path)} is not a provisioning profile.`, { code: 'invalid_credentials' })
     }
-    const devices = JSON.parse((await optional('ProvisionedDevices', 'json')) ?? '[]')
-    const name = await extract('Name', 'raw')
-    // Only a development profile lets a debugger attach; ad hoc and development name the devices,
-    // enterprise lets any device install, and App Store none.
-    const type =
-        (await optional('Entitlements.get-task-allow')) === 'true'
-            ? 'development'
-            : (await optional('ProvisionsAllDevices')) === 'true'
-              ? 'enterprise'
-              : (await optional('ProvisionedDevices')) !== undefined
-                ? 'ad-hoc'
-                : 'app-store'
-    await rm(profile_plist_path)
+}
+
+// What a provisioning profile, a plist signed with CMS, says: { name, uuid, team, appId, type, expires,
+// certificates, devices, entitlements }. appId is the bundle id it is for, or a wildcard like com.example.*,
+// certificates the SHA-1 of the ones it was made with: only an identity of one of them can sign with it, and devices
+// the UDIDs it lets install the app. type is development, ad-hoc, enterprise or app-store, the values of
+// --distribution, and entitlements the plist of its entitlements. The profile has dates and data, which JSON cannot
+// hold, so its keys are read one by one, with plutil of macOS.
+export async function profileInfo(profile_path) {
+    const work_dir = await mkdtemp(path.join(tmpdir(), 'uno-profile-'))
+    const plist = path.join(work_dir, 'profile.plist')
+    try {
+        await writeFile(plist, profilePlist(profile_path))
+        const extract = (key, format) => exec('plutil', ['-extract', key, format, '-o', '-', plist])
+        // A key the profile may not have.
+        const optional = (key, format = 'raw') => extract(key, format).catch(() => undefined)
+        const expiration = await extract('ExpirationDate', 'raw')
+        const app_id = await extract('Entitlements.application-identifier', 'raw')
+        // For an array, raw is the number of its items; each certificate is its DER in base64.
+        const certificates = new Set()
+        const count = Number(await extract('DeveloperCertificates', 'raw'))
+        for (let index = 0; index < count; index++) {
+            const der = Buffer.from(await extract(`DeveloperCertificates.${index}`, 'raw'), 'base64')
+            certificates.add(createHash('sha1').update(der).digest('hex').toUpperCase())
+        }
+        // Only a development profile lets a debugger attach; ad hoc and development name the devices,
+        // enterprise lets any device install, and App Store none.
+        const type =
+            (await optional('Entitlements.get-task-allow')) === 'true'
+                ? 'development'
+                : (await optional('ProvisionsAllDevices')) === 'true'
+                  ? 'enterprise'
+                  : (await optional('ProvisionedDevices')) !== undefined
+                    ? 'ad-hoc'
+                    : 'app-store'
+        const team = app_id.split('.')[0]
+        return {
+            name: await extract('Name', 'raw'),
+            uuid: await optional('UUID'),
+            team,
+            appId: app_id.slice(team.length + 1),
+            type,
+            expires: new Date(expiration),
+            certificates,
+            devices: JSON.parse((await optional('ProvisionedDevices', 'json')) ?? '[]'),
+            entitlements: await extract('Entitlements', 'xml1'),
+        }
+    } finally {
+        await rm(work_dir, { recursive: true, force: true })
+    }
+}
+
+// Whether the app id of a profile, a bundle id or a wildcard like com.example.*, covers a bundle id.
+export function coversBundle(app_id, bundle_id) {
+    return app_id.endsWith('*') ? bundle_id.startsWith(app_id.slice(0, -1)) : app_id === bundle_id
+}
+
+// Reads a provisioning profile (see profileInfo) and checks that it can sign this app: not expired, and with an app
+// id that is the bundle id or a wildcard that covers it. Writes the entitlements to sign with into the build
+// directory, with the app id of this app in place of a wildcard. Returns { entitlements_path, certificates, devices,
+// name, team, type, expires }. publish/ios/sign.mjs reads its profile with it too.
+export async function readProfile(profile_path, bundle_id, build_dir) {
+    const entitlements_path = path.join(build_dir, 'entitlements.plist')
+    const { name, team, appId, type, expires, certificates, devices, entitlements } =
+        await profileInfo(profile_path)
+    await writeFile(entitlements_path, entitlements)
 
     const label = homePath(profile_path)
-    if (new Date(expiration) < new Date()) {
-        fail(`The provisioning profile ${label} expired on ${expiration}.`, {
+    if (expires < new Date()) {
+        fail(`The provisioning profile ${label} expired on ${expires.toISOString().slice(0, 10)}.`, {
             code: 'signing_failed',
         })
     }
-    const team = app_id.split('.')[0]
-    const pattern = app_id.slice(team.length + 1)
-    const covers = pattern.endsWith('*')
-        ? bundle_id.startsWith(pattern.slice(0, -1))
-        : pattern === bundle_id
-    if (!covers) {
-        fail(`The provisioning profile ${label} is for ${app_id}, not for ${team}.${bundle_id}.`, {
+    if (!coversBundle(appId, bundle_id)) {
+        fail(`The provisioning profile ${label} is for ${team}.${appId}, not for ${team}.${bundle_id}.`, {
             code: 'signing_failed',
         })
     }
@@ -84,7 +126,7 @@ export async function readProfile(profile_path, bundle_id, build_dir) {
         name,
         team,
         type,
-        expires: new Date(expiration),
+        expires,
     }
 }
 
