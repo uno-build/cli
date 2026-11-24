@@ -79,10 +79,11 @@ export class Runner extends EventEmitter {
 
     // Runs "uno <args>" for the target, like ["run", "--platform", "web"], or runs it again when it is running.
     // env has variables for it on top of those of the TUI, like a password, which stays out of the
-    // command line and of the log.
-    start({ key, label, detail, args, env }) {
+    // command line and of the log. before: the arguments of commands of uno to run first, in the
+    // same log, each when the one before it ends well, like making the keystore a build signs with.
+    start({ key, label, detail, args, env, before = [] }) {
         const target = this.targets.get(key) ?? { key, lines: [] }
-        Object.assign(target, { label, detail, args, env })
+        Object.assign(target, { label, detail, args, env, before })
         this.targets.set(key, target)
         if (target.process) {
             target.restart = true
@@ -98,6 +99,15 @@ export class Runner extends EventEmitter {
         target.ended = null
         target.result = null
         target.error = null
+        target.queue = [...before, args]
+        this.#spawn(target, target.queue.shift())
+    }
+
+    // Runs one command of the target, in its log.
+    #spawn(target, args) {
+        target.current = args
+        // What runs before is done once it ran well: running the target again runs only its own.
+        if (args === target.args) target.before = []
         target.steps = new Map()
         this.#push(target, `$ uno ${args.map(shellQuote).join(" ")}`, "command")
 
@@ -158,6 +168,11 @@ export class Runner extends EventEmitter {
     #closed(target, code, signal) {
         for (const timer of target.timers ?? []) clearTimeout(timer)
         target.process = null
+        // The next command, when the one before it ended well.
+        if (!target.stopping && code === 0 && target.queue.length > 0) {
+            this.#spawn(target, target.queue.shift())
+            return
+        }
         target.ended = Date.now()
         target.code = code
         if (target.stopping) {
@@ -212,7 +227,7 @@ export class Runner extends EventEmitter {
         }
         if (event.type === "result") {
             target.result = event.data
-            for (const shown of resultLines(target.args[0], event.data, this.cwd)) this.#add(target, shown)
+            for (const shown of resultLines(target.current[0], event.data, this.cwd)) this.#add(target, shown)
             return
         }
         if (event.type === "error") target.error = event

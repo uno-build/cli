@@ -1,5 +1,5 @@
 // The questions of uno build: the platform; for iOS where it runs, its configuration, how a device build is
-// distributed and signed; for Android whether it is a release one, its format and its keystore; and the config.
+// distributed and signed; for Android whether it is a release one, its format and how it is signed; and the config.
 // commands/build.js asks them on the command line, and the TUI in a dialog of its own, so both
 // ask the same.
 import { existsSync } from 'node:fs'
@@ -7,6 +7,19 @@ import { resolve } from 'node:path'
 import { defineArgs } from '../../lib/args.js'
 import { keystoreOpens, keystorePassword } from './android/sign.mjs'
 import { CONFIG_ARG, signingArgs } from './ios/args.mjs'
+
+const IOS_SIGNING = signingArgs((args) => args.target === 'device')
+const { signing: _, ...IOS_REST } = IOS_SIGNING
+// Whether an argument is of the platform; true before the platform is known, so that a flag is
+// checked against every option it may have.
+const onPlatform = (platform) => (args) => !args.platform || args.platform === platform
+const forAndroidRelease = (args) => args.platform === 'android' && args.release
+const signedWith = (way) => (args) => forAndroidRelease(args) && args.signing === way
+const ANDROID_SIGNING = [
+    { value: 'project', label: 'Project keystore', hint: '(the one uno keeps for the project)' },
+    { value: 'keystore', label: 'Another keystore', hint: '(a .jks file, and its password)' },
+    { value: 'unsigned', label: 'Unsigned', hint: '(to sign it outside uno)' },
+]
 
 export const ARGS = defineArgs({
     platform: {
@@ -58,9 +71,7 @@ export const ARGS = defineArgs({
         default: 'development',
         when: (args) => args.platform === 'ios' && args.target === 'device',
     },
-    ...signingArgs((args) => args.target === 'device'),
-    // A release build of Android instead of the debug one, signed with the key of --keystore or
-    // the upload key of the project, which uno credentials makes.
+    // A release build of Android instead of the debug one, signed as --signing says.
     release: {
         badge: 'variant',
         description: 'For Android: a release build instead of a debug one',
@@ -82,28 +93,53 @@ export const ARGS = defineArgs({
         default: 'apk',
         when: (args) => args.platform === 'android' && args.release,
     },
+    // How a device build of iOS, or a release build of Android, is signed. For Android: with the
+    // keystore of the project, which uno credentials makes or imports, with another of --keystore,
+    // or not at all. Without --signing, the flags given say which.
+    signing: {
+        ...IOS_SIGNING.signing,
+        options: [
+            ...IOS_SIGNING.signing.options.map((option) => ({
+                ...option,
+                when: (args) => onPlatform('ios')(args) && (!option.when || option.when(args)),
+            })),
+            ...ANDROID_SIGNING.map((option) => ({ ...option, when: onPlatform('android') })),
+        ],
+        default: (args, given = {}) =>
+            args.platform === 'android'
+                ? given.keystore
+                    ? 'keystore'
+                    : given.unsigned
+                      ? 'unsigned'
+                      : 'project'
+                : IOS_SIGNING.signing.default(args, given),
+        when: (args) => IOS_SIGNING.signing.when(args) || forAndroidRelease(args),
+    },
+    ...IOS_REST,
     keystore: {
         badge: 'keystore',
-        description: 'Which keystore signs it? Empty for the keystore of the project',
+        description: 'Which keystore signs it?',
         placeholder: 'keys/upload.jks, or drop it here',
         path: true,
-        default: () => process.env.UNO_KEYSTORE ?? '',
-        validate: (file) => !file || existsSync(resolve(file)) || `Keystore not found: ${file}`,
-        when: (args) => args.platform === 'android' && args.release,
+        default: () => process.env.UNO_KEYSTORE,
+        required: true,
+        validate: (file) => existsSync(resolve(file)) || `Keystore not found: ${file}`,
+        when: signedWith('keystore'),
     },
     // Never asked: the only key of the keystore, unless it has several.
     'keystore-alias': {
         description: 'For Android: the key of the keystore, when it has several',
         default: '',
         ask: false,
-        when: (args) => args.platform === 'android' && args.release && Boolean(args.keystore),
+        when: signedWith('keystore'),
     },
+    // What --signing unsigned says, which the builder takes.
     unsigned: {
         description: 'For Android: leave the release build unsigned, as Gradle makes it',
         type: 'boolean',
-        default: false,
+        default: true,
         ask: false,
-        when: (args) => args.platform === 'android' && args.release && !args.keystore,
+        when: signedWith('unsigned'),
     },
     config: CONFIG_ARG,
 })

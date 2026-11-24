@@ -66,6 +66,34 @@ describe('the questions of uno build', () => {
         }
     })
 
+    test('an Android release build is signed with the keystore of the project, another, or not at all', () => {
+        const release = ['--platform', 'android', '--release']
+        assert.equal(resolve(...release).signing, 'project')
+        assert.deepEqual(
+            [resolve(...release, '--unsigned'), resolve(...release, '--signing', 'unsigned')].map(
+                ({ signing, unsigned }) => [signing, unsigned],
+            ),
+            [
+                ['unsigned', true],
+                ['unsigned', true],
+            ],
+        )
+        assert.equal(resolve(...release, '--keystore', 'package.json').signing, 'keystore')
+        assert.throws(() => resolve(...release, '--signing', 'keystore'), { code: 'missing_arg' })
+        assert.throws(() => resolve(...release, '--signing', 'managed'), { code: 'invalid_arg' })
+        assert.throws(
+            () => resolve(...release, '--signing', 'project', '--keystore', 'package.json'),
+            { code: 'arg_not_applicable' },
+        )
+        assert.throws(() => resolve('--platform', 'android', '--signing', 'project'), {
+            code: 'arg_not_applicable',
+        })
+        assert.throws(
+            () => resolve('--platform', 'ios', '--target', 'device', '--signing', 'project'),
+            { code: 'invalid_arg' },
+        )
+    })
+
     test('an Android build is signed, in an APK or an AAB, only when it is a release one', () => {
         assert.deepEqual(
             [

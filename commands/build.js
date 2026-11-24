@@ -4,7 +4,7 @@
 //
 // Usage: uno build [--platform ios|android|web] [--target simulator|device] [--configuration release|debug]
 //                  [--distribution development|ad-hoc|app-store|enterprise]
-//                  [--signing managed|team|keychain|p12]
+//                  [--signing managed|team|keychain|p12 (iOS) | project|keystore|unsigned (Android)]
 //                  [--team <id|name> | --identity <name|sha1> | --identity-p12 <file>]
 //                  [--profile <file>]
 //                  [--release [--format apk|aab] [--keystore <file> [--keystore-alias <alias>] | --unsigned]]
@@ -14,9 +14,10 @@
 // as --signing says: by Xcode with the team, as uno run does, for development; without an Apple account
 // in Xcode, like on CI, with --identity or --identity-p12 and a profile; or by uno, with an identity and
 // a profile it keeps in ~/.uno/credentials. Without --signing, the flags say which. An Android build is a
-// debug APK, or with --release a release APK or AAB, signed with the key of --keystore, whose password is
-// UNO_KEYSTORE_PASSWORD or its .password file, or with the upload key of the project (uno credentials). A build
-// makes no credentials: a missing one fails before compiling.
+// debug APK, or with --release a release APK or AAB, signed as --signing says: with the keystore of the
+// project (uno credentials), the default, with the one of --keystore, whose password is
+// UNO_KEYSTORE_PASSWORD or its .password file, or unsigned, with --unsigned too. A build makes no
+// credentials: a missing one fails before compiling.
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseFlags, resolveArgs, run } from '../lib/args.js'

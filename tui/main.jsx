@@ -28,7 +28,9 @@ import { Rule, VerticalRule } from "./components/Rule.jsx"
 import { Tab } from "./components/Tab.jsx"
 import { FocusVisibility } from "./focus.js"
 import { MouseContext, createMouseInput } from "./mouse.js"
-import { forgetRecent, projectName, recentProjects, rememberProject } from "../lib/projects.js"
+import { toOptions } from "../lib/args.js"
+import { savedKeystore } from "../lib/credentials.js"
+import { forgetRecent, projectConfig, projectName, recentProjects, rememberProject } from "../lib/projects.js"
 import { Runner, findDevices, useTargets } from "./runner.js"
 import { theme } from "./theme.js"
 
@@ -78,20 +80,27 @@ function runTarget({ platform, device, team }) {
 const PLATFORM_NAMES = { ios: "iOS", android: "Android", web: "Web" }
 const SIGNING_NAMES = { managed: "uno", team: "Xcode team", keychain: "keychain", p12: ".p12" }
 const DISTRIBUTION_NAMES = { development: "Development", "ad-hoc": "Ad hoc", "app-store": "App Store", enterprise: "Enterprise" }
-function buildDetail({ platform, target, configuration, distribution, signing, release, format }) {
+function buildDetail({ platform, target, configuration, distribution, signing, release, format, keystore }) {
     if (platform === "ios") {
         const debug = configuration === "debug" ? ", debug" : ""
         if (target !== "device") return `Simulator${debug}`
         return `${DISTRIBUTION_NAMES[distribution]}, ${SIGNING_NAMES[signing]}${debug}`
     }
-    if (platform === "android") return release ? `Release ${format.toUpperCase()}` : "Debug APK"
+    if (platform === "android") {
+        if (!release) return "Debug APK"
+        const signed = signing === "unsigned" ? ", unsigned" : signing === "keystore" ? `, ${basename(keystore)}` : ""
+        return `Release ${format.toUpperCase()}${signed}`
+    }
     return "Site"
 }
 
 // The passwords the TUI asks go in the environment of the build, not in its flags, so that they
 // are in no command line nor in the log.
 const SECRETS = { "identity-password": "UNO_IDENTITY_PASSWORD", "keystore-password": "UNO_KEYSTORE_PASSWORD" }
-function buildTarget({ platform, ...answers }) {
+// Creating the keystore of the project goes before the build, which then signs with it.
+function buildTarget({ platform, ...given }) {
+    const create = given.signing === "create"
+    const answers = create ? { ...given, signing: "project" } : given
     const flags = Object.fromEntries(Object.entries(answers).filter(([name]) => !(name in SECRETS)))
     const env = Object.fromEntries(
         Object.entries(SECRETS)
@@ -105,14 +114,52 @@ function buildTarget({ platform, ...answers }) {
         detail,
         args: ["build", "--platform", platform, ...buildFlags(flags)],
         env: Object.keys(env).length > 0 ? env : undefined,
+        before: create ? [ANDROID_CREATE] : [],
     }
 }
 
 // The questions of the build dialog: those of uno build, and after the .p12 and the keystore their
 // passwords, which only the TUI asks.
 const AFTER = { "identity-p12": ["identity-password", P12_PASSWORD_ARG], keystore: ["keystore-password", KEYSTORE_PASSWORD_ARG] }
+// The keystore of the project open, which a release build of Android signs with: { id, keystore },
+// keystore being what uno credentials keeps of it (see lib/credentials.js), or undefined.
+function projectKeystore() {
+    const id = projectConfig(process.cwd())?.id
+    return { id, keystore: id ? savedKeystore(id) : undefined }
+}
+
+// The signing of a release build of Android, as the TUI asks it: the keystore of the project with
+// when it expires and the start of its SHA-256, so that it is known which one it is, or, when the
+// project has none, Create a project keystore, which uno credentials makes before the build.
+const ANDROID_CREATE = ["credentials", "--platform", "android", "--type", "keystore", "--action", "create"]
+const SIGNING_ARG = {
+    ...BUILD_ARGS.signing,
+    options: (args) => {
+        const options = toOptions(BUILD_ARGS.signing.options).filter((option) => !option.when || option.when(args))
+        if (args.platform !== "android") return options
+        const { id, keystore } = projectKeystore()
+        return options.flatMap((option) => {
+            if (option.value !== "project") return [option]
+            if (keystore) {
+                const sha = `${keystore.sha256.split(":").slice(0, 4).join(":")}…`
+                return [{ ...option, hint: `(until ${keystore.expires.slice(0, 10)} · ${sha})` }]
+            }
+            if (id) return [{ value: "create", label: "Create a project keystore", hint: "(made before the build)" }]
+            return []
+        })
+    },
+    default: (args, given) => {
+        const way = BUILD_ARGS.signing.default(args, given)
+        if (args.platform !== "android" || way !== "project") return way
+        const { id, keystore } = projectKeystore()
+        return keystore ? "project" : id ? "create" : "keystore"
+    },
+}
+
 const BUILD_DIALOG_ARGS = Object.fromEntries(
-    Object.entries(BUILD_ARGS).flatMap(([name, arg]) => (AFTER[name] ? [[name, arg], AFTER[name]] : [[name, arg]])),
+    Object.entries({ ...BUILD_ARGS, signing: SIGNING_ARG }).flatMap(([name, arg]) =>
+        AFTER[name] ? [[name, arg], AFTER[name]] : [[name, arg]],
+    ),
 )
 
 // What a build made, from its result: the .ipa or the .app of iOS, the AAB or the APK of Android or
