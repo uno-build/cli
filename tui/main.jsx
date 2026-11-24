@@ -7,7 +7,7 @@
 //   npm run tui -- <project folder>      (the folder npm runs in, without one)
 import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
-import { basename, dirname, join, resolve } from "node:path"
+import { basename, join, resolve } from "node:path"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Box, Text, render, useApp, useBoxMetrics, useFocusManager, useInput, useWindowSize } from "ink"
 import { ARGS as BUILD_ARGS, KEYSTORE_PASSWORD_ARG } from "../commands/build/args.mjs"
@@ -15,6 +15,7 @@ import { P12_PASSWORD_ARG, asFlags as buildFlags } from "../commands/build/ios/a
 import { ARGS as CREATE_ARGS } from "../commands/create/args.mjs"
 import { ARGS as RUN_ARGS, findDevice, setDevices } from "../commands/run/args.mjs"
 import { Button } from "./components/Button.jsx"
+import { CredentialsTab } from "./components/CredentialsTab.jsx"
 import { BUILD_STATUS, DeviceList } from "./components/DeviceList.jsx"
 import { Image } from "./components/Image.jsx"
 import { LogView } from "./components/LogView.jsx"
@@ -22,7 +23,7 @@ import { PathLabel } from "./components/PathLabel.jsx"
 // The logo is out for now; to bring it back, see NoProjectScreen.
 // import { LOGO_SIZE, Logo } from "./components/Logo.jsx"
 import { QuestionsDialog } from "./components/QuestionsDialog.jsx"
-import { RECENT_TITLE_ROWS, RecentList } from "./components/RecentList.jsx"
+import { RecentList, recentListFits, recentListHeight } from "./components/RecentList.jsx"
 import { Rule, VerticalRule } from "./components/Rule.jsx"
 import { Tab } from "./components/Tab.jsx"
 import { FocusVisibility } from "./focus.js"
@@ -41,120 +42,22 @@ const CLOUD_ICON = new URL("./assets/cloud.png", import.meta.url)
 
 const isProject = (dir) => existsSync(join(dir, "uno.config.json"))
 
-// The folder of the start screen once a project closes: the one where the TUI starts, or the one
-// that holds it when that is a project, so that a new project goes next to it.
-const HOME_DIR = isProject(START_DIR) ? dirname(START_DIR) : START_DIR
-
 // How many apps and builds, as words: 1 app, 2 apps and 1 build.
 const countText = ({ apps, builds }) =>
     [apps && `${apps} app${apps === 1 ? "" : "s"}`, builds && `${builds} build${builds === 1 ? "" : "s"}`]
         .filter(Boolean)
         .join(" and ")
 
-// What the screen of a project asks before closing while it runs apps or builds: whether to stop
-// them, as a question of the dialog (see QuestionsDialog). counts: { apps, builds }.
-const closeArgs = (counts) => {
-    const one = counts.apps + counts.builds === 1
-    return {
-        close: {
-            badge: "close",
-            description: `${countText(counts)} ${one ? "is" : "are"} running`,
-            options: [
-                { value: "stop", label: `Stop ${one ? "it" : "them"} and close` },
-                { value: "stay", label: "Cancel" },
-            ],
-            default: "stay",
-        },
-    }
-}
-
-// What the questions of uno run need before they are asked: the devices of the platform, looked up
-// without blocking the TUI, as they take about a second, and each time the dialog opens, so that a
-// device plugged in meanwhile shows.
-const RUN_PREPARE = {
-    device: {
-        text: "Looking for devices",
-        run: async ({ platform }) => setDevices(platform, await findDevices(platform)),
-    },
-}
-
-// What to run for the answers of the run dialog, as a target of the runner: "uno run" with every
-// answer as a flag, so it asks nothing.
-function runTarget({ platform, device, team }) {
-    if (platform === "web") return { key: "web", label: "Web", detail: "browser", args: ["run", "--platform", "web"] }
-    const found = findDevice(platform, device)
-    return {
-        key: `${platform}:${found.udid}`,
-        label: found.name,
-        detail: found.kind,
-        args: ["run", "--platform", platform, "--device", found.udid, ...(team ? ["--team", team] : [])],
-    }
-}
-
-// What to build for the answers of the build dialog, as a target of the runner: "uno build" with
-// every answer as a flag, so it asks nothing. A build of each platform, of each target and
-// configuration of iOS, distribution and way of signing a device build, and of each variant and
-// format of Android, has a row of its own, which builds it again.
-const PLATFORM_NAMES = { ios: "iOS", android: "Android", web: "Web" }
-const SIGNING_NAMES = { managed: "uno", team: "Xcode team", keychain: "keychain", p12: ".p12" }
-const DISTRIBUTION_NAMES = { development: "development", "ad-hoc": "ad hoc", "app-store": "App Store", enterprise: "enterprise" }
-function buildDetail({ platform, target, configuration, distribution, signing, release, format }) {
-    if (platform === "ios") {
-        const debug = configuration === "debug" ? ", debug" : ""
-        if (target !== "device") return `simulator${debug}`
-        return `${DISTRIBUTION_NAMES[distribution]}, ${SIGNING_NAMES[signing]}${debug}`
-    }
-    if (platform === "android") return release ? `release ${format.toUpperCase()}` : "debug APK"
-    return "site"
-}
-
-// The passwords the TUI asks go in the environment of the build, not in its flags, so that they
-// are in no command line nor in the log.
-const SECRETS = { "identity-password": "UNO_IDENTITY_PASSWORD", "keystore-password": "UNO_KEYSTORE_PASSWORD" }
-function buildTarget({ platform, ...answers }) {
-    const flags = Object.fromEntries(Object.entries(answers).filter(([name]) => !(name in SECRETS)))
-    const env = Object.fromEntries(
-        Object.entries(SECRETS)
-            .filter(([name]) => answers[name] !== undefined)
-            .map(([name, variable]) => [variable, answers[name]]),
-    )
-    const detail = buildDetail({ platform, ...answers })
-    return {
-        key: `${platform}:${detail}`,
-        label: PLATFORM_NAMES[platform],
-        detail,
-        args: ["build", "--platform", platform, ...buildFlags(flags)],
-        env: Object.keys(env).length > 0 ? env : undefined,
-    }
-}
-
-// The questions of the build dialog: those of uno build, and after the .p12 and the keystore their
-// passwords, which only the TUI asks.
-const AFTER = { "identity-p12": ["identity-password", P12_PASSWORD_ARG], keystore: ["keystore-password", KEYSTORE_PASSWORD_ARG] }
-const BUILD_DIALOG_ARGS = Object.fromEntries(
-    Object.entries(BUILD_ARGS).flatMap(([name, arg]) => (AFTER[name] ? [[name, arg], AFTER[name]] : [[name, arg]])),
-)
-
-// What a build made, from its result: the .ipa or the .app of iOS, the AAB or the APK of Android or
-// the folder of the web.
-const builtPath = (result) => result?.ipa ?? result?.app ?? result?.aab ?? result?.apk ?? result?.dir
-
-// Shows it in the Finder, selected; elsewhere, opens the folder that has it.
-function reveal(file) {
-    const [command, args] = process.platform === "darwin" ? ["open", ["-R", file]] : ["xdg-open", [dirname(file)]]
-    spawn(command, args, { detached: true, stdio: "ignore" }).on("error", () => {}).unref()
-}
-const REVEAL_LABEL = process.platform === "darwin" ? "show in Finder" : "open folder"
-
-// The answers of a dialog as the flags of their command.
 const asFlags = (answers) => Object.entries(answers).flatMap(([name, value]) => [`--${name}`, value])
 
-// The folder in view, and quitting: it stops whatever any screen runs first. Closing a project goes
-// back to the start screen, in HOME_DIR.
+// The folder in view, Account over it when open, and quitting: it stops whatever any screen runs
+// first. A project opened stays open: there is no going back to the start screen from it. Account
+// covers the screen without closing it, so that what the project runs goes on meanwhile.
 function App() {
     const { exit } = useApp()
     const [dir, setDir] = useState(START_DIR)
     const [quitting, setQuitting] = useState(false)
+    const [account, setAccount] = useState(false)
 
     const quit = () => {
         if (quitting) return
@@ -171,12 +74,6 @@ function App() {
         setDir(projectDir)
     }
 
-    const close = () => {
-        if (quitting) return
-        process.chdir(HOME_DIR)
-        setDir(HOME_DIR)
-    }
-
     // A project that opens goes first in the list of the start screen: the folder where the TUI
     // starts, one opened from that list and one just created.
     useEffect(() => {
@@ -187,28 +84,34 @@ function App() {
         <>
             <FocusVisibility />
             {isProject(dir) ? (
-                <ProjectScreen key={dir} dir={dir} quitting={quitting} onClose={close} />
+                <ProjectScreen key={dir} dir={dir} quitting={quitting} covered={account} onAccount={() => setAccount(true)} />
             ) : (
-                <NoProjectScreen key={dir} dir={dir} quitting={quitting} onOpen={open} />
+                <NoProjectScreen
+                    key={dir}
+                    dir={dir}
+                    quitting={quitting}
+                    covered={account}
+                    onAccount={() => setAccount(true)}
+                    onOpen={open}
+                />
             )}
+            {account && <AccountScreen dir={dir} quitting={quitting} onClose={() => setAccount(false)} />}
         </>
     )
 }
 
-// The header of both screens, like that of pine, in rows with a line under each: uno on the left
-// and log in and settings on the right; then the project, its name, in white, and the path of its
-// folder, in grey, with × close on the right, which closes it, like a window, and goes back to the
-// start screen; and then its tabs, run and build. Without a project, the second row has the folder
-// in view alone, with its name in white, and on the right that it has no uno.config.json, in
-// yellow; there is no third. The path takes what the rest
-// leaves, losing its start when that is not enough (see PathLabel). Log in is disabled, in grey,
-// until logging in is designed, with uno Cloud, and settings does nothing yet.
-// path, name: the folder, and the name of the project, when one is open.
-// note: what goes on, like Stopping 1 app…, in the place of log in and settings.
-// tab, onTab, onClose: those of the project, and without them there is no row of tabs.
+// The header of both screens, like that of pine, in rows with a line under each: the project, its
+// name, in white, and the path of its folder, in grey, on the left, and Account on the right, which
+// opens the screen of the account; and then its tabs, run and build. Without a project, the first
+// row says on the left that the folder has no uno.config.json, in yellow; there is no second. The
+// path takes what the rest leaves, losing its start when that is not enough (see PathLabel).
+// path, name: the folder and the name of the project, when one is open.
+// note: what goes on, like Stopping 1 app…, in the place of Account.
+// tab, onTab: those of the project, and without them there is no row of tabs.
+// onAccount: opens the screen of the account.
 // inert: nothing in it takes focus, keys nor clicks, like while a dialog is open.
-const HEADER_ROWS = 4
-function Header({ path, name, note, tab, onTab, onClose, inert = false }) {
+const HEADER_ROWS = 2
+function Header({ path, name, note, tab, onTab, onAccount, inert = false }) {
     const leftRef = useRef(null)
     const { width } = useBoxMetrics(leftRef)
     // The name keeps the room of the folder, which goes after it, and is cut at the end past that.
@@ -216,39 +119,30 @@ function Header({ path, name, note, tab, onTab, onClose, inert = false }) {
     return (
         <Box flexShrink={0} flexDirection="column">
             <Box height={1} paddingX={2} justifyContent="space-between" gap={2}>
-                <Text color={theme.text.secondary}>uno</Text>
-                <Box flexShrink={0} gap={2}>
-                    {note ? (
-                        <Text color={theme.status.warning}>{note}</Text>
-                    ) : (
-                        <>
-                            <Button id="login" label="log in" variant="link" disabled focusable={false} inert={inert} />
-                            <Button id="settings" label="settings" variant="link" inert={inert} />
-                        </>
-                    )}
-                </Box>
-            </Box>
-            <Rule marginX={1} />
-            <Box height={1} paddingX={2} justifyContent="space-between" gap={2}>
                 <Box ref={leftRef} flexGrow={1} flexShrink={1} flexBasis={0} overflow="hidden">
-                    {name && (
+                    {!onTab && (
+                        <Text color={theme.status.warning} wrap="truncate-end">
+                            No uno.config.json in this folder
+                        </Text>
+                    )}
+                    {onTab && name && (
                         <Box flexShrink={0} width={nameWidth} marginRight={2}>
                             <Text color={theme.text.primary} bold wrap="truncate-end">
                                 {name}
                             </Text>
                         </Box>
                     )}
-                    {path && <PathLabel path={path} width={width - (name ? nameWidth + 2 : 0)} muted={Boolean(name)} />}
+                    {onTab && path && <PathLabel path={path} width={width - (name ? nameWidth + 2 : 0)} muted={Boolean(name)} />}
                 </Box>
-                {onClose ? (
-                    <Button id="close" label="× close" variant="link" inert={inert} onPress={onClose} />
-                ) : (
-                    <Box flexShrink={0}>
-                        <Text color={theme.status.warning}>no uno.config.json in this folder</Text>
-                    </Box>
-                )}
+                <Box flexShrink={0} gap={2}>
+                    {note ? (
+                        <Text color={theme.status.warning}>{note}</Text>
+                    ) : (
+                        <Button id="account" label="☰ Account" variant="link" inert={inert} onPress={onAccount} />
+                    )}
+                </Box>
             </Box>
-            {onTab && <Rule marginX={1} />}
+            <Rule marginX={1} />
             {onTab && (
                 // A column less on the left: the space before the label of each tab keeps run in
                 // line with the name.
@@ -259,7 +153,7 @@ function Header({ path, name, note, tab, onTab, onClose, inert = false }) {
                         <ComingSoon title="Cloud" icon={CLOUD_ICON} />. */}
                 </Box>
             )}
-            <Rule marginX={1} />
+            {onTab && <Rule marginX={1} />}
         </Box>
     )
 }
@@ -285,7 +179,7 @@ const recentList = (list) =>
 // A folder without uno.config.json: the projects opened before, to open one of them again, and
 // Create new project, which asks the questions of uno create and runs it, with its log, and opens
 // the project once it is made.
-function NoProjectScreen({ dir, quitting, onOpen }) {
+function NoProjectScreen({ dir, quitting, covered, onAccount, onOpen }) {
     const { columns, rows } = useWindowSize()
     const { focus } = useFocusManager()
     const runner = useMemo(() => new Runner(dir), [dir])
@@ -293,21 +187,21 @@ function NoProjectScreen({ dir, quitting, onOpen }) {
     const [mode, setMode] = useState("idle")
     const [projectDir, setProjectDir] = useState(null)
     const [recent, setRecent] = useState(() => recentList())
-    const inert = mode !== "idle" || quitting
+    const inert = mode !== "idle" || quitting || covered
 
     // As many of them as fit over + create new project, with a row between, and a row above and
-    // below: a row each, under the title of the list (see RecentList).
+    // below: two rows each, and a line between, under the title of the list (see RecentList).
     const body = rows - HEADER_ROWS
-    const recentRows = Math.min(recent.length, Math.max(0, body - 2 - RECENT_TITLE_ROWS - 1 - START_ROWS))
-    const recentHeight = RECENT_TITLE_ROWS + recentRows
+    const recentRows = Math.min(recent.length, recentListFits(body - 2 - 1 - START_ROWS))
+    const recentHeight = recentListHeight(recentRows)
     // The width of the list, and of + create new project under it.
     const startWidth = Math.min(64, columns - 4)
 
     // Back from the dialog or from a failed create, the focus goes back to the list, or else to
     // the button, and so it does when the list empties.
     useEffect(() => {
-        if (mode === "idle") focus(recentRows > 0 ? "recent" : "create")
-    }, [mode, recentRows > 0])
+        if (mode === "idle" && !covered) focus(recentRows > 0 ? "recent" : "create")
+    }, [mode, covered, recentRows > 0])
 
     // Done: uno create exits with 0 once it installed the dependencies.
     const done = target?.status === "exited" && projectDir && isProject(projectDir)
@@ -332,7 +226,7 @@ function NoProjectScreen({ dir, quitting, onOpen }) {
     const odd = (body - content) % 2
     return (
         <Box width={columns} height={rows} flexDirection="column" backgroundColor={theme.bg.page}>
-            <Header path={dir} note={quitting ? "Closing…" : null} inert={inert} />
+            <Header note={quitting ? "Closing…" : null} onAccount={onAccount} inert={inert} />
             {mode === "creating" ? (
                 <Box flexGrow={1} flexBasis={0} flexDirection="column" paddingX={2} paddingY={1} gap={1} overflow="hidden">
                     <LogView
@@ -394,9 +288,7 @@ function NoProjectScreen({ dir, quitting, onOpen }) {
 
 // A project, with a tab for what it runs and one for what it builds. Each has a list on the left,
 // with + run or + build under it, and the log of the one selected on the right.
-// × close closes it, at once when nothing runs nor builds, and otherwise once they stop, after
-// asking.
-function ProjectScreen({ dir, quitting, onClose }) {
+function ProjectScreen({ dir, quitting, covered, onAccount }) {
     const { columns, rows } = useWindowSize()
     const { focus } = useFocusManager()
     const runner = useMemo(() => new Runner(dir), [dir])
@@ -410,24 +302,9 @@ function ProjectScreen({ dir, quitting, onClose }) {
     const [selectedBuild, setSelectedBuild] = useState(null)
     // The dialog open: null, "run" or "build".
     const [dialog, setDialog] = useState(null)
-    // Closing while it runs apps or builds: null, or { apps, builds }, while asking, with stopping
-    // once they stop.
-    const [closing, setClosing] = useState(null)
-    const inert = dialog !== null || closing !== null || quitting
+    const inert = dialog !== null || quitting || covered
 
     const counts = () => ({ apps: runner.active.length, builds: builder.active.length })
-
-    const close = () => {
-        const now = counts()
-        if (now.apps + now.builds === 0) return onClose()
-        setClosing(now)
-    }
-
-    const answerClose = ({ close }) => {
-        if (close !== "stop") return setClosing(null)
-        setClosing({ ...closing, stopping: true })
-        Promise.all([runner.stopAll(), builder.stopAll()]).then(onClose)
-    }
 
     // The log shows the target selected, or else the last one run, and so for builds.
     const current = targets.find((target) => target.key === selected) ?? targets.at(-1)
@@ -437,8 +314,8 @@ function ProjectScreen({ dir, quitting, onClose }) {
 
     // Back from a dialog, and on a tab, the focus goes to + run or + build.
     useEffect(() => {
-        if (!dialog && !closing) focus(tab)
-    }, [dialog, closing, tab])
+        if (!dialog && !covered) focus(tab)
+    }, [dialog, covered, tab])
 
     const start = (answers) => {
         const target = runTarget(answers)
@@ -454,8 +331,7 @@ function ProjectScreen({ dir, quitting, onClose }) {
         setDialog(null)
     }
 
-    const stopping = quitting || closing?.stopping
-    const stoppingCounts = closing?.stopping ? closing : counts()
+    const stoppingCounts = counts()
     const built = currentBuild?.status === "exited" && builtPath(currentBuild.result)
     return (
         <Box width={columns} height={rows} flexDirection="column" backgroundColor={theme.bg.page}>
@@ -463,7 +339,7 @@ function ProjectScreen({ dir, quitting, onClose }) {
                 path={dir}
                 name={name}
                 note={
-                    stopping
+                    quitting
                         ? stoppingCounts.apps + stoppingCounts.builds
                             ? `Stopping ${countText(stoppingCounts)}…`
                             : "Closing…"
@@ -471,7 +347,7 @@ function ProjectScreen({ dir, quitting, onClose }) {
                 }
                 tab={tab}
                 onTab={setTab}
-                onClose={close}
+                onAccount={onAccount}
                 inert={inert}
             />
 
@@ -570,15 +446,63 @@ function ProjectScreen({ dir, quitting, onClose }) {
                     onCancel={() => setDialog(null)}
                 />
             )}
+        </Box>
+    )
+}
 
-            {closing && !closing.stopping && (
-                <QuestionsDialog
-                    ARGS={closeArgs(closing)}
-                    title="Close"
-                    note={basename(dir)}
-                    onSubmit={answerClose}
-                    onCancel={() => setClosing(null)}
-                />
+// The account, over the screen in view, which stays as it is under it: Account and × close, which
+// closes it, like a window, and Esc too; then its tabs, credentials, the ones uno keeps (see
+// CredentialsTab), and cloud, to log in to uno Cloud, with nothing in it yet.
+// dir: the folder open, whose project credentials offers to make or import a key for.
+const ACCOUNT_TABS = [
+    { value: "credentials", title: "Credentials" },
+    { value: "cloud", title: "Cloud", icon: CLOUD_ICON },
+]
+function AccountScreen({ dir, quitting, onClose }) {
+    const { columns, rows } = useWindowSize()
+    const { focus } = useFocusManager()
+    const [tab, setTab] = useState("credentials")
+    // A dialog of a tab is open over it: Esc goes back in it, and nothing else takes keys nor clicks.
+    const [modal, setModal] = useState(false)
+    const inert = quitting || modal
+    const current = ACCOUNT_TABS.find((one) => one.value === tab)
+
+    useEffect(() => {
+        if (!quitting) focus("account-close")
+    }, [])
+
+    useInput(
+        (_input, key) => {
+            if (key.escape) onClose()
+        },
+        { isActive: !inert },
+    )
+
+    return (
+        <Box position="absolute" top={0} left={0} width={columns} height={rows} flexDirection="column" backgroundColor={theme.bg.page}>
+            <Box flexShrink={0} flexDirection="column">
+                <Box height={1} paddingX={2} justifyContent="space-between" gap={2}>
+                    <Text color={theme.text.primary} bold>
+                        Account
+                    </Text>
+                    {quitting ? (
+                        <Text color={theme.status.warning}>Closing…</Text>
+                    ) : (
+                        <Button id="account-close" label="× close" variant="link" inert={inert} onPress={onClose} />
+                    )}
+                </Box>
+                <Rule marginX={1} />
+                <Box height={1} paddingLeft={1} paddingRight={2} gap={1}>
+                    {ACCOUNT_TABS.map((one) => (
+                        <Tab key={one.value} label={one.value} active={tab === one.value} onSelect={() => setTab(one.value)} inert={inert} />
+                    ))}
+                </Box>
+                <Rule marginX={1} />
+            </Box>
+            {tab === "credentials" ? (
+                <CredentialsTab dir={dir} inert={inert} onModal={setModal} />
+            ) : (
+                <ComingSoon key={tab} title={current.title} icon={current.icon} />
             )}
         </Box>
     )

@@ -17,6 +17,8 @@ export const palette = {
     electric: "#2321FF",
     magenta: "#E420FF",
     mist: "#E3E4FD",
+    // Not of the design system: the folders of the projects, and for now the warnings too.
+    orange: "#FBC366",
 }
 
 export const theme = {
@@ -52,7 +54,8 @@ export const theme = {
         success: "#5BE0A6",
         // --success-bg, rgba(27, 196, 125, 0.15), over --bg-overlay: a terminal has no alpha.
         successBg: "#213A3B",
-        warning: "#FBC366",
+        // The orange of the folders until warnings have a colour of their own.
+        warning: palette.orange,
         danger: "#FF8A9E",
         info: "#6BD5F5",
     },

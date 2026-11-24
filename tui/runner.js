@@ -29,18 +29,31 @@ function shellQuote(value) {
     return /^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`
 }
 
-// The devices of uno run for the platform, from "uno devices", in another process: it takes about
-// a second, and the lookup blocks, which would freeze the TUI.
-export function findDevices(platform) {
+// Runs "uno <args>" to the end, in another process, so that the TUI does not freeze meanwhile, and
+// resolves with its result and the warnings it gave, as { data, warnings }; it rejects with an Error
+// of the message of its error event, with the event as its event. env: variables for it, like a
+// password, which never goes in the arguments.
+export function runUno(args, { env } = {}) {
     return new Promise((resolve, reject) => {
-        execFile(process.execPath, [UNO, "devices", "--platform", platform], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
-            const events = stdout.split("\n").map(parseEvent).filter(Boolean)
-            const result = events.find((event) => event.type === "result")
-            const failed = events.find((event) => event.type === "error")
-            if (result) resolve(result.data.devices)
-            else reject(new Error(failed?.message ?? error?.message ?? "uno devices printed no result"))
-        })
+        execFile(
+            process.execPath,
+            [UNO, ...args],
+            { maxBuffer: 16 * 1024 * 1024, env: { ...process.env, ...env } },
+            (error, stdout) => {
+                const events = stdout.split("\n").map(parseEvent).filter(Boolean)
+                const result = events.find((event) => event.type === "result")
+                const failed = events.find((event) => event.type === "error")
+                const warnings = events.filter((event) => event.type === "warn")
+                if (result) return resolve({ data: result.data, warnings })
+                reject(Object.assign(new Error(failed?.message ?? error?.message ?? `uno ${args[0]} printed no result`), { event: failed }))
+            },
+        )
     })
+}
+
+// The devices of uno run for the platform, from "uno devices": it takes about a second.
+export async function findDevices(platform) {
+    return (await runUno(["devices", "--platform", platform])).data.devices
 }
 
 // A target is { key, label, detail, args, status, code, lines, result, error, started, ended }:
