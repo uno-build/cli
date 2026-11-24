@@ -150,6 +150,7 @@ export function signingArgs(forDevice) {
             when: signedWith('keychain'),
         },
         // Empty, the build uses the one uno keeps for the project, in ~/.uno/credentials/projects.
+        // Not asked for the project credentials, which are that one: --profile still takes another.
         profile: {
             badge: 'profile',
             description: 'Which provisioning profile? Empty for the one uno keeps',
@@ -157,6 +158,7 @@ export function signingArgs(forDevice) {
             path: true,
             default: '',
             validate: checkProfile,
+            ask: (args) => args.signing !== 'managed',
             when: byUno,
         },
         // Which certificate uno keeps signs a build of the project credentials, by the path it
