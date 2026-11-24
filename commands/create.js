@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CommandError, fail, parseFlags, resolveArgs, run } from '../lib/args.js'
 import { step } from '../lib/output.js'
+import { rememberProject } from '../lib/projects.js'
 import { slug } from '../lib/text.js'
 import { writeXcodeEnv } from './build/ios/xcode.mjs'
 import { ARGS } from './create/args.mjs'
@@ -172,6 +173,8 @@ async function main() {
     const id = randomUUID()
 
     await step('Copying template', async () => copyTemplate(dir, executable, args, id))
+    // So that uno knows it, by its id, from now on, also when it is not open in the TUI.
+    rememberProject(dir)
 
     const packages = unoPackages(args)
     try {

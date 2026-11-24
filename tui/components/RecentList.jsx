@@ -13,7 +13,7 @@ const MIN_PATH = 12
 // The rows of the list that are not projects: its title and a row under it.
 export const RECENT_TITLE_ROWS = 2
 
-// The projects opened before (see recent.js), like the conversations of pine: under its title, a
+// The projects opened before (see lib/projects.js), like the conversations of pine: under its title, a
 // row each, with the name of the project in white and the path of its folder in grey, or the path
 // alone, with the name of the folder in white, for a project without a name in its uno.config.json,
 // when it was opened, in grey, and × to take it out of the list; a path that does not fit loses its

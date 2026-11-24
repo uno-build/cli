@@ -27,7 +27,7 @@ import { Rule, VerticalRule } from "./components/Rule.jsx"
 import { Tab } from "./components/Tab.jsx"
 import { FocusVisibility } from "./focus.js"
 import { MouseContext, createMouseInput } from "./mouse.js"
-import { addRecent, projectName, readRecent, removeRecent } from "./recent.js"
+import { forgetRecent, projectName, recentProjects, rememberProject } from "../lib/projects.js"
 import { Runner, findDevices, useTargets } from "./runner.js"
 import { theme } from "./theme.js"
 
@@ -180,7 +180,7 @@ function App() {
     // A project that opens goes first in the list of the start screen: the folder where the TUI
     // starts, one opened from that list and one just created.
     useEffect(() => {
-        if (isProject(dir)) addRecent(dir)
+        if (isProject(dir)) rememberProject(dir, { opened: true })
     }, [dir])
 
     return (
@@ -274,10 +274,10 @@ const CREATE_LABEL = "+ create new project"
 // const fitsLogo = (columns, rows) =>
 //     columns >= LOGO_SIZE.columns + 4 && rows >= HEADER_ROWS + LOGO_SIZE.rows + 2 + START_ROWS + 2
 
-// The projects opened before, each with whether it is still there.
+// The projects opened before (see lib/projects.js), each with whether it is still there.
 // The name is the one in its uno.config.json now, so that it changes with it.
-const recentProjects = (list) =>
-    list.map((project) => {
+const recentList = (list) =>
+    recentProjects(list).map((project) => {
         const found = isProject(project.path)
         return { ...project, found, name: found ? projectName(project.path) : null }
     })
@@ -292,7 +292,7 @@ function NoProjectScreen({ dir, quitting, onOpen }) {
     const [target] = useTargets(runner)
     const [mode, setMode] = useState("idle")
     const [projectDir, setProjectDir] = useState(null)
-    const [recent, setRecent] = useState(() => recentProjects(readRecent()))
+    const [recent, setRecent] = useState(() => recentList())
     const inert = mode !== "idle" || quitting
 
     // As many of them as fit over + create new project, with a row between, and a row above and
@@ -366,7 +366,7 @@ function NoProjectScreen({ dir, quitting, onOpen }) {
                             rows={recentRows}
                             inert={inert}
                             onOpen={onOpen}
-                            onRemove={(path) => setRecent(recentProjects(removeRecent(path)))}
+                            onRemove={(path) => setRecent(recentList(forgetRecent(path)))}
                             width={startWidth}
                             height={recentHeight}
                             flexShrink={0}
