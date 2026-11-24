@@ -5,9 +5,8 @@
 //
 //   node --import ./tui/jsx.js tui/main.jsx [project folder]
 //   npm run tui -- <project folder>      (the folder npm runs in, without one)
-import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
-import { basename, dirname, join, resolve } from "node:path"
+import { basename, join, resolve } from "node:path"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Box, Text, render, useApp, useBoxMetrics, useFocusManager, useInput, useWindowSize } from "ink"
 import { ARGS as BUILD_ARGS, KEYSTORE_PASSWORD_ARG } from "../commands/build/args.mjs"
@@ -74,9 +73,8 @@ function runTarget({ platform, device, team }) {
 }
 
 // What to build for the answers of the build dialog, as a target of the runner: "uno build" with
-// every answer as a flag, so it asks nothing. A build of each platform, of each target and
-// configuration of iOS, distribution and way of signing a device build, and of each variant and
-// format of Android, has a row of its own, which builds it again.
+// every answer as a flag, so it asks nothing. Each build has a row of its own, apart from the ones
+// before it, also of the same options: it is not run again.
 const PLATFORM_NAMES = { ios: "iOS", android: "Android", web: "Web" }
 const SIGNING_NAMES = { managed: "uno", team: "Xcode team", keychain: "keychain", p12: ".p12" }
 const DISTRIBUTION_NAMES = { development: "Development", "ad-hoc": "Ad hoc", "app-store": "App Store", enterprise: "Enterprise" }
@@ -109,7 +107,7 @@ function buildTarget({ platform, ...given }) {
     )
     const detail = buildDetail({ platform, ...answers })
     return {
-        key: `${platform}:${detail}`,
+        key: `${platform}:${detail}:${Date.now()}`,
         label: PLATFORM_NAMES[platform],
         detail,
         args: ["build", "--platform", platform, ...buildFlags(flags)],
@@ -161,17 +159,6 @@ const BUILD_DIALOG_ARGS = Object.fromEntries(
         AFTER[name] ? [[name, arg], AFTER[name]] : [[name, arg]],
     ),
 )
-
-// What a build made, from its result: the .ipa or the .app of iOS, the AAB or the APK of Android or
-// the folder of the web.
-const builtPath = (result) => result?.ipa ?? result?.app ?? result?.aab ?? result?.apk ?? result?.dir
-
-// Shows it in the Finder, selected; elsewhere, opens the folder that has it.
-function reveal(file) {
-    const [command, args] = process.platform === "darwin" ? ["open", ["-R", file]] : ["xdg-open", [dirname(file)]]
-    spawn(command, args, { detached: true, stdio: "ignore" }).on("error", () => {}).unref()
-}
-const REVEAL_LABEL = process.platform === "darwin" ? "Show in Finder" : "Open folder"
 
 // The answers of a dialog as the flags of their command.
 
@@ -459,7 +446,6 @@ function ProjectScreen({ dir, quitting, covered, onAccount }) {
     }
 
     const stoppingCounts = counts()
-    const built = currentBuild?.status === "exited" && builtPath(currentBuild.result)
     return (
         <Box width={columns} height={rows} flexDirection="column" backgroundColor={theme.bg.page}>
             <Header
@@ -510,15 +496,14 @@ function ProjectScreen({ dir, quitting, covered, onAccount }) {
                 </Box>
             ) : (
                 <Box flexGrow={1} flexBasis={0} flexDirection="row" paddingX={2} paddingY={1} overflow="hidden">
-                    {/* The builds, as the targets of run, with how long each took. While one
-                        builds, + build and build again wait for it. */}
+                    {/* The builds, as the targets of run, with how long each took, each one of
+                        its own. While one builds, + Build waits for it. */}
                     <Box width={SIDE_COLUMN} flexShrink={0} flexDirection="column" gap={1}>
                         <DeviceList
                             targets={builds}
                             selected={currentBuild?.key}
                             onSelect={setSelectedBuild}
                             onStop={(key) => builder.stop(key)}
-                            onStart={(key) => !building && builder.start(builder.targets.get(key))}
                             statuses={BUILD_STATUS}
                             inert={inert}
                         />
@@ -540,11 +525,6 @@ function ProjectScreen({ dir, quitting, covered, onAccount }) {
                         source={currentBuild?.key}
                         title={currentBuild ? currentBuild.label : "Logs"}
                         note={currentBuild?.detail}
-                        right={
-                            built && (
-                                <Button id="reveal" label={REVEAL_LABEL} variant="link" inert={inert} onPress={() => reveal(built)} />
-                            )
-                        }
                         lines={currentBuild?.lines ?? []}
                         empty={<NothingBuilt />}
                         inert={inert}

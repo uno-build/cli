@@ -18,13 +18,15 @@ export const STATUS = {
 }
 
 // The same for a build, which ends on its own: building, then built or failed, with how long it
-// took, and cancelled when it was stopped. Its actions are cancel and build again.
+// took, and cancelled when it was stopped. Each build is one of its own, not run again: its only
+// action is cancel, while it builds.
+const ENDED = { action: undefined, label: undefined }
 export const BUILD_STATUS = {
     running: { ...STATUS.running, dot: theme.status.warning, word: "Building…", color: theme.status.warning, label: "Cancel" },
     stopping: { ...STATUS.stopping, word: "Cancelling…" },
-    stopped: { ...STATUS.stopped, word: "Cancelled", label: "Build" },
-    exited: { ...STATUS.exited, dot: theme.status.success, word: "Built", color: theme.status.success, label: "Rebuild", timed: true },
-    failed: { ...STATUS.failed, timed: true },
+    stopped: { ...STATUS.stopped, ...ENDED, word: "Cancelled" },
+    exited: { ...STATUS.exited, ...ENDED, dot: theme.status.success, word: "Built", color: theme.status.success, timed: true },
+    failed: { ...STATUS.failed, ...ENDED, timed: true },
 }
 
 // The targets that were run, like the conversations of pine: two rows each, with a row between

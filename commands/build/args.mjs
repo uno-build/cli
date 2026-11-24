@@ -18,7 +18,7 @@ const signedWith = (way) => (args) => forAndroidRelease(args) && args.signing ==
 const ANDROID_SIGNING = [
     { value: 'project', label: 'Project keystore', hint: '(the one uno keeps for the project)' },
     { value: 'keystore', label: 'Another keystore', hint: '(a .jks file, and its password)' },
-    { value: 'unsigned', label: 'Unsigned', hint: '(to sign it outside uno)' },
+    { value: 'unsigned', label: 'Unsigned', hint: '(to sign it later)' },
 ]
 
 export const ARGS = defineArgs({
