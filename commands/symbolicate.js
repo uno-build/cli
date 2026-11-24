@@ -2,15 +2,15 @@
 // Each line, mapped, is an output event of source symbolicate, and its result has the source map
 // and how many lines it read.
 //
-// Usage: uno symbolicate [<file>] [--sourcemap <file>]
+// Usage: uno symbolicate [--file <file>] [--sourcemap <file>]
 //
-// Without <file> it reads standard input (`pbpaste | uno symbolicate`, `adb logcat | uno symbolicate`).
+// Without --file it reads standard input (`pbpaste | uno symbolicate`, `adb logcat | uno symbolicate`).
 // Without --sourcemap it uses the map of the native bundle in uno.config.json.
 import path from 'node:path'
 import process from 'node:process'
 import { createReadStream, existsSync, readFileSync } from 'node:fs'
 import { SourceMap } from 'node:module'
-import { defineArgs, fail, firstAsFlag, parseFlags, resolveArgs, run } from '../lib/args.js'
+import { defineArgs, fail, parseFlags, resolveArgs, run } from '../lib/args.js'
 import { eachLine, emit } from '../lib/output.js'
 import { hermesBytecodePath, loadUnoConfig } from './bundle/config.mjs'
 
@@ -78,7 +78,6 @@ async function main() {
         parseFlags(ARGS, {
             description:
                 "Maps the bundle positions in a stack trace or log back to the sources with the bundle's source map.",
-            argv: firstAsFlag(process.argv.slice(2), 'file'),
         }),
     )
     const sourcemap = path.resolve(cwd, args.sourcemap)

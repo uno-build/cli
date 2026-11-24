@@ -1,6 +1,6 @@
 // Builds the app with build/android/build.mjs, installs it on the emulator or the device given, launches it and passes
 // its console on as log events, until Ctrl+C closes the app, or --timeout, or with --exit-on-error its first error.
-// "uno run android" runs it through commands/run.js. Its result is { platform, device, apk, appId, ended, logs, errors }
+// "uno run --platform android" runs it through commands/run.js. Its result is { platform, device, apk, appId, ended, logs, errors }
 // (see runNativeConsole).
 //
 // A virtual device that is not running boots while the app builds, apart from uno run, so it stays when the app
@@ -149,7 +149,7 @@ async function main() {
             exitCode: 2,
             arg: 'device',
             value: options.device,
-            hint: 'uno devices android lists them.',
+            hint: 'uno devices --platform android lists them.',
         })
     }
     const abi = deviceAbi(adb, device)

@@ -1,4 +1,4 @@
-// Runs the command that shows a native app's console (`uno run ios`, macos, android…) until it closes, with each line
+// Runs the command that shows a native app's console (`uno run --platform ios`, macos, android…) until it closes, with each line
 // as a log event. The app, launched with UNO_CDP=true, sends its console and its errors as messages of the Chrome
 // DevTools Protocol, each a record of a JSON text sequence (RFC 7464) after RS, anywhere in a line, whose positions of
 // the bundle are mapped back to the sources by its source map. The rest of the output is a log event of origin native.

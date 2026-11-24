@@ -378,7 +378,7 @@ export function projectTsOptions() {
     return ts.sys.fileExists(tsconfigPath) ? loadTsOptions(cwd, tsconfigPath) : {}
 }
 
-// The options of esbuild for one bundle, for build() here and for the context() of uno run web,
+// The options of esbuild for one bundle, for build() here and for the context() of uno run --platform web,
 // which watches and serves it.
 export async function esbuildOptions({
     platform: target_platform,

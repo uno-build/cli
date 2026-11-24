@@ -1,6 +1,6 @@
 // Builds the app for the iOS simulator or a device with xcodebuild, from the Xcode project of
 // platforms/ios, App.xcodeproj, into <dist>/build/ios/<target>, in the configuration of
-// --configuration, Release by default or Debug. "uno build ios" and "uno run ios" run it. Its result
+// --configuration, Release by default or Debug. "uno build --platform ios" and "uno run --platform ios" run it. Its result
 // is { platform, target, configuration, distribution, app, ipa, profile, dsyms, log }.
 //
 // With --device, for uno run on a device, the app goes into <dist>/run/ios/device instead: Xcode

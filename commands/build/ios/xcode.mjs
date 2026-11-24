@@ -16,7 +16,7 @@
 // Xcode gives the phases its build settings as variables of their environment: SRCROOT, the
 // folder of the project, and where the app goes. Two are uno's own, which xcodebuild can set:
 // UNO_CONFIG names another config than uno.config.json, as --config does, and UNO_SKIP_PREPARE=YES
-// skips prepare. "uno build ios" (build/ios/build.mjs) runs prepare itself, with its steps as its
+// skips prepare. "uno build --platform ios" (build/ios/build.mjs) runs prepare itself, with its steps as its
 // own events, before it runs xcodebuild, and imports it from here.
 //
 // As a build phase it prints for Xcode, not NDJSON: Xcode shows the lines that start with error:

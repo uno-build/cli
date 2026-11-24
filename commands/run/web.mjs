@@ -1,5 +1,5 @@
 // Runs the app on the web: serves it with the server of esbuild and opens it in the browser, until
-// Ctrl+C closes the server, or --timeout, or with --exit-on-error a bundle that fails. "uno run web"
+// Ctrl+C closes the server, or --timeout, or with --exit-on-error a bundle that fails. "uno run --platform web"
 // runs it. Its result is { platform, url, ended, bundles, failed }: ended is stopped, timeout or
 // error, and bundles and failed count the bundles and those that failed.
 //
@@ -9,7 +9,7 @@
 // minified, to debug it. Each bundle is a step, whose errors are warn events, and the URLs where
 // the app is served url events. The console of the page stays in the browser.
 //
-// The site is <dist>/run/web, like the one of uno build web (see build/web/build.mjs), but with
+// The site is <dist>/run/web, like the one of uno build --platform web (see build/web/build.mjs), but with
 // links to the files of platforms/web and to the assets, instead of copies, so a change to them
 // shows on the next reload too.
 //

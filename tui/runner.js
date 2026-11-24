@@ -1,5 +1,5 @@
 // What the TUI runs: each target is a command of uno of its own, the same one types, with every
-// question answered by flags, like "uno run web" for the web, an iOS simulator or device, or an
+// question answered by flags, like "uno run --platform web" for the web, an iOS simulator or device, or an
 // Android emulator or device, and "uno create" for a new project. Each in a process group of its
 // own, with the lines of its events (see events.js).
 // Stopping it sends SIGINT to the group, which is what Ctrl+C does in a terminal, so each one
@@ -64,7 +64,7 @@ export class Runner extends EventEmitter {
         return [...this.targets.values()].filter((target) => target.process)
     }
 
-    // Runs "uno <args>" for the target, like ["run", "web"], or runs it again when it is running.
+    // Runs "uno <args>" for the target, like ["run", "--platform", "web"], or runs it again when it is running.
     // env has variables for it on top of those of the TUI, like a password, which stays out of the
     // command line and of the log.
     start({ key, label, detail, args, env }) {

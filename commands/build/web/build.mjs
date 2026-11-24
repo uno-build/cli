@@ -1,6 +1,6 @@
 // Builds the app for the web into <dist>/build/web: the page of platforms/web, the assets and the
 // web bundle, in the folders the page and the code load them from, so that the folder is the
-// whole site to serve. "uno build web" runs it. Its result is { platform, dir }.
+// whole site to serve. "uno build --platform web" runs it. Its result is { platform, dir }.
 //
 // The bundle goes first, with the options of bundles.web in uno.config.json, so that the build is
 // always of the code as it is. Its source map stays in <dist>/bundle, out of the site.

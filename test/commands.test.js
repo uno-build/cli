@@ -131,12 +131,12 @@ describe('uno bundle', () => {
     })
 })
 
-describe('uno build web', () => {
+describe('uno build --platform web', () => {
     test('bundles and copies the site, whose folder is its result', () => {
         const root = project('site', 'console.log(1)\n')
         mkdirSync(join(root, 'platforms/web'), { recursive: true })
         writeFileSync(join(root, 'platforms/web/index.html'), '<script src="web.js"></script>')
-        const { code, events } = uno(['build', 'web'], { cwd: root })
+        const { code, events } = uno(['build', '--platform', 'web'], { cwd: root })
         assert.equal(code, 0)
         assert.deepEqual(
             events.filter((event) => event.type === 'step' && event.status === 'done').length,
@@ -152,7 +152,7 @@ describe('uno build web', () => {
 
     test('without platforms/web is a no_platform error', () => {
         const root = project('no-site', '')
-        const { code, events } = uno(['build', 'web'], { cwd: root })
+        const { code, events } = uno(['build', '--platform', 'web'], { cwd: root })
         assert.equal(code, 1)
         assert.equal(events.at(-1).code, 'no_platform')
         assert.equal(events.filter((event) => event.type === 'error').length, 1)
@@ -162,7 +162,7 @@ describe('uno build web', () => {
 describe('the iOS builder', () => {
     const BUILDER = join(import.meta.dirname, '../commands/build/ios/build.mjs')
 
-    // Runs the builder as uno build ios does, in the project root.
+    // Runs the builder as uno build --platform ios does, in the project root.
     function builder(args) {
         const result = spawnSync(process.execPath, [BUILDER, ...args], {
             cwd: dir,
@@ -279,7 +279,7 @@ describe('uno symbolicate', () => {
     })
 
     test('a file that does not exist is an invalid_arg error', () => {
-        const { code, events } = uno(['symbolicate', 'missing.log', '--sourcemap', map])
+        const { code, events } = uno(['symbolicate', '--file', 'missing.log', '--sourcemap', map])
         assert.equal(code, 2)
         assert.equal(events.at(-1).arg, 'file')
     })

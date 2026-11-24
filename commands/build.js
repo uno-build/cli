@@ -2,7 +2,7 @@
 // with --config. Each platform is a folder of its own in build/, whose build.mjs build.js runs
 // with the other arguments as flags. "uno build --help" lists the options, generated from ARGS.
 //
-// Usage: uno build [ios|android|web] [--target simulator|device] [--configuration release|debug]
+// Usage: uno build [--platform ios|android|web] [--target simulator|device] [--configuration release|debug]
 //                  [--distribution development|ad-hoc|app-store|enterprise]
 //                  [--signing managed|team|keychain|p12]
 //                  [--team <id|name> | --identity <name|sha1> | --identity-p12 <file>]
@@ -19,7 +19,7 @@
 // makes no credentials: a missing one fails before compiling.
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { firstAsFlag, parseFlags, resolveArgs, run } from '../lib/args.js'
+import { parseFlags, resolveArgs, run } from '../lib/args.js'
 import { forward } from '../lib/output.js'
 import { ARGS } from './build/args.mjs'
 import { asFlags, teamId } from './build/ios/args.mjs'
@@ -32,7 +32,6 @@ export { ARGS }
 async function main() {
     const flags = parseFlags(ARGS, {
         description: 'Builds the app for the platform given, with the options in uno.config.json.',
-        argv: firstAsFlag(process.argv.slice(2), 'platform'),
     })
     const args = resolveArgs(ARGS, flags)
 

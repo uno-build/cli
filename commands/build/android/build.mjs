@@ -1,5 +1,5 @@
 // Builds the app for Android with Gradle, from the project of platforms/android, into <dist>/build/android: a debug APK
-// for the emulator and devices, with arm64-v8a, armeabi-v7a and x86_64. "uno build android" runs it. Its result is
+// for the emulator and devices, with arm64-v8a, armeabi-v7a and x86_64. "uno build --platform android" runs it. Its result is
 // { platform, apk | aab, variant, format, signing, keystore, abi, log }.
 //
 // With --release, the build is a release one instead, not debuggable: an APK, <project>-release.apk, or with

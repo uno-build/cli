@@ -8,11 +8,11 @@
 // Each platform is a script of its own in run/, which run.js runs with the arguments as flags.
 // "uno run --help" lists the options, generated from ARGS.
 //
-// Usage: uno run [ios|android|web] [--device <udid|serial|name>] [--team <id|name>] [--config <file>]
+// Usage: uno run [--platform ios|android|web] [--device <udid|serial|name>] [--team <id|name>] [--config <file>]
 //                [--timeout <seconds>] [--exit-on-error]
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { firstAsFlag, parseFlags, resolveArgs, run } from '../lib/args.js'
+import { parseFlags, resolveArgs, run } from '../lib/args.js'
 import { forward } from '../lib/output.js'
 import { asFlags, teamId } from './build/ios/args.mjs'
 import { ARGS, findDevice } from './run/args.mjs'
@@ -26,7 +26,6 @@ async function main() {
     const flags = parseFlags(ARGS, {
         description:
             'Builds the app, installs it on a simulator, an emulator or a device and launches it, with its console.',
-        argv: firstAsFlag(process.argv.slice(2), 'platform'),
     })
     const args = resolveArgs(ARGS, flags)
 

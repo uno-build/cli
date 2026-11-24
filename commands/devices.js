@@ -4,8 +4,8 @@
 // { platform, udid, name, kind, os, booted }, and for iOS also its type, iPhone or iPad. udid is
 // what --device takes; its name works too.
 //
-// Usage: uno devices [ios|android|all]
-import { defineArgs, firstAsFlag, parseFlags, resolveArgs, run } from '../lib/args.js'
+// Usage: uno devices [--platform ios|android|all]
+import { defineArgs, parseFlags, resolveArgs, run } from '../lib/args.js'
 import { devicesOf } from './run/devices.mjs'
 
 const ARGS = defineArgs({
@@ -26,7 +26,6 @@ function main() {
         parseFlags(ARGS, {
             description:
                 'Lists the simulators, emulators and devices that "uno run --device" takes.',
-            argv: firstAsFlag(process.argv.slice(2), 'platform'),
         }),
     )
     const platforms = args.platform === 'all' ? ['ios', 'android'] : [args.platform]

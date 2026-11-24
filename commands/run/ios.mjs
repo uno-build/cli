@@ -1,6 +1,6 @@
 // Builds the app with build/ios/build.mjs, installs it on the simulator or the device given, launches it
 // and passes its console on as log events, until Ctrl+C closes the app, or --timeout, or with
-// --exit-on-error its first error. "uno run ios" runs it through commands/run.js. Its result is
+// --exit-on-error its first error. "uno run --platform ios" runs it through commands/run.js. Its result is
 // { platform, device, app, bundleId, ended, logs, errors } (see runNativeConsole).
 //
 // The app sends its console and its errors as messages of the Chrome DevTools Protocol, which the
@@ -311,7 +311,7 @@ async function main() {
             exitCode: 2,
             arg: 'device',
             value: options.device,
-            hint: 'uno devices ios lists them.',
+            hint: 'uno devices --platform ios lists them.',
         })
     }
 

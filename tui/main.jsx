@@ -81,13 +81,13 @@ const RUN_PREPARE = {
 // What to run for the answers of the run dialog, as a target of the runner: "uno run" with every
 // answer as a flag, so it asks nothing.
 function runTarget({ platform, device, team }) {
-    if (platform === "web") return { key: "web", label: "Web", detail: "browser", args: ["run", "web"] }
+    if (platform === "web") return { key: "web", label: "Web", detail: "browser", args: ["run", "--platform", "web"] }
     const found = findDevice(platform, device)
     return {
         key: `${platform}:${found.udid}`,
         label: found.name,
         detail: found.kind,
-        args: ["run", platform, "--device", found.udid, ...(team ? ["--team", team] : [])],
+        args: ["run", "--platform", platform, "--device", found.udid, ...(team ? ["--team", team] : [])],
     }
 }
 
@@ -123,7 +123,7 @@ function buildTarget({ platform, ...answers }) {
         key: `${platform}:${detail}`,
         label: PLATFORM_NAMES[platform],
         detail,
-        args: ["build", platform, ...buildFlags(flags)],
+        args: ["build", "--platform", platform, ...buildFlags(flags)],
         env: Object.keys(env).length > 0 ? env : undefined,
     }
 }

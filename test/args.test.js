@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CommandError, firstAsFlag, parseFlags, resolveArgs, usage } from '../lib/args.js'
+import { CommandError, parseFlags, resolveArgs, usage } from '../lib/args.js'
 import { Done } from '../lib/output.js'
 
 // Covers each argument property; independent from any real command.
@@ -322,21 +322,5 @@ describe('--help', () => {
         const data = help(['--help'], { args })
         assert.equal('options' in data.args[0], false)
         assert.equal(calls, 0)
-    })
-})
-
-describe('firstAsFlag', () => {
-    test('takes a first argument that is not a flag as the flag given', () => {
-        assert.deepEqual(firstAsFlag(['ios', '--device', 'A1'], 'platform'), [
-            '--platform',
-            'ios',
-            '--device',
-            'A1',
-        ])
-    })
-
-    test('leaves the arguments as they are when the first is a flag, or there is none', () => {
-        assert.deepEqual(firstAsFlag(['--platform', 'ios'], 'platform'), ['--platform', 'ios'])
-        assert.deepEqual(firstAsFlag([], 'platform'), [])
     })
 })
