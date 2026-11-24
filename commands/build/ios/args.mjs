@@ -2,8 +2,7 @@
 // A device build is signed in one of the ways of --signing, which is asked: by Xcode, with the team
 // of an account of Xcode, for development; with an identity of the keychain or of a .p12, and a
 // provisioning profile, for a machine without an Apple account in Xcode, like CI; or managed by
-// uno, with an identity and a profile it keeps, or makes with a key of App Store Connect (see
-// build/ios/credentials.mjs).
+// uno, with an identity and a profile it keeps (see build/ios/credentials.mjs).
 import { existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fail } from '../../../lib/args.js'
@@ -13,9 +12,6 @@ import {
     identityKind,
     p12Opens,
     p12Password,
-    profilePath,
-    projectBundleId,
-    savedAscKey,
     signingIdentities,
 } from '../../../lib/apple.js'
 import { xcodeTeams } from '../../run/teams.mjs'
@@ -85,23 +81,6 @@ function signingFromFlags(args, given = {}) {
     return !args.distribution || args.distribution === 'development' ? 'team' : 'managed'
 }
 
-// Empty when there is none: the one saved, or none, which fails only if something is to be made.
-function checkP8(file) {
-    if (!file) return true
-    if (!existsSync(resolve(file))) return `App Store Connect key not found: ${file}`
-    return file.endsWith('.p8') ? true : `Not a .p8 file: ${file}`
-}
-
-// Whether the TUI asks for the key of App Store Connect: when there is none, saved or in the
-// environment, and the build will likely make something with it: the profile, when none is given
-// nor kept for the app, or for --managed, its identity too.
-function asksAscKey(args) {
-    if (savedAscKey() || process.env.UNO_ASC_KEY) return false
-    if (args.profile) return false
-    const bundle_id = projectBundleId()
-    return !bundle_id || !existsSync(profilePath(bundle_id, args.distribution ?? 'development'))
-}
-
 // The identities of the keychain that sign the distribution given, or all of them when it is not
 // given or none is of its kind, so that the error lists what there is.
 function identitiesFor(distribution) {
@@ -114,8 +93,7 @@ function identitiesFor(distribution) {
 }
 
 // The arguments of the signing of a device build, for when forDevice(args) holds: how it is
-// signed, and then the team, or the identity, the provisioning profile and the key of App Store
-// Connect that makes what is missing.
+// signed, and then the team, or the identity and the provisioning profile.
 export function signingArgs(forDevice) {
     const signedWith =
         (...ways) =>
@@ -130,7 +108,7 @@ export function signingArgs(forDevice) {
                 {
                     value: 'managed',
                     label: 'Managed by uno',
-                    hint: '(an identity and a profile it keeps, or makes with an App Store Connect key)',
+                    hint: '(an identity and a profile it keeps)',
                 },
                 {
                     value: 'team',
@@ -170,47 +148,15 @@ export function signingArgs(forDevice) {
             default: (args) => identitiesFor(args.distribution)[0].value,
             when: signedWith('keychain'),
         },
-        // Empty, the build uses the one kept for the app in ~/.uno/credentials/apple/profiles, or
-        // makes one with the key of App Store Connect.
+        // Empty, the build uses the one kept for the app in ~/.uno/credentials/apple/profiles.
         profile: {
             badge: 'profile',
-            description: 'Which provisioning profile? Empty for the one uno keeps, or makes',
+            description: 'Which provisioning profile? Empty for the one uno keeps',
             placeholder: 'certificates/App.mobileprovision, or drop it here',
             path: true,
             default: '',
             validate: checkProfile,
             when: byUno,
-        },
-        // The key of App Store Connect, which makes the identity and the profile that are missing,
-        // and is kept once Apple takes it. Empty, the one kept, if any.
-        'asc-key': {
-            badge: '.p8',
-            description: 'Which App Store Connect key (.p8) makes what is missing?',
-            placeholder: 'AuthKey_ABC123DEFG.p8, or drop it here',
-            path: true,
-            default: () => process.env.UNO_ASC_KEY ?? '',
-            validate: checkP8,
-            ask: asksAscKey,
-            when: byUno,
-        },
-        'asc-key-id': {
-            badge: 'key id',
-            description: 'What is the id of the key?',
-            default: (args) =>
-                process.env.UNO_ASC_KEY_ID ??
-                /AuthKey_([A-Z0-9]+)\.p8$/i.exec(args['asc-key'])?.[1],
-            required: true,
-            validate: /^[A-Z0-9]+$/i,
-            when: (args) => byUno(args) && Boolean(args['asc-key']),
-        },
-        'asc-issuer-id': {
-            badge: 'issuer',
-            description: 'What is the issuer id of the team? (App Store Connect → Integrations)',
-            placeholder: '57246542-96fe-1a63-e053-0824d011072a',
-            default: () => process.env.UNO_ASC_ISSUER_ID,
-            required: true,
-            validate: /^[0-9a-f-]{36}$/i,
-            when: (args) => byUno(args) && Boolean(args['asc-key']),
         },
     }
 }

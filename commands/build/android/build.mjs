@@ -4,7 +4,7 @@
 //
 // With --release, the build is a release one instead, not debuggable: an APK, <project>-release.apk, or with
 // --format aab the bundle that Google Play takes, <project>-release.aab. sign.mjs signs it after Gradle, with the key of
-// --keystore or the upload key uno keeps for the app, which it generates the first time. With --unsigned, it stays
+// --keystore or the upload key uno keeps for the app; without either, it fails before the build. With --unsigned, it stays
 // unsigned, as Gradle makes it: <project>-release-unsigned.apk, which installs nowhere until it is signed.
 //
 // With --abi, for uno run, the APK goes into <dist>/run/android instead, with the native libraries of that ABI only, the
@@ -155,7 +155,7 @@ async function main() {
     const sdk = androidSdk()
     const build_dir = path.join(cwd, uno_config.dist, options.abi ? 'run/android' : 'build/android')
     await mkdir(build_dir, { recursive: true })
-    // The key first, found or generated, so that a wrong one fails before the build.
+    // The key first, so that a missing or wrong one fails before the build.
     const key =
         options.release && !options.unsigned
             ? await releaseKey(options, applicationId())

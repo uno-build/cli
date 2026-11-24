@@ -24,8 +24,7 @@
 import path from 'node:path'
 import { run } from '../../../lib/output.js'
 import { createToken } from '../../../lib/apple.js'
-import { createIdentity } from '../../build/ios/credentials.mjs'
-import { parseOptions } from './identity.mjs'
+import { createIdentity, parseOptions } from './identity.mjs'
 
 const USAGE =
     'Usage: node commands/publish/ios/certificate.mjs --p8 <AuthKey_XXXX.p8> --issuer-id <id> --key-id <id> --output <dir>'

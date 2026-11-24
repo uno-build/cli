@@ -4,18 +4,16 @@
 //
 // The key is of a keystore: --keystore, with --keystore-alias or its only alias, and its password in
 // UNO_KEYSTORE_PASSWORD or in a .password file next to it; or else the upload key uno keeps for the app in
-// ~/.uno/credentials/android/<application id>/upload.jks, which it generates with keytool the first time, as EAS does.
-// Google Play takes the updates of an app only signed with the same upload key, so the warning of its generation says
-// to keep a copy. The password never goes on a command line: the tools read it from the environment.
+// ~/.uno/credentials/android/<application id>/upload.jks, with its password in upload.password. It makes no key: a
+// missing one fails with what to give. The password never goes on a command line: the tools read it from the
+// environment.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { randomBytes } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
-import { writePrivate } from '../../../lib/apple.js'
-import { CommandError, emit, fail } from '../../../lib/output.js'
+import { CommandError, fail } from '../../../lib/output.js'
 import { homePath } from '../native.mjs'
 
 const ANDROID_DIR = path.join(homedir(), '.uno/credentials/android')
@@ -132,58 +130,26 @@ export async function keystoreAliases(keystore, password) {
     return [...output.matchAll(/^Alias name: (.+)$/gm)].map(([, alias]) => alias.trim())
 }
 
-// The upload key uno keeps for an app, generated the first time: RSA of 2048 bits, valid for 10000 days, as Google
-// Play asks, with a random password in upload.password next to it.
-async function uploadKeystore(app_id) {
-    const keystore = path.join(ANDROID_DIR, path.basename(app_id), 'upload.jks')
-    if (existsSync(keystore)) return { keystore, generated: false }
-    const password = randomBytes(18).toString('base64url')
-    // keytool writes the keystore itself: its folder and the password are made private first.
-    await writePrivate(keystore.replace(/\.jks$/, '.password'), `${password}\n`)
-    await run(
-        jdkTool('keytool'),
-        [
-            '-genkeypair',
-            '-keystore',
-            keystore,
-            '-storetype',
-            'PKCS12',
-            '-alias',
-            'upload',
-            '-keyalg',
-            'RSA',
-            '-keysize',
-            '2048',
-            '-validity',
-            '10000',
-            '-dname',
-            `CN=${app_id}`,
-            '-storepass:env',
-            PASSWORD_VAR,
-            '-keypass:env',
-            PASSWORD_VAR,
-        ],
-        password,
-    )
-    await writePrivate(keystore, readFileSync(keystore))
-    emit('warn', {
-        text: `Generated the upload key of ${app_id} in ${homePath(keystore)}, with its password next to it.`,
-        hint: 'Keep a copy of both: Google Play takes the updates of the app only signed with this key.',
-    })
-    return { keystore, generated: true }
+// The upload key uno keeps for an app, with its password in upload.password next to it.
+export function uploadKeystorePath(app_id) {
+    return path.join(ANDROID_DIR, path.basename(app_id), 'upload.jks')
 }
 
-// The key a release build is signed with, as { keystore, alias, password, generated }: the keystore of --keystore, or
-// the upload key uno keeps for the app, generated if it has none.
+// The key a release build is signed with, as { keystore, alias, password }: the keystore of --keystore, or the upload
+// key uno keeps for the app. It makes none: without one, it fails with what to give.
 export async function releaseKey(options, app_id) {
-    const { keystore, generated } = options.keystore
-        ? { keystore: path.resolve(options.keystore), generated: false }
-        : await uploadKeystore(app_id)
+    const keystore = options.keystore ? path.resolve(options.keystore) : uploadKeystorePath(app_id)
     if (!existsSync(keystore)) {
-        fail(`Keystore not found: ${options.keystore}`, {
-            code: 'invalid_arg',
-            exitCode: 2,
-            arg: 'keystore',
+        if (options.keystore) {
+            fail(`Keystore not found: ${options.keystore}`, {
+                code: 'invalid_arg',
+                exitCode: 2,
+                arg: 'keystore',
+            })
+        }
+        fail(`There is no upload key of ${app_id}.`, {
+            code: 'missing_credentials',
+            hint: `Pass a keystore with --keystore, or keep it in ${homePath(keystore)} with its password in upload.password next to it. keytool of the JDK makes one: keytool -genkeypair -keystore upload.jks -storetype PKCS12 -alias upload -keyalg RSA -keysize 2048 -validity 10000. Or build it unsigned with --unsigned.`,
         })
     }
     const password = keystorePassword(keystore)
@@ -208,7 +174,7 @@ export async function releaseKey(options, app_id) {
             },
         )
     }
-    return { keystore, alias, password, generated }
+    return { keystore, alias, password }
 }
 
 // Signs an APK into output: zipalign first, which apksigner needs, then the signatures v1 to v3, without the .idsig of

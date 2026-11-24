@@ -1,5 +1,5 @@
-// The signing of the release builds: the questions of uno build, the calls to App Store Connect that make what an iOS
-// build lacks, with fetch faked, and the keystores of Android, with keytool when the JDK is there.
+// The signing of the release builds: the questions of uno build, that a build makes no credentials, the calls to App
+// Store Connect that make them, with fetch faked, and the keystores of Android, with keytool when the JDK is there.
 import { after, afterEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -7,14 +7,15 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseFlags, resolveArgs } from '../lib/args.js'
-import { DISTRIBUTIONS, identityKind } from '../lib/apple.js'
+import { DISTRIBUTIONS, createProfile, identityKind, registerDevices } from '../lib/apple.js'
 import { ARGS } from '../commands/build/args.mjs'
-import { createProfile, registerDevices } from '../commands/build/ios/credentials.mjs'
 import {
     keystoreAliases,
     keystoreOpens,
     keystorePassword,
+    releaseKey,
 } from '../commands/build/android/sign.mjs'
+import { signingFor } from '../commands/build/ios/credentials.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'uno-signing-'))
 after(() => rmSync(dir, { recursive: true, force: true }))
@@ -63,25 +64,6 @@ describe('the questions of uno build', () => {
                 { code: 'invalid_arg' },
             )
         }
-    })
-
-    test('the key of App Store Connect takes its id from the name of the .p8, and needs the issuer id', () => {
-        const key = join(dir, 'AuthKey_ABC123DEFG.p8')
-        writeFileSync(key, '')
-        const issuer = '57246542-96fe-1a63-e053-0824d011072a'
-        const base = [
-            '--platform',
-            'ios',
-            '--target',
-            'device',
-            '--distribution',
-            'ad-hoc',
-            '--asc-key',
-            key,
-        ]
-        const args = resolve(...base, '--asc-issuer-id', issuer)
-        assert.equal(args['asc-key-id'], 'ABC123DEFG')
-        assert.throws(() => resolve(...base), { code: 'missing_arg' })
     })
 
     test('an Android build is signed, in an APK or an AAB, only when it is a release one', () => {
@@ -238,5 +220,24 @@ describe('the keystores of Android', { skip: !has_keytool && 'keytool is not ins
         assert.equal(keystoreOpens(keystore, 'wrong'), false)
         assert.deepEqual(await keystoreAliases(keystore, 'secret12'), ['release'])
         await assert.rejects(keystoreAliases(keystore, 'wrong'), { code: 'signing_failed' })
+    })
+})
+
+describe('a build makes no credentials', () => {
+    test('an iOS build without a profile kept for the app fails with what to give', async () => {
+        await assert.rejects(
+            signingFor(
+                { distribution: 'ad-hoc', managed: true },
+                'com.example.uno-no-profile',
+                dir,
+            ),
+            { code: 'missing_credentials' },
+        )
+    })
+
+    test('an Android release build without an upload key fails with what to give', async () => {
+        await assert.rejects(releaseKey({}, 'com.example.uno-no-key'), {
+            code: 'missing_credentials',
+        })
     })
 })

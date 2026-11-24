@@ -1,15 +1,17 @@
 // What certificate.mjs and profile.mjs share: the key, the certificate request, the .p12
 // and the certificate, made and read with node:crypto and node-forge, so they run on any system,
 // and the options both take. It is a module, not a script.
-import { createHash, generateKeyPairSync } from 'node:crypto'
+import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
+import path from 'node:path'
 import process from 'node:process'
 import { parseArgs } from 'node:util'
 import forge from 'node-forge'
-import { fail } from '../../../lib/output.js'
+import { IDENTITY_KINDS, api, writePrivate } from '../../../lib/apple.js'
+import { emit, fail } from '../../../lib/output.js'
 
 // Kept here too for the scripts that import it from this module.
-export { writePrivate } from '../../../lib/apple.js'
+export { writePrivate }
 
 // A new RSA key and a certificate signing request for it, both PEM. The key is made by node:crypto,
 // much faster than node-forge, and node-forge makes the request, which node:crypto cannot.
@@ -132,4 +134,45 @@ export function parseOptions(names, { files = [], usage }) {
         }
     }
     return options
+}
+
+// Creates an identity of the kind given with the API: a certificate for a new key, in a .p12 with a random password
+// next to it, in dir, as <SHA-1>.p12 and <SHA-1>.password. Apple allows few distribution certificates at once; when
+// it refuses one, the error says so. If anything fails after the certificate is made, it is revoked. Returns
+// { id, sha1, name, team, expires, p12, password }, p12 and password being the paths of the files.
+export async function createIdentity(token, kind, dir) {
+    const { keyPem, requestPem } = createKeyAndRequest()
+    const created = await api(token, 'POST', '/certificates', {
+        type: 'certificates',
+        attributes: {
+            certificateType: IDENTITY_KINDS[kind].certificateType,
+            csrContent: requestPem,
+        },
+    })
+    try {
+        const der = Buffer.from(created.attributes.certificateContent, 'base64')
+        const { sha1, name, team, certificate } = readCertificate(der)
+        const password = randomBytes(16).toString('hex')
+        const p12 = path.join(dir, `${sha1}.p12`)
+        const password_path = path.join(dir, `${sha1}.password`)
+        await writePrivate(p12, createP12(keyPem, certificate, password))
+        await writePrivate(password_path, `${password}\n`)
+        return {
+            id: created.id,
+            sha1,
+            name,
+            team,
+            expires: created.attributes.expirationDate,
+            p12,
+            password: password_path,
+        }
+    } catch (error) {
+        await api(token, 'DELETE', `/certificates/${created.id}`).catch((revoke_error) =>
+            emit('warn', {
+                text: `The certificate ${created.id} could not be revoked: ${revoke_error.message}`,
+                hint: 'Revoke it in Certificates, Identifiers & Profiles.',
+            }),
+        )
+        throw error
+    }
 }

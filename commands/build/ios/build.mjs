@@ -20,10 +20,9 @@
 //                may be a free one. It creates what it needs, and registers the device of
 //                --device. For uno run on a device, and development builds only.
 //   --identity   Xcode builds unsigned, and sign.mjs signs with the identity of the keychain, or
-//   --identity-p12  of a .p12, and the profile that credentials.mjs finds or makes: --profile, the
-//   --managed    one kept for the app, or a new one. --managed signs with an identity uno keeps,
-//                or makes, instead. What is made takes a key of App Store Connect, of --asc-key,
-//                --asc-key-id and --asc-issuer-id, or the one saved (see credentials.mjs).
+//   --identity-p12  of a .p12, and the profile that credentials.mjs finds: --profile, or the one
+//   --managed    kept for the app. --managed signs with an identity uno keeps instead. Nothing is
+//                made: a missing identity or profile fails before the build.
 //   --unsigned   Xcode builds unsigned, and nothing signs: for publish/ios/build.mjs, whose app
 //                publish/ios/sign.mjs signs for each upload. No .ipa then.
 //
@@ -31,7 +30,7 @@
 //                                    [--distribution development|ad-hoc|app-store|enterprise]
 //                                    [--team <id> [--device <udid>]
 //                                     | --identity <name> | --identity-p12 <file> | --managed | --unsigned]
-//                                    [--profile <file>] [--asc-key <p8> --asc-key-id <id> --asc-issuer-id <id>]
+//                                    [--profile <file>]
 //                                    [--config <file>]
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -49,7 +48,7 @@ import { exec as execIn, prepare, writeXcodeEnv } from './xcode.mjs'
 
 const cwd = process.cwd()
 const USAGE =
-    'Usage: node commands/build/ios/build.mjs [--target simulator|device] [--configuration release|debug] [--distribution development|ad-hoc|app-store|enterprise] [--team <id> [--device <udid>] | --identity <name> | --identity-p12 <file> | --managed | --unsigned] [--profile <file>] [--asc-key <p8> --asc-key-id <id> --asc-issuer-id <id>] [--config <file>]'
+    'Usage: node commands/build/ios/build.mjs [--target simulator|device] [--configuration release|debug] [--distribution development|ad-hoc|app-store|enterprise] [--team <id> [--device <udid>] | --identity <name> | --identity-p12 <file> | --managed | --unsigned] [--profile <file>] [--config <file>]'
 // Tools run in the project root.
 const exec = (command, args) => execIn(command, args, { cwd })
 const SOURCES_DIR = path.join(cwd, 'platforms/ios')
@@ -300,9 +299,6 @@ function parseOptions() {
                 device: { type: 'string' },
                 managed: { type: 'boolean' },
                 unsigned: { type: 'boolean' },
-                'asc-key': { type: 'string' },
-                'asc-key-id': { type: 'string' },
-                'asc-issuer-id': { type: 'string' },
             },
         }).values
     } catch (error) {
@@ -327,9 +323,8 @@ function parseOptions() {
     const signers = ['team', 'identity', 'identity-p12', 'managed', 'unsigned'].filter(
         (name) => options[name],
     )
-    const asc = ['asc-key', 'asc-key-id', 'asc-issuer-id'].filter((name) => options[name])
     if (options.target === 'simulator') {
-        const device_only = [...signers, ...asc, 'device', 'profile', 'distribution'].filter(
+        const device_only = [...signers, 'device', 'profile', 'distribution'].filter(
             (name) => options[name],
         )
         if (device_only.length > 0) {
@@ -348,9 +343,9 @@ function parseOptions() {
         usageError(`Pass one of ${signers.map((name) => `--${name}`).join(', ')}, not several.`)
     }
     const [signer] = signers
-    if (signer === 'unsigned' && (options.profile || options.distribution || asc.length > 0)) {
+    if (signer === 'unsigned' && (options.profile || options.distribution)) {
         usageError(
-            '--unsigned builds without signing: pass it without --profile, --distribution or the key of App Store Connect.',
+            '--unsigned builds without signing: pass it without --profile or --distribution.',
         )
     }
     options.distribution ??= 'development'
@@ -360,10 +355,8 @@ function parseOptions() {
                 '--team signs development builds only, with the profile Xcode makes. Sign the others with --identity, --identity-p12 or --managed.',
             )
         }
-        if (options.profile || asc.length > 0) {
-            usageError(
-                '--team signs with what Xcode makes: pass it without --profile or the key of App Store Connect.',
-            )
+        if (options.profile) {
+            usageError('--team signs with what Xcode makes: pass it without --profile.')
         }
     }
     if (options.device && signer !== 'team') {
@@ -386,8 +379,7 @@ async function main() {
     const uno_config = loadUnoConfig(cwd, options.config)
     const build_dir = buildDir(uno_config, options)
     await mkdir(build_dir, { recursive: true })
-    // The identity and the profile first, found or made, so that a missing one fails before the
-    // build.
+    // The identity and the profile first, so that a missing one fails before the build.
     const signs = options.target === 'device' && !options.team && !options.unsigned
     const signing = signs ? await signingFor(options, bundleId(), build_dir) : undefined
     // So that the project also builds in Xcode, with the node and uno of this Mac.

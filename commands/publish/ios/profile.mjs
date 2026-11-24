@@ -24,8 +24,7 @@
 import { mkdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fail, run } from '../../../lib/output.js'
-import { api, createToken, ensureBundleId } from '../../../lib/apple.js'
-import { createProfile } from '../../build/ios/credentials.mjs'
+import { api, createProfile, createToken, ensureBundleId } from '../../../lib/apple.js'
 import { parseOptions, readCertificate, readP12, serialNumber, writePrivate } from './identity.mjs'
 
 const USAGE =
