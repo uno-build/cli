@@ -96,8 +96,8 @@ export const ARGS = defineArgs({
         badge: 'format',
         description: 'Which format?',
         options: [
-            { value: 'apk', label: 'APK', hint: '(installs on a device as it is)' },
-            { value: 'aab', label: 'AAB', hint: '(the bundle Google Play takes)' },
+            { value: 'aab', label: 'AAB', hint: '(to publish on Google Play)' },
+            { value: 'apk', label: 'APK', hint: '(to install directly on a device)' },
         ],
         default: 'apk',
         when: (args) => args.platform === 'android' && args.release,

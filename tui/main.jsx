@@ -205,8 +205,16 @@ const DISTRIBUTION_ARG = {
     default: "app-store",
 }
 
+// The variant of an Android build, which the TUI never asks: release, like an iOS build, since a
+// debug APK is what uno run makes. On the command line it is debug unless --release.
+const RELEASE_ARG = { ...BUILD_ARGS.release, default: true, ask: false }
+
+// The format of an Android build, as the TUI asks it: AAB by default, since a release build is
+// mostly to publish on Google Play. On the command line it is APK unless --format aab.
+const FORMAT_ARG = { ...BUILD_ARGS.format, default: "aab" }
+
 const BUILD_DIALOG_ARGS = Object.fromEntries(
-    Object.entries({ ...BUILD_ARGS, distribution: DISTRIBUTION_ARG, signing: SIGNING_ARG, "certificate-path": CERTIFICATE_ARG }).flatMap(([name, arg]) =>
+    Object.entries({ ...BUILD_ARGS, distribution: DISTRIBUTION_ARG, release: RELEASE_ARG, format: FORMAT_ARG, signing: SIGNING_ARG, "certificate-path": CERTIFICATE_ARG }).flatMap(([name, arg]) =>
         AFTER[name] ? [[name, arg], AFTER[name]] : [[name, arg]],
     ),
 )

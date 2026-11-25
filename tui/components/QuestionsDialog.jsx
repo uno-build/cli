@@ -8,16 +8,25 @@ import { Select } from "./Select.jsx"
 
 const resolveValue = (value, answers) => (typeof value === "function" ? value(answers) : value)
 
-// The next question for these answers: the first argument, in ARGS order, that is not answered,
-// whose `when` holds and that is asked (see the ask property in lib/args.js).
-function nextQuestion(ARGS, answers) {
+// The answers given, with the defaults of the questions never asked above the next one, and the
+// next question: the first argument, in ARGS order, that is not answered, whose `when` holds and
+// that is asked (see the ask property in lib/args.js). A question never asked takes its default,
+// as on the command line, so that the questions below it see it, and its command gets it; one
+// without a value, empty or false is left out, as a flag left out. Worked out from the answers
+// each time, so that going back to a question drops the defaults that followed from it.
+function walk(ARGS, answers) {
+    const all = {}
     for (const [name, arg] of Object.entries(ARGS)) {
-        if (name in answers) continue
-        if (arg.when && !arg.when(answers)) continue
-        if (resolveValue(arg.ask, answers) === false) continue
-        return name
+        if (name in answers) {
+            all[name] = answers[name]
+            continue
+        }
+        if (arg.when && !arg.when(all)) continue
+        if (resolveValue(arg.ask, all) !== false) return { all, next: name }
+        const value = resolveValue(arg.default, all)
+        if (value !== undefined && value !== "" && value !== false) all[name] = value
     }
-    return null
+    return { all, next: null }
 }
 
 function optionsOf(arg, answers) {
@@ -49,27 +58,27 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
     // run when there is no simulator, and so does the dialog.
     const step = useMemo(() => {
         try {
-            const name = nextQuestion(ARGS, answers)
-            if (!name) return { done: true }
+            const { all, next: name } = walk(ARGS, answers)
+            if (!name) return { done: true, all }
             if (prepare[name] && !prepared.has(name)) return { name, preparing: prepare[name].text }
             const arg = ARGS[name]
-            const initial = resolveValue(arg.default, answers)
-            if (arg.options) return { name, options: optionsOf(arg, answers), initial }
-            return { name, text: true, initial: initial ?? "", placeholder: resolveValue(arg.placeholder, answers) }
+            const initial = resolveValue(arg.default, all)
+            if (arg.options) return { name, options: optionsOf(arg, all), initial, all }
+            return { name, text: true, initial: initial ?? "", placeholder: resolveValue(arg.placeholder, all), all }
         } catch (error) {
             return { failed: error instanceof CommandError ? error.message : String(error.message ?? error) }
         }
     }, [answers, prepared])
 
     useEffect(() => {
-        if (step.done) onSubmit(answers)
+        if (step.done) onSubmit(step.all)
     }, [step.done])
 
     useEffect(() => {
         if (!step.preparing) return
         let cancelled = false
         prepare[step.name]
-            .run(answers)
+            .run(step.all)
             .then(() => !cancelled && setPrepared((set) => new Set(set).add(step.name)))
             .catch((error) => !cancelled && setError(error.message))
         return () => {
@@ -114,7 +123,7 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
                     </Box>
 
                     {order.map((name) => (
-                        <Answered key={name} ARGS={ARGS} gutter={gutter} name={name} answers={answers} />
+                        <Answered key={name} ARGS={ARGS} gutter={gutter} name={name} answers={step.all ?? answers} />
                     ))}
 
                     {failure ? (
@@ -131,7 +140,7 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
                                     initial={step.initial}
                                     clean={ARGS[step.name].path ? droppedPath : ARGS[step.name].secret ? (text) => text : undefined}
                                     secret={ARGS[step.name].secret}
-                                    validate={(value) => check(step.name, ARGS[step.name], value, answers)}
+                                    validate={(value) => check(step.name, ARGS[step.name], value, step.all)}
                                     onSubmit={answer}
                                 />
                             )}
