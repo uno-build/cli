@@ -60,3 +60,6 @@ export const theme = {
         info: "#6BD5F5",
     },
 }
+
+// The margin around the whole TUI, in cells, on every side.
+export const SCREEN_MARGIN = 1

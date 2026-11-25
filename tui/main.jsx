@@ -32,7 +32,7 @@ import { savedCertificates, savedKeystore, savedProfile } from "../lib/credentia
 import { DISTRIBUTIONS } from "../lib/apple.js"
 import { forgetRecent, projectConfig, projectName, recentProjects, rememberProject } from "../lib/projects.js"
 import { Runner, findDevices, useTargets } from "./runner.js"
-import { theme } from "./theme.js"
+import { SCREEN_MARGIN, theme } from "./theme.js"
 
 const START_DIR = resolve(process.argv[2] ?? process.env.INIT_CWD ?? process.cwd())
 // The questions check folders against the current one, like uno create does with --dir.
@@ -220,6 +220,7 @@ const asFlags = (answers) => Object.entries(answers).flatMap(([name, value]) => 
 // covers the screen without closing it, so that what the project runs goes on meanwhile.
 function App() {
     const { exit } = useApp()
+    const { columns, rows } = useWindowSize()
     const [dir, setDir] = useState(START_DIR)
     const [quitting, setQuitting] = useState(false)
     const [account, setAccount] = useState(false)
@@ -245,23 +246,40 @@ function App() {
         if (isProject(dir)) rememberProject(dir, { opened: true })
     }, [dir])
 
+    const width = Math.max(0, columns - SCREEN_MARGIN * 2)
+    const height = Math.max(0, rows - SCREEN_MARGIN * 2)
+
     return (
-        <>
-            <FocusVisibility />
-            {isProject(dir) ? (
-                <ProjectScreen key={dir} dir={dir} quitting={quitting} covered={account} onAccount={() => setAccount(true)} />
-            ) : (
-                <NoProjectScreen
-                    key={dir}
-                    dir={dir}
-                    quitting={quitting}
-                    covered={account}
-                    onAccount={() => setAccount(true)}
-                    onOpen={open}
-                />
-            )}
-            {account && <AccountScreen dir={dir} quitting={quitting} onClose={() => setAccount(false)} />}
-        </>
+        <Box width={columns} height={rows} padding={SCREEN_MARGIN} backgroundColor={theme.bg.page}>
+            <Box width={width} height={height} flexDirection="column" overflow="hidden">
+                <FocusVisibility />
+                {isProject(dir) ? (
+                    <ProjectScreen
+                        key={dir}
+                        dir={dir}
+                        width={width}
+                        height={height}
+                        quitting={quitting}
+                        covered={account}
+                        onAccount={() => setAccount(true)}
+                    />
+                ) : (
+                    <NoProjectScreen
+                        key={dir}
+                        dir={dir}
+                        width={width}
+                        height={height}
+                        quitting={quitting}
+                        covered={account}
+                        onAccount={() => setAccount(true)}
+                        onOpen={open}
+                    />
+                )}
+                {account && (
+                    <AccountScreen dir={dir} width={width} height={height} quitting={quitting} onClose={() => setAccount(false)} />
+                )}
+            </Box>
+        </Box>
     )
 }
 
@@ -344,8 +362,7 @@ const recentList = (list) =>
 // A folder without uno.config.json: the projects opened before, to open one of them again, and
 // Create new project, which asks the questions of uno create and runs it, with its log, and opens
 // the project once it is made.
-function NoProjectScreen({ dir, quitting, covered, onAccount, onOpen }) {
-    const { columns, rows } = useWindowSize()
+function NoProjectScreen({ dir, width: columns, height: rows, quitting, covered, onAccount, onOpen }) {
     const { focus } = useFocusManager()
     const runner = useMemo(() => new Runner(dir), [dir])
     const [target] = useTargets(runner)
@@ -360,7 +377,7 @@ function NoProjectScreen({ dir, quitting, covered, onAccount, onOpen }) {
     const recentRows = Math.min(recent.length, recentListFits(body - 2 - 1 - START_ROWS))
     const recentHeight = recentListHeight(recentRows)
     // The width of the list, and of + create new project under it.
-    const startWidth = Math.min(64, columns - 4)
+    const startWidth = Math.max(0, Math.min(64, columns - 4))
 
     // Back from the dialog or from a failed create, the focus goes back to the list, or else to
     // the button, and so it does when the list empties.
@@ -453,8 +470,7 @@ function NoProjectScreen({ dir, quitting, covered, onAccount, onOpen }) {
 
 // A project, with a tab for what it runs and one for what it builds. Each has a list on the left,
 // with + run or + build under it, and the log of the one selected on the right.
-function ProjectScreen({ dir, quitting, covered, onAccount }) {
-    const { columns, rows } = useWindowSize()
+function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, onAccount }) {
     const { focus } = useFocusManager()
     const runner = useMemo(() => new Runner(dir), [dir])
     const builder = useMemo(() => new Runner(dir), [dir])
@@ -616,8 +632,7 @@ const ACCOUNT_TABS = [
     { value: "credentials", title: "Credentials" },
     { value: "cloud", title: "Cloud", icon: CLOUD_ICON },
 ]
-function AccountScreen({ dir, quitting, onClose }) {
-    const { columns, rows } = useWindowSize()
+function AccountScreen({ dir, width: columns, height: rows, quitting, onClose }) {
     const { focus } = useFocusManager()
     const [tab, setTab] = useState("credentials")
     // A dialog of a tab is open over it: Esc goes back in it, and nothing else takes keys nor clicks.

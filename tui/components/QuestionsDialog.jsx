@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { Box, Text, useBoxMetrics, useInput, useWindowSize } from "ink"
 import { CommandError, check, toOptions } from "../../lib/args.js"
 import { droppedPath } from "../paths.js"
-import { theme } from "../theme.js"
+import { SCREEN_MARGIN, theme } from "../theme.js"
 import { Frame } from "./Frame.jsx"
 import { Select } from "./Select.jsx"
 
@@ -34,7 +34,9 @@ function optionsOf(arg, answers) {
 // is called with the answers above it each time the dialog reaches it, with text and three dots
 // meanwhile.
 export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onCancel }) {
-    const { columns, rows } = useWindowSize()
+    const { columns: windowColumns, rows: windowRows } = useWindowSize()
+    const columns = Math.max(0, windowColumns - SCREEN_MARGIN * 2)
+    const rows = Math.max(0, windowRows - SCREEN_MARGIN * 2)
     const ref = useRef(null)
     const { height } = useBoxMetrics(ref)
     const [answers, setAnswers] = useState({})
@@ -92,7 +94,7 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
         setOrder([...order, step.name])
     }
 
-    const width = Math.min(76, columns - 4)
+    const width = Math.max(0, Math.min(76, columns - 4))
     const failure = error ?? step.failed
     return (
         <Box
