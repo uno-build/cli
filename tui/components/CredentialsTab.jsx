@@ -481,7 +481,7 @@ function ProjectRow({ row, inert, onCreate, onImport, onRemove }) {
                         <Box gap={2}>
                             <Box flexShrink={0}>
                                 <Text color={theme.text.tertiary}>
-                                    Until {key.expires.slice(0, 10)} ·
+                                    Expires {key.expires.slice(0, 10)} ·
                                 </Text>
                             </Box>
                             <Copyable value={key.sha256} inert={inert}>
@@ -619,7 +619,7 @@ function CertificateRow({ certificate, inert, onRemove }) {
             <Box gap={2}>
                 <Box flexShrink={0}>
                     <Text color={theme.text.tertiary}>
-                        Until {certificate.expires.slice(0, 10)} ·
+                        Expires {certificate.expires.slice(0, 10)} ·
                     </Text>
                 </Box>
                 <Copyable value={certificate.sha1} inert={inert}>
@@ -786,7 +786,7 @@ function IosProjectRow({ row, certificateName, inert, onImport, onRemove }) {
                                             {DISTRIBUTION_LABELS[profile.distribution]}
                                         </Text>
                                         <Text color={theme.text.tertiary}>
-                                            {` · Until ${profile.expires.slice(0, 10)}${devices} · `}
+                                            {` · Expires ${profile.expires.slice(0, 10)}${devices} · `}
                                         </Text>
                                         {signer ? (
                                             <Text color={theme.text.tertiary}>{signer}</Text>

@@ -5,34 +5,49 @@
 //
 //   node --import ./tui/jsx.js tui/main.jsx [project folder]
 //   npm run tui -- <project folder>      (the folder npm runs in, without one)
-import { existsSync } from "node:fs"
-import { basename, join, resolve } from "node:path"
-import { useEffect, useMemo, useRef, useState } from "react"
-import { Box, Text, render, useApp, useBoxMetrics, useFocusManager, useInput, useWindowSize } from "ink"
-import { ARGS as BUILD_ARGS, KEYSTORE_PASSWORD_ARG } from "../commands/build/args.mjs"
-import { P12_PASSWORD_ARG, asFlags as buildFlags } from "../commands/build/ios/args.mjs"
-import { ARGS as CREATE_ARGS } from "../commands/create/args.mjs"
-import { ARGS as RUN_ARGS, findDevice, setDevices } from "../commands/run/args.mjs"
-import { Button } from "./components/Button.jsx"
-import { CredentialsTab } from "./components/CredentialsTab.jsx"
-import { BUILD_STATUS, DeviceList } from "./components/DeviceList.jsx"
-import { Image } from "./components/Image.jsx"
-import { LogView } from "./components/LogView.jsx"
-import { PathLabel } from "./components/PathLabel.jsx"
+import { existsSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+    Box,
+    Text,
+    render,
+    useApp,
+    useBoxMetrics,
+    useFocusManager,
+    useInput,
+    useWindowSize,
+} from 'ink'
+import { ARGS as BUILD_ARGS, KEYSTORE_PASSWORD_ARG } from '../commands/build/args.mjs'
+import { P12_PASSWORD_ARG, asFlags as buildFlags } from '../commands/build/ios/args.mjs'
+import { ARGS as CREATE_ARGS } from '../commands/create/args.mjs'
+import { ARGS as RUN_ARGS, findDevice, setDevices } from '../commands/run/args.mjs'
+import { Button } from './components/Button.jsx'
+import { CredentialsTab } from './components/CredentialsTab.jsx'
+import { BUILD_STATUS, DeviceList } from './components/DeviceList.jsx'
+import { Image } from './components/Image.jsx'
+import { LogView } from './components/LogView.jsx'
+import { PathLabel } from './components/PathLabel.jsx'
 // The logo is out for now; to bring it back, see NoProjectScreen.
 // import { LOGO_SIZE, Logo } from "./components/Logo.jsx"
-import { QuestionsDialog } from "./components/QuestionsDialog.jsx"
-import { RecentList, recentListFits, recentListHeight } from "./components/RecentList.jsx"
-import { Rule, VerticalRule } from "./components/Rule.jsx"
-import { Tab } from "./components/Tab.jsx"
-import { FocusVisibility } from "./focus.js"
-import { MouseContext, createMouseInput } from "./mouse.js"
-import { toOptions } from "../lib/args.js"
-import { savedCertificates, savedKeystore, savedProfile } from "../lib/credentials.js"
-import { DISTRIBUTIONS } from "../lib/apple.js"
-import { forgetRecent, projectConfig, projectName, recentProjects, rememberProject } from "../lib/projects.js"
-import { Runner, findDevices, useTargets } from "./runner.js"
-import { SCREEN_MARGIN, theme } from "./theme.js"
+import { QuestionsDialog } from './components/QuestionsDialog.jsx'
+import { RecentList, recentListFits, recentListHeight } from './components/RecentList.jsx'
+import { Rule, VerticalRule } from './components/Rule.jsx'
+import { Tab } from './components/Tab.jsx'
+import { FocusVisibility } from './focus.js'
+import { MouseContext, createMouseInput } from './mouse.js'
+import { toOptions } from '../lib/args.js'
+import { savedCertificates, savedKeystore, savedProfile } from '../lib/credentials.js'
+import { DISTRIBUTIONS } from '../lib/apple.js'
+import {
+    forgetRecent,
+    projectConfig,
+    projectName,
+    recentProjects,
+    rememberProject,
+} from '../lib/projects.js'
+import { Runner, findDevices, useTargets } from './runner.js'
+import { SCREEN_MARGIN, theme } from './theme.js'
 
 const START_DIR = resolve(process.argv[2] ?? process.env.INIT_CWD ?? process.cwd())
 // The questions check folders against the current one, like uno create does with --dir.
@@ -40,22 +55,25 @@ process.chdir(START_DIR)
 
 // The width of the column of what runs, left of the log.
 const SIDE_COLUMN = 34
-const CLOUD_ICON = new URL("./assets/cloud.png", import.meta.url)
+const CLOUD_ICON = new URL('./assets/cloud.png', import.meta.url)
 
-const isProject = (dir) => existsSync(join(dir, "uno.config.json"))
+const isProject = (dir) => existsSync(join(dir, 'uno.config.json'))
 
 // How many apps and builds, as words: 1 app, 2 apps and 1 build.
 const countText = ({ apps, builds }) =>
-    [apps && `${apps} app${apps === 1 ? "" : "s"}`, builds && `${builds} build${builds === 1 ? "" : "s"}`]
+    [
+        apps && `${apps} app${apps === 1 ? '' : 's'}`,
+        builds && `${builds} build${builds === 1 ? '' : 's'}`,
+    ]
         .filter(Boolean)
-        .join(" and ")
+        .join(' and ')
 
 // What the questions of uno run need before they are asked: the devices of the platform, looked up
 // without blocking the TUI, as they take about a second, and each time the dialog opens, so that a
 // device plugged in meanwhile shows.
 const RUN_PREPARE = {
     device: {
-        text: "Looking for devices",
+        text: 'Looking for devices',
         run: async ({ platform }) => setDevices(platform, await findDevices(platform)),
     },
 }
@@ -63,43 +81,73 @@ const RUN_PREPARE = {
 // What to run for the answers of the run dialog, as a target of the runner: "uno run" with every
 // answer as a flag, so it asks nothing.
 function runTarget({ platform, device, team }) {
-    if (platform === "web") return { key: "web", label: "Web", detail: "Browser", args: ["run", "--platform", "web"] }
+    if (platform === 'web')
+        return { key: 'web', label: 'Web', detail: 'Browser', args: ['run', '--platform', 'web'] }
     const found = findDevice(platform, device)
     return {
         key: `${platform}:${found.udid}`,
         label: found.name,
         detail: found.kind,
-        args: ["run", "--platform", platform, "--device", found.udid, ...(team ? ["--team", team] : [])],
+        args: [
+            'run',
+            '--platform',
+            platform,
+            '--device',
+            found.udid,
+            ...(team ? ['--team', team] : []),
+        ],
     }
 }
 
 // What to build for the answers of the build dialog, as a target of the runner: "uno build" with
 // every answer as a flag, so it asks nothing. Each build has a row of its own, apart from the ones
 // before it, also of the same options: it is not run again.
-const PLATFORM_NAMES = { ios: "iOS", android: "Android", web: "Web" }
-const SIGNING_NAMES = { managed: "uno", team: "Xcode team", keychain: "keychain", p12: ".p12" }
-const DISTRIBUTION_NAMES = { development: "Development", "ad-hoc": "Ad hoc", "app-store": "App Store", enterprise: "Enterprise" }
-function buildDetail({ platform, target, configuration, distribution, signing, release, format, keystore }) {
-    if (platform === "ios") {
-        const debug = configuration === "debug" ? ", debug" : ""
-        if (target === "simulator") return `Simulator${debug}`
+const PLATFORM_NAMES = { ios: 'iOS', android: 'Android', web: 'Web' }
+const SIGNING_NAMES = { managed: 'uno', team: 'Xcode team', keychain: 'keychain', p12: '.p12' }
+const DISTRIBUTION_NAMES = {
+    development: 'Development',
+    'ad-hoc': 'Ad hoc',
+    'app-store': 'App Store',
+    enterprise: 'Enterprise',
+}
+function buildDetail({
+    platform,
+    target,
+    configuration,
+    distribution,
+    signing,
+    release,
+    format,
+    keystore,
+}) {
+    if (platform === 'ios') {
+        const debug = configuration === 'debug' ? ', debug' : ''
+        if (target === 'simulator') return `Simulator${debug}`
         return `${DISTRIBUTION_NAMES[distribution]}, ${SIGNING_NAMES[signing]}${debug}`
     }
-    if (platform === "android") {
-        if (!release) return "Debug APK"
-        const signed = signing === "unsigned" ? ", unsigned" : signing === "keystore" ? `, ${basename(keystore)}` : ""
+    if (platform === 'android') {
+        if (!release) return 'Debug APK'
+        const signed =
+            signing === 'unsigned'
+                ? ', unsigned'
+                : signing === 'keystore'
+                  ? `, ${basename(keystore)}`
+                  : ''
         return `Release ${format.toUpperCase()}${signed}`
     }
-    return "Site"
+    return 'Site'
 }
 
 // The passwords the TUI asks go in the environment of the build, not in its flags, so that they
 // are in no command line nor in the log.
-const SECRETS = { "identity-password": "UNO_IDENTITY_PASSWORD", "keystore-password": "UNO_KEYSTORE_PASSWORD" }
+const SECRETS = {
+    'identity-password': 'UNO_IDENTITY_PASSWORD',
+    'keystore-password': 'UNO_KEYSTORE_PASSWORD',
+}
 // Creating the keystore of the project goes before the build, which then signs with it.
 function buildTarget({ platform, ...given }) {
-    const create = given.signing === "create"
-    const answers = create ? { ...given, signing: "project" } : given
+    const create = given.signing === 'create'
+    const answers = create ? { ...given, signing: 'project' } : given
     const flags = Object.fromEntries(Object.entries(answers).filter(([name]) => !(name in SECRETS)))
     const env = Object.fromEntries(
         Object.entries(SECRETS)
@@ -111,7 +159,7 @@ function buildTarget({ platform, ...given }) {
         key: `${platform}:${detail}:${Date.now()}`,
         label: PLATFORM_NAMES[platform],
         detail,
-        args: ["build", "--platform", platform, ...buildFlags(flags)],
+        args: ['build', '--platform', platform, ...buildFlags(flags)],
         env: Object.keys(env).length > 0 ? env : undefined,
         before: create ? [ANDROID_CREATE] : [],
     }
@@ -119,7 +167,10 @@ function buildTarget({ platform, ...given }) {
 
 // The questions of the build dialog: those of uno build, and after the .p12 and the keystore their
 // passwords, which only the TUI asks.
-const AFTER = { "identity-p12": ["identity-password", P12_PASSWORD_ARG], keystore: ["keystore-password", KEYSTORE_PASSWORD_ARG] }
+const AFTER = {
+    'identity-p12': ['identity-password', P12_PASSWORD_ARG],
+    keystore: ['keystore-password', KEYSTORE_PASSWORD_ARG],
+}
 // The keystore of the project open, which a release build of Android signs with: { id, keystore },
 // keystore being what uno credentials keeps of it (see lib/credentials.js), or undefined.
 function projectKeystore() {
@@ -130,29 +181,51 @@ function projectKeystore() {
 // The signing of a release build of Android, as the TUI asks it: the keystore of the project with
 // when it expires and the start of its SHA-256, so that it is known which one it is, or, when the
 // project has none, Create a project keystore, which uno credentials makes before the build.
-const ANDROID_CREATE = ["credentials", "--platform", "android", "--type", "keystore", "--action", "create"]
+const ANDROID_CREATE = [
+    'credentials',
+    '--platform',
+    'android',
+    '--type',
+    'keystore',
+    '--action',
+    'create',
+]
 const SIGNING_ARG = {
     ...BUILD_ARGS.signing,
     options: (args) => {
-        const options = toOptions(BUILD_ARGS.signing.options).filter((option) => !option.when || option.when(args))
-        if (args.platform === "ios") return options.map((option) => (option.value === "managed" ? { ...option, hint: projectProfileHint(args.distribution) } : option))
-        if (args.platform !== "android") return options
+        const options = toOptions(BUILD_ARGS.signing.options).filter(
+            (option) => !option.when || option.when(args),
+        )
+        if (args.platform === 'ios')
+            return options.map((option) =>
+                option.value === 'managed'
+                    ? { ...option, hint: projectProfileHint(args.distribution) }
+                    : option,
+            )
+        if (args.platform !== 'android') return options
         const { id, keystore } = projectKeystore()
         return options.flatMap((option) => {
-            if (option.value !== "project") return [option]
+            if (option.value !== 'project') return [option]
             if (keystore) {
-                const sha = `${keystore.sha256.split(":").slice(0, 4).join(":")}…`
-                return [{ ...option, hint: `(until ${keystore.expires.slice(0, 10)} · ${sha})` }]
+                const sha = `${keystore.sha256.split(':').slice(0, 4).join(':')}…`
+                return [{ ...option, hint: `(expires ${keystore.expires.slice(0, 10)} · ${sha})` }]
             }
-            if (id) return [{ value: "create", label: "Create a project keystore", hint: "(made before the build)" }]
+            if (id)
+                return [
+                    {
+                        value: 'create',
+                        label: 'Create a project keystore',
+                        hint: '(made before the build)',
+                    },
+                ]
             return []
         })
     },
     default: (args, given) => {
         const way = BUILD_ARGS.signing.default(args, given)
-        if (args.platform !== "android" || way !== "project") return way
+        if (args.platform !== 'android' || way !== 'project') return way
         const { id, keystore } = projectKeystore()
-        return keystore ? "project" : id ? "create" : "keystore"
+        return keystore ? 'project' : id ? 'create' : 'keystore'
     },
 }
 
@@ -168,7 +241,9 @@ function projectProfile(distribution) {
 function projectProfileHint(distribution) {
     const profile = projectProfile(distribution)
     const name = DISTRIBUTION_NAMES[distribution].toLowerCase()
-    return profile ? `(the ${name} profile, until ${profile.expires.slice(0, 10)})` : `(no ${name} profile yet: import it in ☰ Account)`
+    return profile
+        ? `(the ${name} profile, expires ${profile.expires.slice(0, 10)})`
+        : `(no ${name} profile yet: import it in ☰ Account)`
 }
 
 // The certificates uno keeps that may sign a build of Project credentials: of the kind of the
@@ -178,22 +253,25 @@ function certificateOptions(args) {
     const kind = DISTRIBUTIONS[args.distribution]?.identity
     const profile = args.profile ? undefined : projectProfile(args.distribution)
     return savedCertificates()
-        .filter((certificate) => certificate.kind === kind && new Date(certificate.expires) > new Date())
+        .filter(
+            (certificate) =>
+                certificate.kind === kind && new Date(certificate.expires) > new Date(),
+        )
         .filter((certificate) => !profile || profile.certificates.includes(certificate.sha1))
         .map((certificate) => ({
             value: certificate.file,
             label: certificate.name,
-            hint: `(until ${certificate.expires.slice(0, 10)} · ${certificate.sha1.slice(0, 8)}…)`,
+            hint: `(expires ${certificate.expires.slice(0, 10)} · ${certificate.sha1.slice(0, 8)}…)`,
         }))
 }
 
 // Which certificate signs a build of Project credentials, asked when uno keeps one that may: with
 // none, the build says what to import.
 const CERTIFICATE_ARG = {
-    ...BUILD_ARGS["certificate-path"],
-    description: "Which certificate should sign it?",
+    ...BUILD_ARGS['certificate-path'],
+    description: 'Which certificate should sign it?',
     options: certificateOptions,
-    default: (args) => certificateOptions(args)[0]?.value ?? "",
+    default: (args) => certificateOptions(args)[0]?.value ?? '',
     ask: (args) => certificateOptions(args).length > 0,
 }
 
@@ -201,8 +279,8 @@ const CERTIFICATE_ARG = {
 // which needs an Enterprise team that almost nobody has; --distribution enterprise still takes it.
 const DISTRIBUTION_ARG = {
     ...BUILD_ARGS.distribution,
-    options: BUILD_ARGS.distribution.options.filter((option) => option.value !== "enterprise"),
-    default: "app-store",
+    options: BUILD_ARGS.distribution.options.filter((option) => option.value !== 'enterprise'),
+    default: 'app-store',
 }
 
 // The variant of an Android build, which the TUI never asks: release, like an iOS build, since a
@@ -211,17 +289,23 @@ const RELEASE_ARG = { ...BUILD_ARGS.release, default: true, ask: false }
 
 // The format of an Android build, as the TUI asks it: AAB by default, since a release build is
 // mostly to publish on Google Play. On the command line it is APK unless --format aab.
-const FORMAT_ARG = { ...BUILD_ARGS.format, default: "aab" }
+const FORMAT_ARG = { ...BUILD_ARGS.format, default: 'aab' }
 
 const BUILD_DIALOG_ARGS = Object.fromEntries(
-    Object.entries({ ...BUILD_ARGS, distribution: DISTRIBUTION_ARG, release: RELEASE_ARG, format: FORMAT_ARG, signing: SIGNING_ARG, "certificate-path": CERTIFICATE_ARG }).flatMap(([name, arg]) =>
-        AFTER[name] ? [[name, arg], AFTER[name]] : [[name, arg]],
-    ),
+    Object.entries({
+        ...BUILD_ARGS,
+        distribution: DISTRIBUTION_ARG,
+        release: RELEASE_ARG,
+        format: FORMAT_ARG,
+        signing: SIGNING_ARG,
+        'certificate-path': CERTIFICATE_ARG,
+    }).flatMap(([name, arg]) => (AFTER[name] ? [[name, arg], AFTER[name]] : [[name, arg]])),
 )
 
 // The answers of a dialog as the flags of their command.
 
-const asFlags = (answers) => Object.entries(answers).flatMap(([name, value]) => [`--${name}`, value])
+const asFlags = (answers) =>
+    Object.entries(answers).flatMap(([name, value]) => [`--${name}`, value])
 
 // The folder in view, Account over it when open, and quitting: it stops whatever any screen runs
 // first. A project opened stays open: there is no going back to the start screen from it. Account
@@ -240,7 +324,7 @@ function App() {
     }
 
     useInput((input, key) => {
-        if (key.ctrl && input === "c") quit()
+        if (key.ctrl && input === 'c') quit()
     })
 
     const open = (projectDir) => {
@@ -284,7 +368,13 @@ function App() {
                     />
                 )}
                 {account && (
-                    <AccountScreen dir={dir} width={width} height={height} quitting={quitting} onClose={() => setAccount(false)} />
+                    <AccountScreen
+                        dir={dir}
+                        width={width}
+                        height={height}
+                        quitting={quitting}
+                        onClose={() => setAccount(false)}
+                    />
                 )}
             </Box>
         </Box>
@@ -306,7 +396,9 @@ function Header({ path, name, note, tab, onTab, onAccount, inert = false }) {
     const leftRef = useRef(null)
     const { width } = useBoxMetrics(leftRef)
     // The name keeps the room of the folder, which goes after it, and is cut at the end past that.
-    const nameWidth = name ? Math.min(name.length, Math.max(1, width - 2 - (basename(path).length + 1))) : 0
+    const nameWidth = name
+        ? Math.min(name.length, Math.max(1, width - 2 - (basename(path).length + 1)))
+        : 0
     return (
         <Box flexShrink={0} flexDirection="column">
             <Box height={1} paddingX={2} justifyContent="space-between" gap={2}>
@@ -323,13 +415,25 @@ function Header({ path, name, note, tab, onTab, onAccount, inert = false }) {
                             </Text>
                         </Box>
                     )}
-                    {onTab && path && <PathLabel path={path} width={width - (name ? nameWidth + 2 : 0)} muted={Boolean(name)} />}
+                    {onTab && path && (
+                        <PathLabel
+                            path={path}
+                            width={width - (name ? nameWidth + 2 : 0)}
+                            muted={Boolean(name)}
+                        />
+                    )}
                 </Box>
                 <Box flexShrink={0} gap={2}>
                     {note ? (
                         <Text color={theme.status.warning}>{note}</Text>
                     ) : (
-                        <Button id="account" label="☰ Account" variant="link" inert={inert} onPress={onAccount} />
+                        <Button
+                            id="account"
+                            label="☰ uno"
+                            variant="link"
+                            inert={inert}
+                            onPress={onAccount}
+                        />
                     )}
                 </Box>
             </Box>
@@ -338,8 +442,18 @@ function Header({ path, name, note, tab, onTab, onAccount, inert = false }) {
                 // A column less on the left: the space before the label of each tab keeps run in
                 // line with the name.
                 <Box height={1} paddingLeft={1} paddingRight={2} gap={1}>
-                    <Tab label="Run" active={tab === "run"} onSelect={() => onTab("run")} inert={inert} />
-                    <Tab label="Build" active={tab === "build"} onSelect={() => onTab("build")} inert={inert} />
+                    <Tab
+                        label="Run"
+                        active={tab === 'run'}
+                        onSelect={() => onTab('run')}
+                        inert={inert}
+                    />
+                    <Tab
+                        label="Build"
+                        active={tab === 'build'}
+                        onSelect={() => onTab('build')}
+                        inert={inert}
+                    />
                     {/* Cloud is hidden until there is something in it: its tab, which shows
                         <ComingSoon title="Cloud" icon={CLOUD_ICON} />. */}
                 </Box>
@@ -349,10 +463,9 @@ function Header({ path, name, note, tab, onTab, onAccount, inert = false }) {
     )
 }
 
-
 // The rows of the start, without a project: + create new project.
 const START_ROWS = 1
-const CREATE_LABEL = "+ Create new project"
+const CREATE_LABEL = '+ Create new project'
 
 // Whether the logo fits over the start, with two rows under it, between the header and the bottom,
 // with a row above and below.
@@ -370,14 +483,22 @@ const recentList = (list) =>
 // A folder without uno.config.json: the projects opened before, to open one of them again, and
 // Create new project, which asks the questions of uno create and runs it, with its log, and opens
 // the project once it is made.
-function NoProjectScreen({ dir, width: columns, height: rows, quitting, covered, onAccount, onOpen }) {
+function NoProjectScreen({
+    dir,
+    width: columns,
+    height: rows,
+    quitting,
+    covered,
+    onAccount,
+    onOpen,
+}) {
     const { focus } = useFocusManager()
     const runner = useMemo(() => new Runner(dir), [dir])
     const [target] = useTargets(runner)
-    const [mode, setMode] = useState("idle")
+    const [mode, setMode] = useState('idle')
     const [projectDir, setProjectDir] = useState(null)
     const [recent, setRecent] = useState(() => recentList())
-    const inert = mode !== "idle" || quitting || covered
+    const inert = mode !== 'idle' || quitting || covered
 
     // As many of them as fit over + create new project, with a row between, and a row above and
     // below: two rows each, and a line between, under the title of the list (see RecentList).
@@ -390,22 +511,27 @@ function NoProjectScreen({ dir, width: columns, height: rows, quitting, covered,
     // Back from the dialog or from a failed create, the focus goes back to the list, or else to
     // the button, and so it does when the list empties.
     useEffect(() => {
-        if (mode === "idle" && !covered) focus(recentRows > 0 ? "recent" : "create")
+        if (mode === 'idle' && !covered) focus(recentRows > 0 ? 'recent' : 'create')
     }, [mode, covered, recentRows > 0])
 
     // Done: uno create exits with 0 once it installed the dependencies.
-    const done = target?.status === "exited" && projectDir && isProject(projectDir)
+    const done = target?.status === 'exited' && projectDir && isProject(projectDir)
     useEffect(() => {
         if (done) onOpen(projectDir)
     }, [done])
 
     const create = (answers) => {
         setProjectDir(resolve(dir, answers.dir))
-        runner.start({ key: "create", label: answers.title, detail: answers.dir, args: ["create", ...asFlags(answers)] })
-        setMode("creating")
+        runner.start({
+            key: 'create',
+            label: answers.title,
+            detail: answers.dir,
+            args: ['create', ...asFlags(answers)],
+        })
+        setMode('creating')
     }
 
-    const failed = mode === "creating" && target && !target.process && !done
+    const failed = mode === 'creating' && target && !target.process && !done
     // With the logo:
     // const logo = fitsLogo(columns, rows)
     // const content = START_ROWS + (logo ? LOGO_SIZE.rows + 2 : 0)
@@ -416,17 +542,33 @@ function NoProjectScreen({ dir, width: columns, height: rows, quitting, covered,
     const odd = (body - content) % 2
     return (
         <Box width={columns} height={rows} flexDirection="column" backgroundColor={theme.bg.page}>
-            <Header note={quitting ? "Closing…" : null} onAccount={onAccount} inert={inert} />
-            {mode === "creating" ? (
-                <Box flexGrow={1} flexBasis={0} flexDirection="column" paddingX={2} paddingY={1} gap={1} overflow="hidden">
+            <Header note={quitting ? 'Closing…' : null} onAccount={onAccount} inert={inert} />
+            {mode === 'creating' ? (
+                <Box
+                    flexGrow={1}
+                    flexBasis={0}
+                    flexDirection="column"
+                    paddingX={2}
+                    paddingY={1}
+                    gap={1}
+                    overflow="hidden"
+                >
                     <LogView
                         source="create"
-                        title={target?.label ?? "Create"}
+                        title={target?.label ?? 'Create'}
                         note={target?.detail}
                         lines={target?.lines ?? []}
                         flexGrow={1}
                     />
-                    {failed && <Button id="back" label="‹ Back" variant="link" autoFocus onPress={() => setMode("idle")} />}
+                    {failed && (
+                        <Button
+                            id="back"
+                            label="‹ Back"
+                            variant="link"
+                            autoFocus
+                            onPress={() => setMode('idle')}
+                        />
+                    )}
                 </Box>
             ) : (
                 <Box
@@ -457,19 +599,28 @@ function NoProjectScreen({ dir, width: columns, height: rows, quitting, covered,
                         />
                     )}
                     {/* Under the list, in line with the paths of its projects, after their ›. */}
-                    <Box width={recentRows > 0 ? startWidth : undefined} paddingLeft={recentRows > 0 ? 2 : 0}>
-                        <Button id="create" label={CREATE_LABEL} variant="link" inert={inert} onPress={() => setMode("dialog")} />
+                    <Box
+                        width={recentRows > 0 ? startWidth : undefined}
+                        paddingLeft={recentRows > 0 ? 2 : 0}
+                    >
+                        <Button
+                            id="create"
+                            label={CREATE_LABEL}
+                            variant="link"
+                            inert={inert}
+                            onPress={() => setMode('dialog')}
+                        />
                     </Box>
                 </Box>
             )}
 
-            {mode === "dialog" && (
+            {mode === 'dialog' && (
                 <QuestionsDialog
                     ARGS={CREATE_ARGS}
                     title="Create"
                     note="uno create"
                     onSubmit={create}
-                    onCancel={() => setMode("idle")}
+                    onCancel={() => setMode('idle')}
                 />
             )}
         </Box>
@@ -486,7 +637,7 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
     const name = useMemo(() => projectName(dir) ?? basename(dir), [dir])
     const targets = useTargets(runner)
     const builds = useTargets(builder)
-    const [tab, setTab] = useState("run")
+    const [tab, setTab] = useState('run')
     const [selected, setSelected] = useState(null)
     const [selectedBuild, setSelectedBuild] = useState(null)
     // The dialog open: null, "run" or "build".
@@ -530,7 +681,7 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
                     quitting
                         ? stoppingCounts.apps + stoppingCounts.builds
                             ? `Stopping ${countText(stoppingCounts)}…`
-                            : "Closing…"
+                            : 'Closing…'
                         : null
                 }
                 tab={tab}
@@ -539,8 +690,15 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
                 inert={inert}
             />
 
-            {tab === "run" ? (
-                <Box flexGrow={1} flexBasis={0} flexDirection="row" paddingX={2} paddingY={1} overflow="hidden">
+            {tab === 'run' ? (
+                <Box
+                    flexGrow={1}
+                    flexBasis={0}
+                    flexDirection="row"
+                    paddingX={2}
+                    paddingY={1}
+                    overflow="hidden"
+                >
                     {/* What runs, on the left, and the log of the one selected in it on the right,
                         with a line between them. + run is in line with the dots of the list. */}
                     <Box width={SIDE_COLUMN} flexShrink={0} flexDirection="column" gap={1}>
@@ -553,7 +711,14 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
                             inert={inert}
                         />
                         <Box paddingLeft={2}>
-                            <Button id="run" label="+ Run" variant="link" autoFocus inert={inert} onPress={() => setDialog("run")} />
+                            <Button
+                                id="run"
+                                label="+ Run"
+                                variant="link"
+                                autoFocus
+                                inert={inert}
+                                onPress={() => setDialog('run')}
+                            />
                         </Box>
                     </Box>
 
@@ -561,7 +726,7 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
 
                     <LogView
                         source={current?.key}
-                        title={current ? current.label : "Logs"}
+                        title={current ? current.label : 'Logs'}
                         note={current?.detail}
                         lines={current?.lines ?? []}
                         empty={<NothingRunning />}
@@ -570,7 +735,14 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
                     />
                 </Box>
             ) : (
-                <Box flexGrow={1} flexBasis={0} flexDirection="row" paddingX={2} paddingY={1} overflow="hidden">
+                <Box
+                    flexGrow={1}
+                    flexBasis={0}
+                    flexDirection="row"
+                    paddingX={2}
+                    paddingY={1}
+                    overflow="hidden"
+                >
                     {/* The builds, as the targets of run, with how long each took, each one of
                         its own. While one builds, + Build waits for it. */}
                     <Box width={SIDE_COLUMN} flexShrink={0} flexDirection="column" gap={1}>
@@ -589,7 +761,7 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
                                 variant="link"
                                 disabled={building}
                                 inert={inert}
-                                onPress={() => setDialog("build")}
+                                onPress={() => setDialog('build')}
                             />
                         </Box>
                     </Box>
@@ -598,7 +770,7 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
 
                     <LogView
                         source={currentBuild?.key}
-                        title={currentBuild ? currentBuild.label : "Logs"}
+                        title={currentBuild ? currentBuild.label : 'Logs'}
                         note={currentBuild?.detail}
                         lines={currentBuild?.lines ?? []}
                         empty={<NothingBuilt />}
@@ -608,7 +780,7 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
                 </Box>
             )}
 
-            {dialog === "run" && (
+            {dialog === 'run' && (
                 <QuestionsDialog
                     ARGS={RUN_ARGS}
                     title="Run"
@@ -619,7 +791,7 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
                 />
             )}
 
-            {dialog === "build" && (
+            {dialog === 'build' && (
                 <QuestionsDialog
                     ARGS={BUILD_DIALOG_ARGS}
                     title="Build"
@@ -637,19 +809,19 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
 // CredentialsTab), and cloud, to log in to uno Cloud, with nothing in it yet.
 // dir: the folder open, whose project credentials offers to make or import a key for.
 const ACCOUNT_TABS = [
-    { value: "credentials", title: "Credentials" },
-    { value: "cloud", title: "Cloud", icon: CLOUD_ICON },
+    { value: 'credentials', title: 'Credentials' },
+    { value: 'cloud', title: 'Cloud', icon: CLOUD_ICON },
 ]
 function AccountScreen({ dir, width: columns, height: rows, quitting, onClose }) {
     const { focus } = useFocusManager()
-    const [tab, setTab] = useState("credentials")
+    const [tab, setTab] = useState('credentials')
     // A dialog of a tab is open over it: Esc goes back in it, and nothing else takes keys nor clicks.
     const [modal, setModal] = useState(false)
     const inert = quitting || modal
     const current = ACCOUNT_TABS.find((one) => one.value === tab)
 
     useEffect(() => {
-        if (!quitting) focus("account-close")
+        if (!quitting) focus('account-close')
     }, [])
 
     useInput(
@@ -660,27 +832,47 @@ function AccountScreen({ dir, width: columns, height: rows, quitting, onClose })
     )
 
     return (
-        <Box position="absolute" top={0} left={0} width={columns} height={rows} flexDirection="column" backgroundColor={theme.bg.page}>
+        <Box
+            position="absolute"
+            top={0}
+            left={0}
+            width={columns}
+            height={rows}
+            flexDirection="column"
+            backgroundColor={theme.bg.page}
+        >
             <Box flexShrink={0} flexDirection="column">
                 <Box height={1} paddingX={2} justifyContent="space-between" gap={2}>
                     <Text color={theme.text.primary} bold>
-                        Account
+                        uno
                     </Text>
                     {quitting ? (
                         <Text color={theme.status.warning}>Closing…</Text>
                     ) : (
-                        <Button id="account-close" label="× Close" variant="link" inert={inert} onPress={onClose} />
+                        <Button
+                            id="account-close"
+                            label="[×] Close"
+                            variant="link"
+                            inert={inert}
+                            onPress={onClose}
+                        />
                     )}
                 </Box>
                 <Rule marginX={1} />
                 <Box height={1} paddingLeft={1} paddingRight={2} gap={1}>
                     {ACCOUNT_TABS.map((one) => (
-                        <Tab key={one.value} label={one.title} active={tab === one.value} onSelect={() => setTab(one.value)} inert={inert} />
+                        <Tab
+                            key={one.value}
+                            label={one.title}
+                            active={tab === one.value}
+                            onSelect={() => setTab(one.value)}
+                            inert={inert}
+                        />
                     ))}
                 </Box>
                 <Rule marginX={1} />
             </Box>
-            {tab === "credentials" ? (
+            {tab === 'credentials' ? (
                 <CredentialsTab dir={dir} inert={inert} onModal={setModal} />
             ) : (
                 <ComingSoon key={tab} title={current.title} icon={current.icon} />
@@ -692,7 +884,13 @@ function AccountScreen({ dir, width: columns, height: rows, quitting, onClose })
 // The log before anything runs.
 function NothingRunning() {
     return (
-        <Box flexDirection="column" flexGrow={1} alignItems="center" justifyContent="center" gap={1}>
+        <Box
+            flexDirection="column"
+            flexGrow={1}
+            alignItems="center"
+            justifyContent="center"
+            gap={1}
+        >
             <Text color={theme.text.secondary}>Nothing is running</Text>
             <Text color={theme.text.tertiary}>
                 <Text color={theme.brand.text}>+ Run</Text> starts the app
@@ -704,10 +902,17 @@ function NothingRunning() {
 // The log before anything is built.
 function NothingBuilt() {
     return (
-        <Box flexDirection="column" flexGrow={1} alignItems="center" justifyContent="center" gap={1}>
+        <Box
+            flexDirection="column"
+            flexGrow={1}
+            alignItems="center"
+            justifyContent="center"
+            gap={1}
+        >
             <Text color={theme.text.secondary}>Nothing is built</Text>
             <Text color={theme.text.tertiary}>
-                <Text color={theme.brand.text}>+ Build</Text> builds the app for iOS, Android or the web
+                <Text color={theme.brand.text}>+ Build</Text> builds the app for iOS, Android or the
+                web
             </Text>
         </Box>
     )
@@ -716,7 +921,15 @@ function NothingBuilt() {
 // A tab with nothing in it yet: its title, under its icon when it has one, and Coming soon.
 function ComingSoon({ title, icon }) {
     return (
-        <Box flexGrow={1} flexBasis={0} flexDirection="column" alignItems="center" justifyContent="center" gap={1} overflow="hidden">
+        <Box
+            flexGrow={1}
+            flexBasis={0}
+            flexDirection="column"
+            alignItems="center"
+            justifyContent="center"
+            gap={1}
+            overflow="hidden"
+        >
             {icon && <Image src={icon} />}
             <Text color={theme.text.primary} bold>
                 {title}
@@ -727,10 +940,10 @@ function ComingSoon({ title, icon }) {
 }
 
 // If the TUI dies without quitting, like when its window closes, what it runs dies with it.
-process.on("exit", () => {
+process.on('exit', () => {
     for (const runner of Runner.all) runner.killAll()
 })
-for (const signal of ["SIGHUP", "SIGTERM"]) process.on(signal, () => process.exit(1))
+for (const signal of ['SIGHUP', 'SIGTERM']) process.on(signal, () => process.exit(1))
 
 const mouse = createMouseInput()
 const app = render(

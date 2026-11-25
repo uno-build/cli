@@ -60,7 +60,7 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
         try {
             const { all, next: name } = walk(ARGS, answers)
             if (!name) return { done: true, all }
-            if (prepare[name] && !prepared.has(name)) return { name, preparing: prepare[name].text }
+            if (prepare[name] && !prepared.has(name)) return { name, preparing: prepare[name].text, all }
             const arg = ARGS[name]
             const initial = resolveValue(arg.default, all)
             if (arg.options) return { name, options: optionsOf(arg, all), initial, all }
