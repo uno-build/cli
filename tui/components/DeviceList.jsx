@@ -11,7 +11,7 @@ import { Button } from "./Button.jsx"
 // failed. Stopping has none.
 export const STATUS = {
     running: { dot: theme.status.success, word: "Running", color: theme.status.success, action: "stop", label: "Stop" },
-    stopping: { dot: theme.status.warning, word: "Stopping…", color: theme.status.warning },
+    stopping: { dot: theme.highlight, word: "Stopping…", color: theme.highlight },
     stopped: { dot: theme.text.disabled, word: "Stopped", color: theme.text.tertiary, action: "start", label: "Start" },
     exited: { dot: theme.text.disabled, word: "Exited", color: theme.text.tertiary, action: "start", label: "Start" },
     failed: { dot: theme.status.danger, word: "Failed", color: theme.status.danger, action: "start", label: "Retry" },
@@ -22,7 +22,7 @@ export const STATUS = {
 // action is cancel, while it builds.
 const ENDED = { action: undefined, label: undefined }
 export const BUILD_STATUS = {
-    running: { ...STATUS.running, dot: theme.status.warning, word: "Building…", color: theme.status.warning, label: "Cancel" },
+    running: { ...STATUS.running, dot: theme.highlight, word: "Building…", color: theme.highlight, label: "Cancel" },
     stopping: { ...STATUS.stopping, word: "Cancelling…" },
     stopped: { ...STATUS.stopped, ...ENDED, word: "Cancelled" },
     exited: { ...STATUS.exited, ...ENDED, dot: theme.status.success, word: "Built", color: theme.status.success, timed: true },

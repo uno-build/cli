@@ -175,7 +175,7 @@ export function eventLines(event) {
             return [
                 line(
                     "out",
-                    { text: event.url, fg: theme.status.warning },
+                    { text: event.url, fg: theme.highlight },
                     event.secure === false ? muted("   (network, without WebGPU: not a secure context)") : null,
                 ),
             ]

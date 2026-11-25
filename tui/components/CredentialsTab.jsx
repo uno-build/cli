@@ -8,7 +8,7 @@ import { p12Opens } from '../../lib/apple.js'
 import { projectConfig, readProjects } from '../../lib/projects.js'
 import { tildePath } from '../paths.js'
 import { runUno } from '../runner.js'
-import { palette, theme } from '../theme.js'
+import { theme } from '../theme.js'
 import { Button } from './Button.jsx'
 import { Copyable } from './Copyable.jsx'
 import { PathLabel } from './PathLabel.jsx'
@@ -439,7 +439,7 @@ function ProjectRow({ row, inert, onCreate, onImport, onRemove }) {
                                 path={row.path}
                                 width={Math.max(0, width - row.name.length - 5)}
                                 muted
-                                color={palette.orange}
+                                color={theme.highlight}
                             />
                         </Box>
                     )}
@@ -733,7 +733,7 @@ function IosProfiles({ dir, inert, onModal }) {
 // A project and its provisioning profiles: › for the one open, its name, in white, and the folder it
 // is in, in orange, with + import on the right; then each profile, by its distribution, when it
 // expires, its devices and the certificate uno keeps that it includes, or that there is none, in
-// orange, with remove on the right, and where it is kept, darker, which a click copies; or that it
+// yellow, with remove on the right, and where it is kept, darker, which a click copies; or that it
 // has none, or no id, which its credentials are kept by.
 function IosProjectRow({ row, certificateName, inert, onImport, onRemove }) {
     const ref = useRef(null)
@@ -755,7 +755,7 @@ function IosProjectRow({ row, certificateName, inert, onImport, onRemove }) {
                                 path={row.path}
                                 width={Math.max(0, width - row.name.length - 5)}
                                 muted
-                                color={palette.orange}
+                                color={theme.highlight}
                             />
                         </Box>
                     )}

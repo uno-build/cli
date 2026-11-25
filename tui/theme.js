@@ -17,8 +17,9 @@ export const palette = {
     electric: "#2321FF",
     magenta: "#E420FF",
     mist: "#E3E4FD",
-    // Not of the design system: the folders of the projects, and for now the warnings too.
+    // Not of the design system: the highlight, and the warnings.
     orange: "#FBC366",
+    yellow: "#FFEA3D",
 }
 
 export const theme = {
@@ -41,6 +42,9 @@ export const theme = {
         default: "#2A2A3A",
         strong: "#3A3A4E",
     },
+    // What stands out without being a status: the folders of the projects, the URLs, and what goes on,
+    // like Stopping… or Building….
+    highlight: palette.orange,
     // In dark mode the brand inverts: #8080FD fill with a dark label (5.6:1). Never white on #8080FD.
     brand: {
         text: palette.brand[400],
@@ -54,8 +58,7 @@ export const theme = {
         success: "#5BE0A6",
         // --success-bg, rgba(27, 196, 125, 0.15), over --bg-overlay: a terminal has no alpha.
         successBg: "#213A3B",
-        // The orange of the folders until warnings have a colour of their own.
-        warning: palette.orange,
+        warning: palette.yellow,
         danger: "#FF8A9E",
         info: "#6BD5F5",
     },

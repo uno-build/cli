@@ -120,7 +120,7 @@ export function RecentList({ projects, rows = projects.length, onOpen, onRemove,
                                     </Text>
                                 </Box>
                                 <Box flexGrow={1} flexShrink={1} marginLeft={1}>
-                                    <PathLabel path={project.path} width={pathWidth} dim={!project.found} muted color={project.found ? palette.orange : undefined} />
+                                    <PathLabel path={project.path} width={pathWidth} dim={!project.found} muted color={project.found ? theme.highlight : undefined} />
                                 </Box>
                                 <Box ref={place(removeRefs, project.path)} flexShrink={0}>
                                     <Text color={isHovered && hovered.remove ? theme.status.danger : theme.text.tertiary}>×</Text>

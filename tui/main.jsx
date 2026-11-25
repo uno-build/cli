@@ -425,7 +425,7 @@ function Header({ path, name, note, tab, onTab, onAccount, inert = false }) {
                 </Box>
                 <Box flexShrink={0} gap={2}>
                     {note ? (
-                        <Text color={theme.status.warning}>{note}</Text>
+                        <Text color={theme.highlight}>{note}</Text>
                     ) : (
                         <Button
                             id="account"
@@ -847,7 +847,7 @@ function AccountScreen({ dir, width: columns, height: rows, quitting, onClose })
                         uno
                     </Text>
                     {quitting ? (
-                        <Text color={theme.status.warning}>Closing…</Text>
+                        <Text color={theme.highlight}>Closing…</Text>
                     ) : (
                         <Button
                             id="account-close"
