@@ -197,8 +197,16 @@ const CERTIFICATE_ARG = {
     ask: (args) => certificateOptions(args).length > 0,
 }
 
+// How an iOS build is distributed, as the TUI asks it: App Store first, and without enterprise,
+// which needs an Enterprise team that almost nobody has; --distribution enterprise still takes it.
+const DISTRIBUTION_ARG = {
+    ...BUILD_ARGS.distribution,
+    options: BUILD_ARGS.distribution.options.filter((option) => option.value !== "enterprise"),
+    default: "app-store",
+}
+
 const BUILD_DIALOG_ARGS = Object.fromEntries(
-    Object.entries({ ...BUILD_ARGS, signing: SIGNING_ARG, "certificate-path": CERTIFICATE_ARG }).flatMap(([name, arg]) =>
+    Object.entries({ ...BUILD_ARGS, distribution: DISTRIBUTION_ARG, signing: SIGNING_ARG, "certificate-path": CERTIFICATE_ARG }).flatMap(([name, arg]) =>
         AFTER[name] ? [[name, arg], AFTER[name]] : [[name, arg]],
     ),
 )

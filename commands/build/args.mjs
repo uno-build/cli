@@ -60,20 +60,21 @@ export const ARGS = defineArgs({
         ask: false,
         when: (args) => args.platform === 'ios',
     },
-    // What the profile of a device build lets: development and ad hoc install on the devices
-    // registered in the team, App Store goes to TestFlight and the store, enterprise installs
-    // anywhere, for an Enterprise team.
+    // What the profile of a device build lets: App Store goes to TestFlight and the store, ad hoc
+    // and development install on the devices registered in the team, and enterprise anywhere, for
+    // an Enterprise team, which the TUI does not offer. Development by default, the only one that
+    // needs no credentials, with the team of Xcode; the TUI starts on App Store.
     distribution: {
         badge: 'for',
         description: 'How will it be distributed?',
         options: [
+            { value: 'app-store', label: 'App Store', hint: '(TestFlight and the store)' },
+            { value: 'ad-hoc', label: 'Ad hoc', hint: '(devices registered in the team)' },
             {
                 value: 'development',
                 label: 'Development',
                 hint: '(devices of the team, debuggable)',
             },
-            { value: 'ad-hoc', label: 'Ad hoc', hint: '(devices registered in the team)' },
-            { value: 'app-store', label: 'App Store', hint: '(TestFlight and the store)' },
             { value: 'enterprise', label: 'Enterprise', hint: '(any device, Enterprise teams)' },
         ],
         default: 'development',
