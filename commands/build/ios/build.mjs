@@ -34,7 +34,13 @@
 //                                    [--team <id> [--device <udid>]
 //                                     | --identity <name> | --identity-p12 <file> | --managed [--certificate-path <kept .p12>] | --unsigned]
 //                                    [--profile <file>]
+//                                    [--build-number <n>]
 //                                    [--config <file>]
+//
+// The app has the version and the build number of uno.config.json, its version and buildNumber,
+// which the resources phase writes (see xcode.mjs); --build-number gives another build number, as
+// a build setting of xcodebuild, UNO_BUILD_NUMBER, which that phase reads. The result has both, as
+// the app has them.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -42,9 +48,10 @@ import path from 'node:path'
 import process from 'node:process'
 import { spawn } from 'node:child_process'
 import { parseArgs } from 'node:util'
-import { CommandError, fail, run, step } from '../../../lib/output.js'
+import { CommandError, emit, fail, run, step } from '../../../lib/output.js'
 import { loadUnoConfig } from '../../bundle/config.mjs'
 import { DISTRIBUTIONS, projectBundleId } from '../../../lib/apple.js'
+import { buildNumberOf, checkBuildNumber } from '../../../lib/build-number.js'
 import { projectId } from '../../../lib/credentials.js'
 import { signingFor } from './credentials.mjs'
 import { signApp } from './sign.mjs'
@@ -52,7 +59,7 @@ import { exec as execIn, prepare, writeXcodeEnv } from './xcode.mjs'
 
 const cwd = process.cwd()
 const USAGE =
-    'Usage: node commands/build/ios/build.mjs [--target device|simulator] [--configuration release|debug] [--distribution development|ad-hoc|app-store|enterprise] [--team <id> [--device <udid>] | --identity <name> | --identity-p12 <file> | --managed [--certificate-path <kept .p12>] | --unsigned] [--profile <file>] [--config <file>]'
+    'Usage: node commands/build/ios/build.mjs [--target device|simulator] [--configuration release|debug] [--distribution development|ad-hoc|app-store|enterprise] [--team <id> [--device <udid>] | --identity <name> | --identity-p12 <file> | --managed [--certificate-path <kept .p12>] | --unsigned] [--profile <file>] [--build-number <n>] [--config <file>]'
 // Tools run in the project root.
 const exec = (command, args) => execIn(command, args, { cwd })
 const SOURCES_DIR = path.join(cwd, 'platforms/ios')
@@ -72,6 +79,11 @@ const TARGETS = {
         destination: 'generic/platform=iOS',
         slice: 'ios-arm64',
     },
+}
+
+// A key of the Info.plist of an app, as it is.
+function infoPlist(app_path, key) {
+    return exec('plutil', ['-extract', key, 'raw', path.join(app_path, 'Info.plist')])
 }
 
 // An error line of xcodebuild, as the errors of an event: { text, file, line, column } when it
@@ -262,6 +274,7 @@ async function buildApp(uno_config, options, build_dir, signing) {
                 // Prepare ran above, and the resources phase reads the same config.
                 'UNO_SKIP_PREPARE=YES',
                 `UNO_CONFIG=${path.resolve(cwd, options.config)}`,
+                ...(options['build-number'] ? [`UNO_BUILD_NUMBER=${options['build-number']}`] : []),
                 // Strips the debug symbols from a release app, after Xcode keeps them in its dSYM.
                 ...(options.configuration === 'release' ? ['DEPLOYMENT_POSTPROCESSING=YES'] : []),
                 // The simulator of this Mac runs its own architecture only.
@@ -423,10 +436,22 @@ function parseOptions() {
                 managed: { type: 'boolean' },
                 'certificate-path': { type: 'string' },
                 unsigned: { type: 'boolean' },
+                'build-number': { type: 'string' },
             },
         }).values
     } catch (error) {
         usageError(error.message)
+    }
+    if (options['build-number'] !== undefined) {
+        const valid = checkBuildNumber(options['build-number'])
+        if (valid !== true) {
+            fail(valid, {
+                code: 'invalid_arg',
+                exitCode: 2,
+                arg: 'build-number',
+                value: options['build-number'],
+            })
+        }
     }
     const invalid = (name, values) =>
         fail(`Invalid ${name}: ${options[name]} (options: ${values.join(', ')})`, {
@@ -515,11 +540,22 @@ async function main() {
     writeXcodeEnv(cwd)
     // The bundle goes first: it is quick and finds the errors in the code before a download.
     await prepare(cwd, uno_config)
+    const build_number = buildNumberOf(uno_config, options['build-number'])
+    // An upload to App Store Connect takes a build number once: without one of its own, the build
+    // goes with the one of the Xcode project, which an earlier upload may have taken.
+    if (options.distribution === 'app-store' && build_number === undefined) {
+        emit('warn', {
+            text: 'There is no buildNumber in uno.config.json: the build goes with the one of the Xcode project, which App Store Connect takes once.',
+            hint: 'Add "buildNumber": 1 to uno.config.json, and make it greater for each upload, or pass --build-number.',
+        })
+    }
     const built = await buildApp(uno_config, options, build_dir, signing)
     return {
         platform: 'ios',
         target: options.target,
         configuration: options.configuration,
+        version: await infoPlist(built.app, 'CFBundleShortVersionString'),
+        buildNumber: await infoPlist(built.app, 'CFBundleVersion'),
         ...(options.target === 'device' && !options.unsigned
             ? { distribution: options.distribution }
             : {}),

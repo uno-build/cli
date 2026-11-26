@@ -1,5 +1,6 @@
 // Reads uno.config.json and turns it into the options of `uno bundle`.
 import path from 'node:path'
+import { MAX_BUILD_NUMBER, checkBuildNumber } from '../../lib/build-number.js'
 import { fail, loadJsonConfig } from './shared.mjs'
 
 // uno.config.json says something it cannot: an invalid_config error.
@@ -85,6 +86,15 @@ export function loadUnoConfig(cwd, config_path = 'uno.config.json') {
     }
     if (typeof uno_config.dist !== 'string' || uno_config.dist.length === 0) {
         invalidConfig('`uno.config.json` must define a non-empty string `dist`.')
+    }
+    if (
+        uno_config.buildNumber !== undefined &&
+        (typeof uno_config.buildNumber !== 'number' ||
+            checkBuildNumber(uno_config.buildNumber) !== true)
+    ) {
+        invalidConfig(
+            `\`uno.config.json\` must define \`buildNumber\` as a whole number from 1 to ${MAX_BUILD_NUMBER}, greater for each upload to the stores: ${JSON.stringify(uno_config.buildNumber)}`,
+        )
     }
 
     return uno_config

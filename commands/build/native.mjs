@@ -9,6 +9,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import semver from 'semver'
 import { CommandError, emit, fail, forward, step } from '../../lib/output.js'
 import { hermesBytecodePath, resolveBundleArgs } from '../bundle/config.mjs'
 
@@ -49,6 +50,11 @@ export function homePath(file) {
     return file.startsWith(`${home}${path.sep}`) ? `~${file.slice(home.length)}` : file
 }
 
+// The version of @uno.build/runtime installed in the project, whose runtime the native builds
+// download: it is the one whose code the bundle takes, so the two always match. It must meet the
+// range package.json declares, or node_modules is not what the project asks for, as with an
+// npm link or an install that is out of date, and the build fails rather than use it unnoticed.
+// A range that is not of versions, like file: or a git URL, is not checked.
 export function readRuntimeVersion(root) {
     const package_json_path = path.join(root, 'node_modules/@uno.build/runtime/package.json')
     if (!existsSync(package_json_path)) {
@@ -57,7 +63,36 @@ export function readRuntimeVersion(root) {
             hint: 'Run `npm install` first.',
         })
     }
-    return JSON.parse(readFileSync(package_json_path, 'utf8')).version
+    const { version } = JSON.parse(readFileSync(package_json_path, 'utf8'))
+    const range = declaredRange(root, '@uno.build/runtime')
+    if (
+        range !== undefined &&
+        semver.validRange(range) &&
+        !semver.satisfies(version, range, { includePrerelease: true })
+    ) {
+        fail(
+            `@uno.build/runtime ${version} is installed, but package.json asks for ${range}.`,
+            {
+                code: 'runtime_version_mismatch',
+                installed: version,
+                range,
+                hint: `Run \`npm install\` to install a version of ${range}, or change it in package.json. If @uno.build/runtime is linked with \`npm link\`, run \`npm unlink @uno.build/runtime\` first.`,
+            },
+        )
+    }
+    return version
+}
+
+// The range the package.json of the project declares for a package, in any of its dependencies.
+function declaredRange(root, name) {
+    const package_json_path = path.join(root, 'package.json')
+    if (!existsSync(package_json_path)) return undefined
+    const package_json = JSON.parse(readFileSync(package_json_path, 'utf8'))
+    for (const field of ['dependencies', 'devDependencies', 'optionalDependencies']) {
+        const range = package_json[field]?.[name]
+        if (typeof range === 'string') return range
+    }
+    return undefined
 }
 
 // The path, relative to the root, of the native bundle the app loads: the bytecode with Hermes.

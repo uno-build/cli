@@ -8,7 +8,7 @@
 //                  [--team <id|name> | --identity <name|sha1> | --identity-p12 <file>]
 //                  [--profile <file>]
 //                  [--release [--format apk|aab] [--keystore <file> | --unsigned]]
-//                  [--config <file>]
+//                  [--build-number <n>] [--config <file>]
 //
 // An iOS build is for devices, unless --target simulator, which is for CI, like tests on a simulator:
 // uno run makes its own. A device build of iOS is for the distribution of --distribution, and goes with its .ipa. It is signed
@@ -19,7 +19,8 @@
 // debug APK, or with --release a release APK or AAB, signed as --signing says: with the keystore of the
 // project (uno credentials), the default, with the one of --keystore, whose password is
 // UNO_KEYSTORE_PASSWORD or its .password file, or unsigned, with --unsigned too. A build makes no
-// credentials: a missing one fails before compiling.
+// credentials: a missing one fails before compiling. The build number of an iOS or Android build,
+// which the stores take once for each upload, is buildNumber of uno.config.json, or --build-number.
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseFlags, resolveArgs, run } from '../lib/args.js'

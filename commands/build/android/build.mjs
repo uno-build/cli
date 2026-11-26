@@ -1,6 +1,10 @@
 // Builds the app for Android with Gradle, from the project of platforms/android, into <dist>/build/android: a debug APK
 // for the emulator and devices, with arm64-v8a, armeabi-v7a and x86_64. "uno build --platform android" runs it. Its result is
-// { platform, apk | aab, variant, format, signing, keystore, abi, log }.
+// { platform, apk | aab, variant, format, signing, keystore, abi, version, buildNumber, log }.
+//
+// The app has the version and the build number of uno.config.json, its version and buildNumber, as versionName and
+// versionCode, which app/build.gradle reads; --build-number gives another build number, which Gradle gets as
+// -Puno.buildNumber. Google Play takes each versionCode once for an app (see lib/build-number.js).
 //
 // With --release, the build is a release one instead, not debuggable: an APK, <project>-release.apk, or with
 // --format aab the bundle that Google Play takes, <project>-release.aab. sign.mjs signs it after Gradle, with the key of
@@ -22,14 +26,15 @@
 // Usage: node commands/build/android/build.mjs [--release [--format apk|aab]
 //                                               [--keystore <file> | --unsigned]]
 //                                              [--abi arm64-v8a|armeabi-v7a|x86_64] [--config <file>]
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { cp, mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { spawn } from 'node:child_process'
 import { parseArgs } from 'node:util'
+import { buildNumberOf, checkBuildNumber } from '../../../lib/build-number.js'
 import { projectId } from '../../../lib/credentials.js'
-import { CommandError, fail, run, step } from '../../../lib/output.js'
+import { CommandError, emit, fail, run, step } from '../../../lib/output.js'
 import { loadUnoConfig } from '../../bundle/config.mjs'
 import { bundleNative, ensureRuntime, exec, homePath, readRuntimeVersion } from '../native.mjs'
 import { androidSdk } from './sdk.mjs'
@@ -37,7 +42,7 @@ import { releaseKey, signAab, signApk } from './sign.mjs'
 
 const cwd = process.cwd()
 const USAGE =
-    'Usage: node commands/build/android/build.mjs [--release [--format apk|aab] [--keystore <file> | --unsigned]] [--abi arm64-v8a|armeabi-v7a|x86_64] [--config <file>]'
+    'Usage: node commands/build/android/build.mjs [--release [--format apk|aab] [--keystore <file> | --unsigned]] [--abi arm64-v8a|armeabi-v7a|x86_64] [--build-number <n>] [--config <file>]'
 const FORMATS = ['apk', 'aab']
 const PROJECT_DIR = path.join(cwd, 'platforms/android')
 
@@ -90,6 +95,20 @@ function gradle(args, sdk, log_path) {
     })
 }
 
+// A project made before uno took the build number has versionCode = 1 in its app/build.gradle,
+// which Gradle builds with whatever the build number: it fails instead of going to Google Play
+// with one it has taken.
+function checkBuildGradle(build_number) {
+    if (build_number === undefined) return
+    const gradle_path = path.join(PROJECT_DIR, 'app/build.gradle')
+    if (!existsSync(gradle_path) || readFileSync(gradle_path, 'utf8').includes('uno.buildNumber'))
+        return
+    fail(`${path.relative(cwd, gradle_path)} does not take the build number of uno.config.json.`, {
+        code: 'outdated_project',
+        hint: "In its defaultConfig, replace `versionCode = 1` with `versionCode = (providers.gradleProperty('uno.buildNumber').getOrNull() ?: config.buildNumber ?: 1) as Integer`.",
+    })
+}
+
 function usageError(message) {
     fail(message, { code: 'usage', exitCode: 2, hint: USAGE })
 }
@@ -106,10 +125,22 @@ function parseOptions() {
                 unsigned: { type: 'boolean', default: false },
                 abi: { type: 'string' },
                 config: { type: 'string', default: 'uno.config.json' },
+                'build-number': { type: 'string' },
             },
         }).values
     } catch (error) {
         usageError(error.message)
+    }
+    if (options['build-number'] !== undefined) {
+        const valid = checkBuildNumber(options['build-number'])
+        if (valid !== true) {
+            fail(valid, {
+                code: 'invalid_arg',
+                exitCode: 2,
+                arg: 'build-number',
+                value: options['build-number'],
+            })
+        }
     }
     if (!FORMATS.includes(options.format)) {
         fail(`Invalid format: ${options.format} (options: ${FORMATS.join(', ')})`, {
@@ -142,6 +173,16 @@ async function main() {
     }
 
     const uno_config = loadUnoConfig(cwd, options.config)
+    const build_number = buildNumberOf(uno_config, options['build-number'])
+    checkBuildGradle(build_number)
+    // Google Play takes a versionCode once: without one of its own, the build goes with 1, which
+    // the first upload takes.
+    if (options.release && build_number === undefined) {
+        emit('warn', {
+            text: 'There is no buildNumber in uno.config.json: the build goes with versionCode 1, which Google Play takes once.',
+            hint: 'Add "buildNumber": 1 to uno.config.json, and make it greater for each upload, or pass --build-number.',
+        })
+    }
     const sdk = androidSdk()
     const build_dir = path.join(cwd, uno_config.dist, options.abi ? 'run/android' : 'build/android')
     await mkdir(build_dir, { recursive: true })
@@ -169,6 +210,7 @@ async function main() {
                 '--console=plain',
                 `-Puno.config=${path.resolve(cwd, options.config)}`,
                 ...(options.abi ? [`-Puno.abi=${options.abi}`] : []),
+                ...(build_number !== undefined ? [`-Puno.buildNumber=${build_number}`] : []),
             ],
             sdk,
             log_path,
@@ -206,6 +248,9 @@ async function main() {
         signing: !options.release ? 'debug' : key ? 'keystore' : 'unsigned',
         ...(key ? { keystore: homePath(key.keystore) } : {}),
         abi: options.abi ?? null,
+        // What app/build.gradle makes them.
+        version: uno_config.version ?? '0.1.0',
+        buildNumber: String(build_number ?? 1),
         log: log_path,
     }
 }

@@ -5,7 +5,7 @@
 //   prepare    Before compiling: bundles the code and links platforms/ios/uno.xcframework to the
 //              runtime of @uno.build/runtime, which the project compiles and links with.
 //   resources  After the resources of Xcode: copies the config, the assets and the bundle into the
-//              app, writes the version of uno.config.json and the launch orientations into its
+//              app, writes the version and the build number of uno.config.json and the launch orientations into its
 //              Info.plist, and embeds uno.framework, signed with the identity Xcode signs the app
 //              with.
 //
@@ -14,9 +14,9 @@
 // UNO_FRAMEWORK_SLICE, a build setting for each SDK, and this phase embeds it, as CocoaPods does.
 //
 // Xcode gives the phases its build settings as variables of their environment: SRCROOT, the
-// folder of the project, and where the app goes. Two are uno's own, which xcodebuild can set:
-// UNO_CONFIG names another config than uno.config.json, as --config does, and UNO_SKIP_PREPARE=YES
-// skips prepare. "uno build --platform ios" (build/ios/build.mjs) runs prepare itself, with its steps as its
+// folder of the project, and where the app goes. Three are uno's own, which xcodebuild can set:
+// UNO_CONFIG names another config than uno.config.json, as --config does, UNO_BUILD_NUMBER another
+// build number, as --build-number does, and UNO_SKIP_PREPARE=YES skips prepare. "uno build --platform ios" (build/ios/build.mjs) runs prepare itself, with its steps as its
 // own events, before it runs xcodebuild, and imports it from here.
 //
 // As a build phase it prints for Xcode, not NDJSON: Xcode shows the lines that start with error:
@@ -37,6 +37,7 @@ import process from 'node:process'
 import { Writable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { fail, parseEvent, run, setOutput } from '../../../lib/output.js'
+import { buildNumberOf, checkBuildNumber } from '../../../lib/build-number.js'
 import { loadUnoConfig } from '../../bundle/config.mjs'
 import {
     bundleNative,
@@ -108,6 +109,19 @@ function appVersion(uno_config) {
     return version
 }
 
+// The build number of the app, CFBundleVersion, which App Store Connect takes once for each app:
+// UNO_BUILD_NUMBER, the build setting of --build-number of uno build, else buildNumber of
+// uno.config.json (see lib/build-number.js). Without either, the app keeps CURRENT_PROJECT_VERSION
+// of the Xcode project.
+function appBuildNumber(uno_config) {
+    const flag = process.env.UNO_BUILD_NUMBER
+    if (flag) {
+        const valid = checkBuildNumber(flag)
+        if (valid !== true) fail(`UNO_BUILD_NUMBER: ${valid}`, { code: 'invalid_arg' })
+    }
+    return buildNumberOf(uno_config, flag)
+}
+
 // The name of the app under its icon, CFBundleDisplayName, from the title of uno.config.json, which
 // is where it is changed. Without one, the app keeps CFBundleName, the name it was created with.
 function appName(uno_config) {
@@ -120,12 +134,13 @@ function appName(uno_config) {
 }
 
 // Copies into the app the resources the runtime reads from its bundle, the config, the assets and
-// the native bundle, and writes into its Info.plist the title and the version of uno.config.json,
-// the launch orientations, and whether it needs the whole screen on iPad.
+// the native bundle, and writes into its Info.plist the title, the version and the build number of
+// uno.config.json, the launch orientations, and whether it needs the whole screen on iPad.
 async function copyUnoResources(root, { config_path, uno_config, bundle_path, app_path }) {
     const orientations = launchOrientations(uno_config)
     const name = appName(uno_config)
     const version = appVersion(uno_config)
+    const build_number = appBuildNumber(uno_config)
     // The runtime reads it as uno.config.json, whatever the name of the file given with --config.
     await cp(path.resolve(root, config_path), path.join(app_path, 'uno.config.json'))
     // A project without its assets folder yet builds without one.
@@ -155,6 +170,15 @@ async function copyUnoResources(root, { config_path, uno_config, bundle_path, ap
             'CFBundleShortVersionString',
             '-string',
             version,
+            path.join(app_path, 'Info.plist'),
+        ])
+    }
+    if (build_number !== undefined) {
+        await exec('plutil', [
+            '-replace',
+            'CFBundleVersion',
+            '-string',
+            String(build_number),
             path.join(app_path, 'Info.plist'),
         ])
     }

@@ -718,7 +718,7 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
                     overflow="hidden"
                 >
                     {/* What runs, on the left, and the log of the one selected in it on the right,
-                        with a line between them. + run is in line with the dots of the list. */}
+                        with a line between them. + Run is in line with the rows of the list. */}
                     <Box width={SIDE_COLUMN} flexShrink={0} flexDirection="column" gap={1}>
                         <DeviceList
                             targets={targets}
@@ -728,7 +728,7 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
                             onStart={(key) => runner.start(runner.targets.get(key))}
                             inert={inert}
                         />
-                        <Box paddingLeft={1}>
+                        <Box>
                             <Button
                                 id="run"
                                 label="+ Run"
@@ -772,7 +772,7 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
                             statuses={BUILD_STATUS}
                             inert={inert}
                         />
-                        <Box paddingLeft={1}>
+                        <Box>
                             <Button
                                 id="build"
                                 label="+ Build"
