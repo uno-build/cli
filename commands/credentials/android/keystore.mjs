@@ -1,8 +1,9 @@
 // The upload key of a project, which signs its release builds of Android (see build/android/sign.mjs), kept in
 // ~/.uno/credentials/projects/<id>/android (see lib/credentials.js): made with keytool of the JDK, or imported from a
-// keystore the user has, as PKCS12 with that one key, and with what it says of it in upload.json, so that nothing else
-// has to open it: its alias, its password, the SHA-1 and SHA-256 fingerprints of its certificate, which Google Play,
-// Firebase and Google Sign-In ask for, and when it expires.
+// keystore the user has, as PKCS12 with that one key, named upload, and with what it says of it in upload.json, so that
+// nothing else has to open it: its password, the SHA-1 and SHA-256 fingerprints of its certificate, which Google Play,
+// Firebase and Google Sign-In ask for, and when it expires. A keystore is of one project: one with several keys is not
+// imported.
 //
 // None is ever written over: a project that has one fails with credentials_exist, and the one removed is gone.
 // Passwords never go on a command line: keytool reads them from the environment.
@@ -17,12 +18,15 @@ import { readProjects } from '../../../lib/projects.js'
 import {
     PASSWORD_VAR,
     jdkTool,
-    keystoreAliases,
+    onlyKey,
     keystoreOpens,
     keystorePassword,
     runTool,
 } from '../../build/android/sign.mjs'
 import { homePath } from '../../build/native.mjs'
+
+// The name of the key of the keystore of a project, which only the tools that sign take.
+const ALIAS = 'upload'
 
 // The variable keytool reads the password of the key of an imported keystore from, when it is not the one of the
 // keystore.
@@ -49,7 +53,7 @@ function distinguishedName(title) {
 }
 
 // The fingerprints of the certificate of a key, and when it expires.
-async function certificateOf(keystore, alias, password) {
+async function certificateOf(keystore, password) {
     const pem = await runTool(
         jdkTool('keytool'),
         [
@@ -59,7 +63,7 @@ async function certificateOf(keystore, alias, password) {
             '-keystore',
             keystore,
             '-alias',
-            alias,
+            ALIAS,
             '-storepass:env',
             PASSWORD_VAR,
         ],
@@ -74,19 +78,16 @@ async function certificateOf(keystore, alias, password) {
 }
 
 // Writes upload.json next to the keystore, private like it, and returns the result of create and import.
-async function save(id, title, { keystore, info }, alias, password) {
+async function save(id, title, { keystore, info }, password) {
     await chmod(keystore, 0o600)
-    const certificate = await certificateOf(keystore, alias, password)
+    const certificate = await certificateOf(keystore, password)
     const created = new Date().toISOString()
-    await writePrivate(
-        info,
-        `${JSON.stringify({ alias, password, ...certificate, created }, null, 4)}\n`,
-    )
+    await writePrivate(info, `${JSON.stringify({ password, ...certificate, created }, null, 4)}\n`)
     emit('warn', {
         text: `The keystore of ${title ?? id} is in ${homePath(keystore)}, with its password in ${path.basename(info)}.`,
         hint: 'Keep a copy of both: the builds signed with this key can only be updated with it.',
     })
-    return { id, ...(title ? { title } : {}), file: keystore, alias, ...certificate }
+    return { id, ...(title ? { title } : {}), file: keystore, ...certificate }
 }
 
 // Makes the upload key of a project: RSA of 2048 bits, valid for 10000 days, as Google Play asks, with a random
@@ -106,7 +107,7 @@ export async function createKeystore(id, title) {
             '-storetype',
             'PKCS12',
             '-alias',
-            'upload',
+            ALIAS,
             '-keyalg',
             'RSA',
             '-keysize',
@@ -122,13 +123,13 @@ export async function createKeystore(id, title) {
         ],
         password,
     )
-    return save(id, title, project, 'upload', password)
+    return save(id, title, project, password)
 }
 
-// Imports the key of a keystore the user has as the upload key of a project, into a PKCS12 keystore of its own, with
+// Imports the only key of a keystore the user has as the upload key of a project, into a PKCS12 keystore of its own, with
 // the password of the keystore, which is UNO_KEYSTORE_PASSWORD or the .password file next to it. The password of the
 // key is UNO_KEY_PASSWORD, when it is not that one. The certificate, and so the key Google Play knows, stays the same.
-export async function importKeystore(id, title, file, alias_given) {
+export async function importKeystore(id, title, file) {
     failIfExists(id)
     const source = path.resolve(file)
     const password = keystorePassword(source)
@@ -144,21 +145,7 @@ export async function importKeystore(id, title, file, alias_given) {
             hint: 'Give it in UNO_KEYSTORE_PASSWORD, or in a .password file next to the keystore.',
         })
     }
-    const aliases = await keystoreAliases(source, password)
-    const alias = alias_given || (aliases.length === 1 ? aliases[0] : undefined)
-    if (!alias || !aliases.includes(alias)) {
-        fail(
-            alias
-                ? `The keystore ${file} has no key ${alias}.`
-                : `The keystore ${file} has ${aliases.length} keys: say which with --alias.`,
-            {
-                code: 'invalid_arg',
-                exitCode: 2,
-                arg: 'alias',
-                options: aliases.map((value) => ({ value })),
-            },
-        )
-    }
+    const alias = await onlyKey(source, password, 'file')
     const project = files(id)
     await mkdir(project.dir, { recursive: true, mode: 0o700 })
     try {
@@ -183,20 +170,20 @@ export async function importKeystore(id, title, file, alias_given) {
                 '-deststorepass:env',
                 PASSWORD_VAR,
                 '-destalias',
-                alias,
+                ALIAS,
             ],
             password,
             { [KEY_PASSWORD_VAR]: process.env.UNO_KEY_PASSWORD ?? password },
         )
     } catch (error) {
         await rm(project.keystore, { force: true })
-        fail(`The key ${alias} of ${file} could not be imported.`, {
+        fail(`The key of ${file} could not be imported.`, {
             code: 'invalid_credentials',
             hint: 'When the password of the key is not the one of the keystore, give it in UNO_KEY_PASSWORD.',
             ...(error.details?.output ? { output: error.details.output } : {}),
         })
     }
-    return save(id, title, project, alias, password)
+    return save(id, title, project, password)
 }
 
 // The upload keys kept, of the ids given, or of every project: each with its project as projects.json knows it, its
@@ -222,7 +209,6 @@ export function listKeystores(ids) {
                 ...(title ? { title } : {}),
                 paths,
                 file: saved.keystore,
-                alias: saved.alias,
                 sha1: saved.sha1,
                 sha256: saved.sha256,
                 expires: saved.expires,

@@ -17,8 +17,10 @@
 // <App>.ipa, the app in Payload/ zipped, which installs or uploads as it is. It is signed in one of
 // these ways:
 //   --team       Xcode signs, with the account of the team in Xcode → Settings → Accounts, which
-//                may be a free one. It creates what it needs, and registers the device of
-//                --device. For uno run on a device, and development builds only.
+//                may be a free one for development. It creates what it needs, and registers the
+//                device of --device. A development build is built as it is; one for another
+//                distribution, which takes a paid team, is archived and exported for it, as
+//                Organizer does, which signs it with a distribution certificate and profile.
 //   --identity   Xcode builds unsigned, and sign.mjs signs with the identity of the keychain, or
 //   --identity-p12  of a .p12, and the profile that credentials.mjs finds: --profile, or the one
 //   --managed    kept for the project. --managed signs with a certificate uno keeps instead: the one of
@@ -33,7 +35,7 @@
 //                                     | --identity <name> | --identity-p12 <file> | --managed [--certificate-path <kept .p12>] | --unsigned]
 //                                    [--profile <file>]
 //                                    [--config <file>]
-import { existsSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -135,6 +137,42 @@ function signingArgs(options) {
     ]
 }
 
+// The method of the export options of xcodebuild -exportArchive for each distribution.
+const EXPORT_METHODS = {
+    development: 'debugging',
+    'ad-hoc': 'release-testing',
+    'app-store': 'app-store-connect',
+    enterprise: 'enterprise',
+}
+
+// Whether Xcode archives and exports the build for its distribution: when it signs one that is not
+// for development, which xcodebuild build cannot.
+const exports = (options) =>
+    options.target === 'device' && Boolean(options.team) && options.distribution !== 'development'
+
+// The export options of a distribution, signed by Xcode with the team: the build number stays the
+// one of the project, and the export stays here, not uploaded.
+function exportOptions(options) {
+    const entries = {
+        method: EXPORT_METHODS[options.distribution],
+        signingStyle: 'automatic',
+        teamID: options.team,
+        destination: 'export',
+        ...(options.distribution === 'app-store' ? { manageAppVersionAndBuildNumber: false } : {}),
+    }
+    const value = (v) => (typeof v === 'boolean' ? `<${v}/>` : `<string>${v}</string>`)
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+${Object.entries(entries)
+    .map(([key, v]) => `    <key>${key}</key>\n    ${value(v)}`)
+    .join('\n')}
+</dict>
+</plist>
+`
+}
+
 // The app Xcode built in its products folder: the newest one, since an app of an earlier name of
 // the project stays there. Its name is the one of the project, which Xcode gives the app.
 function builtApp(products_dir) {
@@ -200,6 +238,10 @@ async function buildApp(uno_config, options, build_dir, signing) {
         ...(options.team ? [`team ${options.team}`] : []),
         ...(options.unsigned ? ['unsigned'] : []),
     ]
+    // A distribution Xcode signs is archived, into a folder of its own, and exported from there.
+    const archive_dir = path.join(cwd, uno_config.dist, 'build/ios/archive')
+    const archive_path = path.join(archive_dir, 'App.xcarchive')
+    if (exports(options)) await rm(archive_dir, { recursive: true, force: true })
     await step(`Compiling with Xcode (${details.join(', ')})`, () =>
         xcodebuild(
             [
@@ -216,7 +258,7 @@ async function buildApp(uno_config, options, build_dir, signing) {
                 options.device ? `id=${options.device}` : target_options.destination,
                 '-derivedDataPath',
                 derived_dir,
-                'build',
+                ...(exports(options) ? ['archive', '-archivePath', archive_path] : ['build']),
                 // Prepare ran above, and the resources phase reads the same config.
                 'UNO_SKIP_PREPARE=YES',
                 `UNO_CONFIG=${path.resolve(cwd, options.config)}`,
@@ -236,15 +278,18 @@ async function buildApp(uno_config, options, build_dir, signing) {
     // one of the app, which Xcode makes, and the one of the framework, when the release has one.
     // The ones of an earlier build are replaced, and its .ipa goes, which this one may not make; any
     // other file of the folder stays as it is, like one renamed to keep it.
-    const products_dir = path.join(
-        derived_dir,
-        'Build/Products',
-        `${configuration}-${target_options.sdk}`,
-    )
+    const products_dir = exports(options)
+        ? path.join(archive_path, 'Products/Applications')
+        : path.join(derived_dir, 'Build/Products', `${configuration}-${target_options.sdk}`)
     const app = builtApp(products_dir)
     const app_path = path.join(build_dir, app)
     const dsyms = [
-        [path.join(products_dir, `${app}.dSYM`), `${app}.dSYM`],
+        [
+            exports(options)
+                ? path.join(archive_path, 'dSYMs', `${app}.dSYM`)
+                : path.join(products_dir, `${app}.dSYM`),
+            `${app}.dSYM`,
+        ],
         [
             path.join(
                 SOURCES_DIR,
@@ -258,13 +303,22 @@ async function buildApp(uno_config, options, build_dir, signing) {
     for (const file of [app, app.replace(/\.app$/, '.ipa'), ...dsyms.map(([, name]) => name)]) {
         await rm(path.join(build_dir, file), { recursive: true, force: true })
     }
-    await cp(path.join(products_dir, app), app_path, { recursive: true })
     const copied = []
     for (const [from, file] of dsyms) {
         if (!existsSync(from)) continue
         await cp(from, path.join(build_dir, file), { recursive: true })
         copied.push(path.join(build_dir, file))
     }
+
+    if (exports(options)) {
+        // Xcode signs the archive for development, and the export again for its distribution: the
+        // app is the one of the .ipa it exports.
+        const ipa = await step(`Exporting for ${options.distribution} with Xcode`, () =>
+            exportArchive(archive_path, archive_dir, options, build_dir, app),
+        )
+        return { app: app_path, ipa, dsyms: copied, log: log_path }
+    }
+    await cp(path.join(products_dir, app), app_path, { recursive: true })
 
     if (signing) {
         await step(`Signing (${signing.signer.label}, ${signing.profile.name})`, () =>
@@ -277,6 +331,74 @@ async function buildApp(uno_config, options, build_dir, signing) {
             ? await step('Packing the .ipa', () => packIpa(app_path))
             : undefined
     return { app: app_path, ...(ipa ? { ipa } : {}), dsyms: copied, log: log_path }
+}
+
+// Exports the archive for the distribution of options, signed by Xcode with the team, which creates
+// the certificate and the profile it needs. The .ipa goes into build_dir, and its app next to it, as
+// <app>; resolves to the path of the .ipa. Its log goes next to that of the archive.
+async function exportArchive(archive_path, archive_dir, options, build_dir, app) {
+    const export_dir = path.join(archive_dir, 'export')
+    const plist_path = path.join(archive_dir, 'ExportOptions.plist')
+    await writeFile(plist_path, exportOptions(options))
+    const log_path = path.join(build_dir, 'xcodebuild-export.log')
+    try {
+        await xcodebuild(
+            [
+                '-exportArchive',
+                '-archivePath',
+                archive_path,
+                '-exportPath',
+                export_dir,
+                '-exportOptionsPlist',
+                plist_path,
+                '-allowProvisioningUpdates',
+            ],
+            log_path,
+        )
+    } catch (error) {
+        throw exportError(error, log_path)
+    }
+    const exported = readdirSync(export_dir).find((file) => file.endsWith('.ipa'))
+    if (!exported) {
+        fail(`Xcode exported no .ipa in ${path.relative(cwd, export_dir)}.`, { code: 'build_failed' })
+    }
+    const ipa_path = path.join(build_dir, app.replace(/\.app$/, '.ipa'))
+    await cp(path.join(export_dir, exported), ipa_path)
+    // The app signed for the distribution, out of the .ipa.
+    const unzip_dir = await mkdtemp(path.join(tmpdir(), 'uno-export-'))
+    try {
+        await exec('ditto', ['-x', '-k', ipa_path, unzip_dir])
+        await cp(path.join(unzip_dir, 'Payload', app), path.join(build_dir, app), {
+            recursive: true,
+            verbatimSymlinks: true,
+        })
+    } finally {
+        await rm(unzip_dir, { recursive: true, force: true })
+    }
+    return ipa_path
+}
+
+// The error of a failed export, with why, when the logs of distribution Xcode keeps say it: its
+// error says little, like "Signing certificate is invalid.", and they say which and what is wrong
+// with it. Their folder goes in logs.
+function exportError(error, log_path) {
+    const logs = /Created bundle at path "([^"]+\.xcdistributionlogs)"/.exec(
+        readFileSync(log_path, 'utf8'),
+    )?.[1]
+    if (!logs || !existsSync(logs)) return error
+    const reasons = readdirSync(logs)
+        .filter((file) => file.endsWith('.log'))
+        .flatMap((file) => readFileSync(path.join(logs, file), 'utf8').split('\n'))
+        .map((line) => /(Signing certificate ".+?".*?is not valid for code signing\..*)$/.exec(line)?.[1])
+        .filter(Boolean)
+    const reason = reasons[0]
+    error.details = { ...error.details, logs }
+    if (reason) {
+        error.message = `${error.message} ${reason}`
+        error.details.hint =
+            'Remove that certificate from the keychain, or import a valid .p12 of the team into it, and build again.'
+    }
+    return error
 }
 
 function usageError(message) {
@@ -352,17 +474,15 @@ function parseOptions() {
     }
     options.distribution ??= 'development'
     if (signer === 'team') {
-        if (options.distribution !== 'development') {
-            usageError(
-                '--team signs development builds only, with the profile Xcode makes. Sign the others with --identity, --identity-p12 or --managed.',
-            )
-        }
         if (options.profile) {
             usageError('--team signs with what Xcode makes: pass it without --profile.')
         }
     }
     if (options['certificate-path'] && signer !== 'managed') {
         usageError('--certificate-path only applies with --managed.')
+    }
+    if (options.device && options.distribution !== 'development') {
+        usageError('--device only applies to development builds: Xcode registers it in the team.')
     }
     if (options.device && signer !== 'team') {
         usageError('--device only applies with --team: Xcode registers it in the team.')

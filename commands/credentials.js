@@ -3,7 +3,7 @@
 // it. "uno credentials --help" lists the options, generated from ARGS.
 //
 // Usage: uno credentials --platform android --type keystore --action create|import|list|remove
-//                        [--file <keystore> [--alias <alias>]] [--id <project id>] [--all] [--config <file>]
+//                        [--file <keystore>] [--id <project id>] [--all] [--config <file>]
 //        uno credentials --platform ios --type certificate --action import|list|remove
 //                        [--file <.p12>] [--certificate-path <kept .p12>]
 //        uno credentials --platform ios --type profile --action import|list|remove
@@ -104,7 +104,7 @@ async function main() {
         }
         case 'import': {
             const { id, title } = project()
-            return importKeystore(id, title, args.file, args.alias)
+            return importKeystore(id, title, args.file)
         }
         case 'list':
             return listKeystores(listed())

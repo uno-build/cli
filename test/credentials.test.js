@@ -85,7 +85,7 @@ describe('uno credentials', () => {
             assert.equal(created.code, 0, JSON.stringify(created.data))
             assert.equal(created.data.id, ID)
             assert.equal(created.data.title, 'My, Game')
-            assert.equal(created.data.alias, 'upload')
+            assert.equal(created.data.alias, undefined)
             assert.match(created.data.sha256, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/)
             assert.ok(created.events.some((event) => event.type === 'warn'))
             for (const file of ['upload.jks', 'upload.json']) {
@@ -135,16 +135,15 @@ describe('uno credentials', () => {
     )
 
     test(
-        'import takes the key of a keystore with its passwords, and keeps its certificate',
+        'import takes the only key of a keystore with its passwords, as upload, and keeps its certificate',
         { skip: !hasKeytool },
         () => {
             const root = project('imported', { id: ID, title: 'Imported' })
-            const source = join(dir, 'mine.jks')
-            for (const alias of ['one', 'two']) {
+            const generate = (file, alias) =>
                 spawnSync('keytool', [
                     '-genkeypair',
                     '-keystore',
-                    source,
+                    file,
                     '-storetype',
                     'JKS',
                     '-alias',
@@ -162,38 +161,42 @@ describe('uno credentials', () => {
                     '-keypass',
                     'key12345',
                 ])
-            }
-            const run = (env, ...flags) =>
-                uno(keystore('--action', 'import', '--file', source, ...flags), { cwd: root, env })
+            const source = join(dir, 'mine.jks')
+            const several = join(dir, 'several.jks')
+            generate(source, 'mine')
+            for (const alias of ['one', 'two']) generate(several, alias)
+            const run = (env, file = source) =>
+                uno(keystore('--action', 'import', '--file', file), { cwd: root, env })
 
             assert.equal(
                 run({ UNO_KEYSTORE_PASSWORD: 'wrong123' }).data.code,
                 'invalid_credentials',
             )
-            const several = run({ UNO_KEYSTORE_PASSWORD: 'store123' })
-            assert.equal(several.data.arg, 'alias')
-            assert.deepEqual(several.data.options, [{ value: 'one' }, { value: 'two' }])
+            const of_several = run({ UNO_KEYSTORE_PASSWORD: 'store123' }, several)
+            assert.equal(of_several.code, 2)
+            assert.equal(of_several.data.arg, 'file')
             assert.equal(
-                run({ UNO_KEYSTORE_PASSWORD: 'store123' }, '--alias', 'two').data.code,
+                run({ UNO_KEYSTORE_PASSWORD: 'store123' }).data.code,
                 'invalid_credentials',
             )
             assert.ok(!existsSync(join(KEYS, 'upload.jks')))
 
-            const imported = run(
-                { UNO_KEYSTORE_PASSWORD: 'store123', UNO_KEY_PASSWORD: 'key12345' },
-                '--alias',
-                'two',
-            )
+            const imported = run({
+                UNO_KEYSTORE_PASSWORD: 'store123',
+                UNO_KEY_PASSWORD: 'key12345',
+            })
             assert.equal(imported.code, 0, JSON.stringify(imported.data))
-            const original = spawnSync(
-                'keytool',
-                ['-list', '-v', '-keystore', source, '-alias', 'two', '-storepass', 'store123'],
-                {
+            assert.equal(imported.data.alias, undefined)
+            const list = (file) =>
+                spawnSync('keytool', ['-list', '-v', '-keystore', file, '-storepass', 'store123'], {
                     encoding: 'utf8',
                     env: { ...process.env, JAVA_TOOL_OPTIONS: '-Duser.language=en' },
-                },
-            ).stdout
-            assert.ok(original.includes(imported.data.sha256))
+                }).stdout
+            assert.ok(list(source).includes(imported.data.sha256))
+            const kept = list(join(KEYS, 'upload.jks'))
+            assert.match(kept, /^Alias name: upload$/m)
+            assert.ok(kept.includes(imported.data.sha256))
+            assert.ok(!('alias' in JSON.parse(readFileSync(join(KEYS, 'upload.json'), 'utf8'))))
             uno(keystore('--action', 'remove', '--id', ID))
         },
     )

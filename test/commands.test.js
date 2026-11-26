@@ -178,7 +178,7 @@ describe('the iOS builder', () => {
             ['--target', 'simulator', '--team', 'T'],
             ['--target', 'device', '--device', 'D', '--identity', 'I'],
             ['--target', 'device', '--identity', 'I', '--managed'],
-            ['--target', 'device', '--team', 'T', '--distribution', 'ad-hoc'],
+            ['--target', 'device', '--team', 'T', '--device', 'D', '--distribution', 'ad-hoc'],
             ['--target', 'device', '--team', 'T', '--profile', 'P'],
             ['--target', 'device', '--unsigned', '--distribution', 'app-store'],
             ['--target', 'device', '--managed', '--device', 'D'],

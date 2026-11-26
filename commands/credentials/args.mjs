@@ -86,13 +86,6 @@ export const ARGS = defineArgs({
         },
         when: doing('import'),
     },
-    // Never asked: the only key of the keystore, unless it has several.
-    alias: {
-        description: 'The key of the keystore, when it has several',
-        default: '',
-        ask: false,
-        when: (args) => args.type === 'keystore' && args.action === 'import',
-    },
     // The certificate to remove, by the path uno keeps it at, which list gives: never one out of
     // ~/.uno/credentials/apple/certificates.
     'certificate-path': {

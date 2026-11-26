@@ -38,31 +38,16 @@ describe('the questions of uno build', () => {
         })
     })
 
-    test('a device build that is not for development is signed by uno, as Xcode cannot', () => {
+    test('a device build that is not for development is signed by uno, unless Xcode is asked to', () => {
         for (const distribution of ['ad-hoc', 'app-store', 'enterprise']) {
-            const args = resolve(
-                '--platform',
-                'ios',
-                '--target',
-                'device',
-                '--distribution',
-                distribution,
-            )
-            assert.equal(args.signing, 'managed', distribution)
-            assert.throws(
-                () =>
-                    resolve(
-                        '--platform',
-                        'ios',
-                        '--target',
-                        'device',
-                        '--distribution',
-                        distribution,
-                        '--signing',
-                        'team',
-                    ),
-                { code: 'invalid_arg' },
-            )
+            const flags = ['--platform', 'ios', '--target', 'device', '--distribution', distribution]
+            assert.equal(resolve(...flags).signing, 'managed', distribution)
+            // --signing team is taken; what may fail after it is the team, by the accounts of Xcode.
+            try {
+                assert.equal(resolve(...flags, '--signing', 'team').signing, 'team')
+            } catch (error) {
+                assert.notEqual(error.arg, 'signing', distribution)
+            }
         }
     })
 

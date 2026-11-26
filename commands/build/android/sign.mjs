@@ -2,10 +2,10 @@
 // after zipalign, and an AAB with jarsigner of the JDK, as Google Play takes it. Signing after Gradle, instead of with a
 // signingConfig of build.gradle, works on every project, also the ones made before.
 //
-// The key is of a keystore: --keystore, with --keystore-alias or its only alias, and its password in
+// The key is the only one of a keystore, as a keystore is of one project: --keystore, with its password in
 // UNO_KEYSTORE_PASSWORD or in a .password file next to it; or else the upload key kept for the project, which uno
-// credentials makes or imports (see lib/credentials.js). It makes no key: a missing one fails with what to do. The password never goes on a command line: the tools read it from the
-// environment.
+// credentials makes or imports (see lib/credentials.js). It makes no key: a missing one fails with what to do. The
+// password never goes on a command line: the tools read it from the environment.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import path from 'node:path'
@@ -157,8 +157,31 @@ export async function keystoreAliases(keystore, password) {
     return [...output.matchAll(/^Alias name: (.+)$/gm)].map(([, alias]) => alias.trim())
 }
 
+// The alias of the only key of a keystore, which the tools that sign take: a keystore is of one project, with one key,
+// so that one with none or several fails, as invalid arg, with what to do.
+export async function onlyKey(keystore, password, arg) {
+    const aliases = await keystoreAliases(keystore, password)
+    if (aliases.length !== 1) {
+        fail(
+            `The keystore ${homePath(keystore)} has ${aliases.length === 0 ? 'no key' : `${aliases.length} keys`}: uno takes a keystore of one key, the one of the project.`,
+            {
+                code: 'invalid_arg',
+                exitCode: 2,
+                arg,
+                ...(aliases.length > 1
+                    ? {
+                          hint: `Take the key of the project to a keystore of its own: keytool -importkeystore -srckeystore ${homePath(keystore)} -srcalias <key> -destkeystore upload.jks -deststoretype PKCS12.`,
+                      }
+                    : {}),
+            },
+        )
+    }
+    return aliases[0]
+}
+
 // The key a release build is signed with, as { keystore, alias, password }: the keystore of --keystore, or else the
 // upload key kept for the project of id (see lib/credentials.js). It makes none: without one, it fails with what to do.
+// The alias is only for the tools that sign: the upload key is always upload, unless an older upload.json says another.
 export async function releaseKey(options, id) {
     if (!options.keystore) {
         const saved = savedKeystore(id)
@@ -168,7 +191,11 @@ export async function releaseKey(options, id) {
                 hint: 'Make one with "uno credentials --platform android --type keystore --action create", or bring yours with --action import --file <keystore>. Or pass --keystore, or build it unsigned with --unsigned.',
             })
         }
-        return { keystore: saved.keystore, alias: saved.alias, password: saved.password }
+        return {
+            keystore: saved.keystore,
+            alias: saved.alias ?? 'upload',
+            password: saved.password,
+        }
     }
     const keystore = path.resolve(options.keystore)
     if (!existsSync(keystore)) {
@@ -185,22 +212,7 @@ export async function releaseKey(options, id) {
             hint: 'Give it in UNO_KEYSTORE_PASSWORD, or in a .password file next to the keystore.',
         })
     }
-    const aliases = await keystoreAliases(keystore, password)
-    const alias = options['keystore-alias'] || (aliases.length === 1 ? aliases[0] : undefined)
-    if (!alias || !aliases.includes(alias)) {
-        fail(
-            alias
-                ? `The keystore ${homePath(keystore)} has no key ${alias}.`
-                : `The keystore ${homePath(keystore)} has ${aliases.length} keys: say which with --keystore-alias.`,
-            {
-                code: 'invalid_arg',
-                exitCode: 2,
-                arg: 'keystore-alias',
-                options: aliases.map((value) => ({ value })),
-            },
-        )
-    }
-    return { keystore, alias, password }
+    return { keystore, alias: await onlyKey(keystore, password, 'keystore'), password }
 }
 
 // Signs an APK into output: zipalign first, which apksigner needs, then the signatures v1 to v3, without the .idsig of

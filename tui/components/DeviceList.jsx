@@ -133,7 +133,7 @@ export function DeviceList({ targets, selected, onSelect, onStop, onStart, statu
                             {status.action && (
                                 <Button
                                     label={status.label}
-                                    variant="link"
+                                    variant="tinted"
                                     focusable={false}
                                     focused={isSelected && button.isFocused}
                                     inert={inert}

@@ -131,7 +131,7 @@ const RESULTS = {
     build: (data, cwd) => [
         line("success", `✔ Built ${shortPath(cwd, data.ipa ?? data.app ?? data.aab ?? data.apk ?? data.dir)}`),
         ...(data.profile ? [line("note", `  Signed with ${data.profile.name} (${data.profile.type})`)] : []),
-        ...(data.keystore ? [line("note", `  Signed with ${data.alias} of ${data.keystore}`)] : []),
+        ...(data.keystore ? [line("note", `  Signed with ${data.keystore}`)] : []),
     ],
     run: (data) => {
         const how = { closed: "The app closed", stopped: "Stopped", timeout: "Timed out", error: "Stopped on an error" }

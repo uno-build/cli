@@ -5,7 +5,6 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineArgs } from '../../lib/args.js'
-import { keystoreOpens, keystorePassword } from './android/sign.mjs'
 import { CONFIG_ARG, signingArgs } from './ios/args.mjs'
 
 // A device build of iOS: one not for the simulator, since the TUI never asks the target, which is a
@@ -20,7 +19,7 @@ const forAndroidRelease = (args) => args.platform === 'android' && args.release
 const signedWith = (way) => (args) => forAndroidRelease(args) && args.signing === way
 const ANDROID_SIGNING = [
     { value: 'project', label: 'Project keystore', hint: '(the one uno keeps for the project)' },
-    { value: 'keystore', label: 'Import keystore', hint: '(a .jks file, and its password)' },
+    { value: 'keystore', label: 'Other keystore', hint: '(the .jks of --keystore, like in CI)' },
     { value: 'unsigned', label: 'Unsigned', hint: '(to sign it later)' },
 ]
 
@@ -119,8 +118,8 @@ export const ARGS = defineArgs({
                 ? given.keystore
                     ? 'keystore'
                     : given.unsigned
-                        ? 'unsigned'
-                        : 'project'
+                      ? 'unsigned'
+                      : 'project'
                 : IOS_SIGNING.signing.default(args, given),
         when: (args) => IOS_SIGNING.signing.when(args) || forAndroidRelease(args),
     },
@@ -135,13 +134,6 @@ export const ARGS = defineArgs({
         validate: (file) => existsSync(resolve(file)) || `Keystore not found: ${file}`,
         when: signedWith('keystore'),
     },
-    // Never asked: the only key of the keystore, unless it has several.
-    'keystore-alias': {
-        description: 'For Android: the key of the keystore, when it has several',
-        default: '',
-        ask: false,
-        when: signedWith('keystore'),
-    },
     // What --signing unsigned says, which the builder takes.
     unsigned: {
         description: 'For Android: leave the release build unsigned, as Gradle makes it',
@@ -152,20 +144,3 @@ export const ARGS = defineArgs({
     },
     config: CONFIG_ARG,
 })
-
-// The password of the keystore, which only the TUI asks, after it, and passes in
-// UNO_KEYSTORE_PASSWORD, out of the command line. Asked only when the saved one, if any, does not
-// open it, and checked against it.
-export const KEYSTORE_PASSWORD_ARG = {
-    badge: 'password',
-    description: 'What is the password of the keystore?',
-    default: '',
-    secret: true,
-    ask: (args) =>
-        keystoreOpens(resolve(args.keystore), keystorePassword(resolve(args.keystore))) !== true,
-    validate: (value, args) =>
-        keystoreOpens(resolve(args.keystore), value) === false
-            ? `Wrong password for ${args.keystore}`
-            : true,
-    when: (args) => Boolean(args.keystore),
-}

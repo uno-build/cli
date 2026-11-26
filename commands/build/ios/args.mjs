@@ -1,6 +1,6 @@
 // The arguments uno build and uno run share: the signing of a device build and the config file.
 // A device build is signed in one of the ways of --signing, which is asked: by Xcode, with the team
-// of an account of Xcode, for development; with an identity of the keychain or of a .p12, and a
+// of an account of Xcode, a paid one for a distribution that is not development; with an identity of the keychain or of a .p12, and a
 // provisioning profile, for a machine without an Apple account in Xcode, like CI; or managed by
 // uno, with an identity and a profile it keeps (see build/ios/credentials.mjs).
 import { existsSync, statSync } from 'node:fs'
@@ -49,21 +49,34 @@ function xcodeTeamList() {
     return teams
 }
 
+// The teams of Xcode that sign the distribution given: a free team signs for development only.
+function teamsFor(distribution) {
+    const all = xcodeTeamList()
+    if (!distribution || distribution === 'development') return all
+    const paid = all.filter((team) => !team.free)
+    if (paid.length === 0) {
+        fail(
+            `Only a paid team signs a build for ${distribution}, and Xcode has free ones only. Add the account of one in Xcode → Settings → Accounts.`,
+        )
+    }
+    return paid
+}
+
 // The team of Xcode that signs a device build, for when signs(args) holds. Xcode signs with the
 // account of the team: it creates the certificate and the profile, and registers the device of
-// uno run, when they are missing.
+// uno run, when they are missing. A paid team for a distribution that is not development.
 export function teamArg(signs) {
     return {
         badge: 'team',
         description: 'Which team should sign it?',
-        options: () =>
-            xcodeTeamList().map((team) => ({
+        options: (args = {}) =>
+            teamsFor(args.distribution).map((team) => ({
                 value: team.id,
                 label: team.name,
                 hint: `(${team.id}${team.free ? ', free' : ''})`,
                 aliases: [team.name],
             })),
-        default: () => xcodeTeamList()[0].id,
+        default: (args = {}) => teamsFor(args.distribution)[0].id,
         when: signs,
     }
 }
@@ -114,8 +127,7 @@ export function signingArgs(forDevice) {
                 {
                     value: 'team',
                     label: 'Xcode team',
-                    hint: '(an account of Xcode signs it)',
-                    when: (args) => !args.distribution || args.distribution === 'development',
+                    hint: '(an account of Xcode signs it, and makes what it needs)',
                 },
                 {
                     value: 'keychain',

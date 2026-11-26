@@ -30,7 +30,8 @@ const DISTRIBUTION_LABELS = {
 
 // A file there, of the extension given.
 const fileOf = (extension, what) => (file) => {
-    if (!existsSync(resolve(file)) || !statSync(resolve(file)).isFile()) return `${what} not found: ${file}`
+    if (!existsSync(resolve(file)) || !statSync(resolve(file)).isFile())
+        return `${what} not found: ${file}`
     return file.endsWith(extension) || `Not a ${extension} file: ${file}`
 }
 
@@ -50,9 +51,12 @@ const CERTIFICATE_ARGS = {
         description: 'What is the password of the .p12?',
         default: '',
         secret: true,
-        ask: (args) => p12Opens(resolve(args.file), certificatePassword(resolve(args.file))) !== true,
+        ask: (args) =>
+            p12Opens(resolve(args.file), certificatePassword(resolve(args.file))) !== true,
         validate: (value, args) =>
-            p12Opens(resolve(args.file), value) === false ? `Wrong password for ${args.file}` : true,
+            p12Opens(resolve(args.file), value) === false
+                ? `Wrong password for ${args.file}`
+                : true,
     },
 }
 
@@ -120,10 +124,10 @@ const removeArgs = (key) =>
 // The tab of the credentials of Account, under a row of tabs of its own with a line under it, one
 // for each platform: android and ios, each with another row. Android has projects, every project and
 // its keystore (see AndroidKeys), and google service account key, the key that uploads to Google
-// Play, which has nothing in it yet. iOS has certificates, those of the account (see Certificates),
-// projects, every project and its provisioning profiles (see IosProfiles), and app store connect api
-// key, which has nothing in it yet. dir: the folder open, a project or not. onModal: called with
-// true while a dialog is open over it, and false after.
+// Play, which has nothing in it yet. iOS has projects, every project and its provisioning profiles
+// (see IosProfiles), certificates, those of the account (see Certificates), and app store connect
+// api key, which has nothing in it yet. dir: the folder open, a project or not. onModal: called
+// with true while a dialog is open over it, and false after.
 export function CredentialsTab({ dir, inert = false, onModal }) {
     const [platform, setPlatform] = useState('android')
     return (
@@ -215,18 +219,18 @@ function Ios({ dir, inert, onModal }) {
             inert={inert}
             sections={[
                 {
-                    id: 'certificates',
-                    label: 'Certificates',
-                    render: () => <Certificates inert={inert} onModal={onModal} />,
-                },
-                {
                     id: 'projects',
                     label: 'Projects',
                     render: () => <IosProfiles dir={dir} inert={inert} onModal={onModal} />,
                 },
                 {
+                    id: 'certificates',
+                    label: 'Certificates (.p12)',
+                    render: () => <Certificates inert={inert} onModal={onModal} />,
+                },
+                {
                     id: 'app-store-connect',
-                    label: 'App Store Connect API key',
+                    label: 'App Store Connect API key (.p8)',
                     render: () => (
                         <Text color={theme.text.tertiary}>
                             The App Store Connect API key, which uploads to the App Store, is coming
@@ -332,7 +336,14 @@ function projectRows(keys, dir) {
 // ProjectRow): remove asks first, and + import asks the keystore and its password. What uno credentials says goes under them: an error in red, or
 // the warning of a key made, to keep a copy.
 function AndroidKeys({ dir, inert, onModal }) {
-    const { data: keys, busy, message, dialog, setDialog, act: run } = useCredentials(
+    const {
+        data: keys,
+        busy,
+        message,
+        dialog,
+        setDialog,
+        act: run,
+    } = useCredentials(
         () => runUno([...KEYSTORE, '--action', 'list', '--all']).then(({ data }) => data.keystores),
         onModal,
     )
@@ -415,10 +426,11 @@ function AndroidKeys({ dir, inert, onModal }) {
     )
 }
 
-// A project, in two rows, or three with a key: › for the one open, its name, in white, and the
-// folder it is in, in orange, with its actions on the right; then its key, by when it expires and
-// its SHA-256, and where it is kept, darker, both of which a click copies, losing its start when it does not fit; or that it has
-// none, or no id, which its credentials are kept by.
+// A project, like those of iOS (see IosProjectRow): its name, in white, and the folder it is in, in
+// orange, with + create and + import on the right while it has no key; then, a row apart, its key,
+// by when it expires and its SHA-256, with remove on the right, and where it is kept, darker, both
+// of which a click copies, losing its start when it does not fit; or that it has none, or no id,
+// which its credentials are kept by. The one open goes first, unmarked.
 function ProjectRow({ row, inert, onCreate, onImport, onRemove }) {
     const { key } = row
     const ref = useRef(null)
@@ -427,7 +439,6 @@ function ProjectRow({ row, inert, onCreate, onImport, onRemove }) {
         <Box flexDirection="column">
             <Box gap={2}>
                 <Box ref={ref} flexGrow={1} flexShrink={1} flexBasis={0} gap={1} overflow="hidden">
-                    <Text color={theme.brand.text}>{row.open ? '›' : ' '}</Text>
                     <Box flexShrink={0}>
                         <Text color={theme.text.primary} bold wrap="truncate-end">
                             {row.name}
@@ -437,7 +448,7 @@ function ProjectRow({ row, inert, onCreate, onImport, onRemove }) {
                         <Box marginLeft={1}>
                             <PathLabel
                                 path={row.path}
-                                width={Math.max(0, width - row.name.length - 5)}
+                                width={Math.max(0, width - row.name.length - 3)}
                                 muted
                                 color={theme.highlight}
                             />
@@ -445,48 +456,56 @@ function ProjectRow({ row, inert, onCreate, onImport, onRemove }) {
                     )}
                 </Box>
                 <Box flexShrink={0} gap={2}>
-                    {key ? (
-                        <Button
-                            id={`remove-${row.id}`}
-                            label="Remove"
-                            variant="link"
-                            inert={inert}
-                            onPress={onRemove}
-                        />
-                    ) : (
-                        row.id && (
-                            <>
-                                <Button
-                                    id={`create-${row.id}`}
-                                    label="+ Create"
-                                    variant="link"
-                                    inert={inert}
-                                    onPress={onCreate}
-                                />
-                                <Button
-                                    id={`import-${row.id}`}
-                                    label="+ Import"
-                                    variant="link"
-                                    inert={inert}
-                                    onPress={onImport}
-                                />
-                            </>
-                        )
+                    {!key && row.id && (
+                        <>
+                            <Button
+                                id={`create-${row.id}`}
+                                label="+ Create"
+                                variant="tinted"
+                                inert={inert}
+                                onPress={onCreate}
+                            />
+                            <Button
+                                id={`import-${row.id}`}
+                                label="+ Import"
+                                variant="tinted"
+                                inert={inert}
+                                onPress={onImport}
+                            />
+                        </>
                     )}
                 </Box>
             </Box>
-            <Box marginLeft={2} flexDirection="column">
+            <Box marginLeft={2} marginTop={key ? 1 : 0} flexDirection="column">
                 {key ? (
                     <>
                         <Box gap={2}>
-                            <Box flexShrink={0}>
-                                <Text color={theme.text.tertiary}>
-                                    Expires {key.expires.slice(0, 10)} ·
-                                </Text>
+                            <Box
+                                flexGrow={1}
+                                flexShrink={1}
+                                flexBasis={0}
+                                gap={1}
+                                overflow="hidden"
+                            >
+                                <Box flexShrink={0}>
+                                    <Text>
+                                        <Text color={theme.text.primary}>Keystore</Text>
+                                        <Text color={theme.text.tertiary}>
+                                            {` · Expires ${key.expires.slice(0, 10)} ·`}
+                                        </Text>
+                                    </Text>
+                                </Box>
+                                <Copyable value={key.sha256} inert={inert}>
+                                    SHA-256 {key.sha256}
+                                </Copyable>
                             </Box>
-                            <Copyable value={key.sha256} inert={inert}>
-                                SHA-256 {key.sha256}
-                            </Copyable>
+                            <Button
+                                id={`remove-${row.id}`}
+                                label="Remove"
+                                variant="quiet"
+                                inert={inert}
+                                onPress={onRemove}
+                            />
                         </Box>
                         <Copyable
                             value={key.file}
@@ -498,9 +517,7 @@ function ProjectRow({ row, inert, onCreate, onImport, onRemove }) {
                         </Copyable>
                     </>
                 ) : row.id ? (
-                    <Text color={theme.text.disabled}>
-                        No keystore: its release builds cannot be signed.
-                    </Text>
+                    <Text color={theme.text.disabled}>No keystore.</Text>
                 ) : (
                     <Text color={theme.status.warning} wrap="truncate-end">
                         No id in its uno.config.json, which its credentials are kept by.
@@ -512,10 +529,17 @@ function ProjectRow({ row, inert, onCreate, onImport, onRemove }) {
 }
 
 // The certificates of the account that uno keeps, which sign the apps of every project, the ones
-// that expire last first, each in a few rows with a line between them (see CertificateRow): + import
-// asks the .p12 and its password, and remove asks first.
+// that expire last first, by their team, with a line between teams (see TeamRow): + import asks the
+// .p12 and its password, and remove asks first.
 function Certificates({ inert, onModal }) {
-    const { data: certificates, busy, message, dialog, setDialog, act } = useCredentials(
+    const {
+        data: certificates,
+        busy,
+        message,
+        dialog,
+        setDialog,
+        act,
+    } = useCredentials(
         () => runUno([...CERTIFICATE, '--action', 'list']).then(({ data }) => data.certificates),
         onModal,
     )
@@ -531,7 +555,7 @@ function Certificates({ inert, onModal }) {
                 <Button
                     id="import-certificate"
                     label="+ Import"
-                    variant="link"
+                    variant="tinted"
                     inert={quiet}
                     onPress={() => setDialog({ import: true })}
                 />
@@ -544,13 +568,13 @@ function Certificates({ inert, onModal }) {
                 </Text>
             ) : (
                 <Box flexDirection="column">
-                    {(certificates ?? []).map((certificate, index) => [
-                        index > 0 && <Rule key={`rule-${certificate.sha1}`} marginY={0} />,
-                        <CertificateRow
-                            key={certificate.sha1}
-                            certificate={certificate}
+                    {certificateTeams(certificates ?? []).map((team, index) => [
+                        index > 0 && <Rule key={`rule-${team.id}`} marginY={0} />,
+                        <TeamRow
+                            key={team.id}
+                            team={team}
                             inert={quiet}
-                            onRemove={() => setDialog({ remove: certificate })}
+                            onRemove={(certificate) => setDialog({ remove: certificate })}
                         />,
                     ])}
                 </Box>
@@ -597,34 +621,78 @@ function Certificates({ inert, onModal }) {
     )
 }
 
-// A certificate, in three rows: its name, in white, with remove on the right; when it expires and
-// its SHA-1, and where it is kept, darker, both of which a click copies.
+// The certificates by the team of Apple they belong to, in the order they come, as { id, name,
+// certificates }. The name is that of the team, which a distribution certificate has after its kind,
+// like Apple Distribution: Acme Games S.L. (ZX81CPC64A); a development one has that of a person.
+function certificateTeams(certificates) {
+    const teams = new Map()
+    for (const certificate of certificates) {
+        const id = certificate.team ?? certificate.sha1
+        if (!teams.has(id)) teams.set(id, { id, name: undefined, certificates: [] })
+        const team = teams.get(id)
+        team.certificates.push(certificate)
+        if (!team.name && certificate.kind === 'distribution')
+            team.name = certificate.name.match(/:\s*(.*?)\s*\([^)]*\)\s*$/)?.[1]
+    }
+    return [...teams.values()]
+}
+
+const CERTIFICATE_KINDS = { development: 'Development', distribution: 'Distribution' }
+
+// A team, like a project (see IosProjectRow): its name, in white, and its id, in orange, or its id
+// alone, in white, when it has no distribution certificate to name it; then its certificates, a row
+// apart from it and from each other (see CertificateRow).
+function TeamRow({ team, inert, onRemove }) {
+    return (
+        <Box flexDirection="column">
+            <Box gap={2} overflow="hidden">
+                <Text color={theme.text.primary} bold wrap="truncate-end">
+                    {team.name ?? team.id}
+                </Text>
+                {team.name && <Text color={theme.highlight}>{team.id}</Text>}
+            </Box>
+            <Box marginLeft={2} marginTop={1} flexDirection="column" gap={1}>
+                {team.certificates.map((certificate) => (
+                    <CertificateRow
+                        key={certificate.sha1}
+                        certificate={certificate}
+                        inert={inert}
+                        onRemove={() => onRemove(certificate)}
+                    />
+                ))}
+            </Box>
+        </Box>
+    )
+}
+
+// A certificate, in two rows: its kind, in white, when it expires and its SHA-1, with remove on the
+// right, and where it is kept, darker, both of which a click copies.
 function CertificateRow({ certificate, inert, onRemove }) {
     return (
         <Box flexDirection="column">
             <Box gap={2}>
-                <Box flexGrow={1} flexShrink={1} flexBasis={0} overflow="hidden">
-                    <Text color={theme.text.primary} bold wrap="truncate-end">
-                        {certificate.name}
-                    </Text>
+                <Box flexGrow={1} flexShrink={1} flexBasis={0} gap={1} overflow="hidden">
+                    <Box flexShrink={0}>
+                        <Text>
+                            <Text color={theme.text.primary}>
+                                {CERTIFICATE_KINDS[certificate.kind] ?? certificate.name}
+                            </Text>
+                            <Text color={theme.text.tertiary}>
+                                {` · Expires ${certificate.expires.slice(0, 10)} ·`}
+                            </Text>
+                        </Text>
+                    </Box>
+                    <Copyable value={certificate.sha1} inert={inert}>
+                        SHA-1 {certificate.sha1}
+                    </Copyable>
                 </Box>
                 <Button
                     id={`remove-${certificate.sha1}`}
                     label="Remove"
-                    variant="link"
+                    variant="quiet"
                     inert={inert}
                     onPress={onRemove}
                 />
-            </Box>
-            <Box gap={2}>
-                <Box flexShrink={0}>
-                    <Text color={theme.text.tertiary}>
-                        Expires {certificate.expires.slice(0, 10)} ·
-                    </Text>
-                </Box>
-                <Copyable value={certificate.sha1} inert={inert}>
-                    SHA-1 {certificate.sha1}
-                </Copyable>
             </Box>
             <Copyable
                 value={certificate.file}
@@ -657,11 +725,17 @@ function IosProfiles({ dir, inert, onModal }) {
     const projects = new Map()
     for (const profile of data?.profiles ?? []) {
         if (!projects.has(profile.id))
-            projects.set(profile.id, { id: profile.id, title: profile.title, paths: profile.paths, profiles: [] })
+            projects.set(profile.id, {
+                id: profile.id,
+                title: profile.title,
+                paths: profile.paths,
+                profiles: [],
+            })
         projects.get(profile.id).profiles.push(profile)
     }
     const rows = data ? projectRows([...projects.values()], dir) : []
-    const certificateName = (sha1) => data?.certificates.find((certificate) => certificate.sha1 === sha1)?.name
+    const certificateName = (sha1) =>
+        data?.certificates.find((certificate) => certificate.sha1 === sha1)?.name
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" gap={1} overflow="hidden">
             {data === null && !message?.error ? (
@@ -714,13 +788,16 @@ function IosProfiles({ dir, inert, onModal }) {
                     note={dialog.remove.row.name}
                     onSubmit={({ remove }) =>
                         remove === 'delete'
-                            ? act(`Deleting the provisioning profile of ${dialog.remove.row.name}`, [
-                                  ...PROFILE,
-                                  '--action',
-                                  'remove',
-                                  '--profile-path',
-                                  dialog.remove.profile.file,
-                              ])
+                            ? act(
+                                  `Deleting the provisioning profile of ${dialog.remove.row.name}`,
+                                  [
+                                      ...PROFILE,
+                                      '--action',
+                                      'remove',
+                                      '--profile-path',
+                                      dialog.remove.profile.file,
+                                  ],
+                              )
                             : setDialog(null)
                     }
                     onCancel={() => setDialog(null)}
@@ -730,10 +807,10 @@ function IosProfiles({ dir, inert, onModal }) {
     )
 }
 
-// A project and its provisioning profiles: › for the one open, its name, in white, and the folder it
-// is in, in orange, with + import on the right; then each profile, by its distribution, when it
+// A project and its provisioning profiles: its name, in white, and the folder it is in, in orange,
+// with + import on the right; then each profile, by its distribution, when it
 // expires, its devices and the certificate uno keeps that it includes, or that there is none, in
-// yellow, with remove on the right, and where it is kept, darker, which a click copies; or that it
+// yellow, with remove on the right, a row apart from it and from each other, and where it is kept, darker, which a click copies; or that it
 // has none, or no id, which its credentials are kept by.
 function IosProjectRow({ row, certificateName, inert, onImport, onRemove }) {
     const ref = useRef(null)
@@ -743,7 +820,6 @@ function IosProjectRow({ row, certificateName, inert, onImport, onRemove }) {
         <Box flexDirection="column">
             <Box gap={2}>
                 <Box ref={ref} flexGrow={1} flexShrink={1} flexBasis={0} gap={1} overflow="hidden">
-                    <Text color={theme.brand.text}>{row.open ? '›' : ' '}</Text>
                     <Box flexShrink={0}>
                         <Text color={theme.text.primary} bold wrap="truncate-end">
                             {row.name}
@@ -753,7 +829,7 @@ function IosProjectRow({ row, certificateName, inert, onImport, onRemove }) {
                         <Box marginLeft={1}>
                             <PathLabel
                                 path={row.path}
-                                width={Math.max(0, width - row.name.length - 5)}
+                                width={Math.max(0, width - row.name.length - 3)}
                                 muted
                                 color={theme.highlight}
                             />
@@ -764,13 +840,18 @@ function IosProjectRow({ row, certificateName, inert, onImport, onRemove }) {
                     <Button
                         id={`import-profile-${row.id}`}
                         label="+ Import"
-                        variant="link"
+                        variant="tinted"
                         inert={inert}
                         onPress={onImport}
                     />
                 )}
             </Box>
-            <Box marginLeft={2} flexDirection="column">
+            <Box
+                marginLeft={2}
+                marginTop={profiles.length > 0 ? 1 : 0}
+                flexDirection="column"
+                gap={1}
+            >
                 {profiles.map((profile) => {
                     const signer = profile.certificate && certificateName(profile.certificate)
                     const devices =
@@ -800,7 +881,7 @@ function IosProjectRow({ row, certificateName, inert, onImport, onRemove }) {
                                 <Button
                                     id={`remove-${profile.file}`}
                                     label="Remove"
-                                    variant="link"
+                                    variant="quiet"
                                     inert={inert}
                                     onPress={() => onRemove(profile)}
                                 />
@@ -819,7 +900,7 @@ function IosProjectRow({ row, certificateName, inert, onImport, onRemove }) {
                 {profiles.length === 0 &&
                     (row.id ? (
                         <Text color={theme.text.disabled}>
-                            No provisioning profiles: its device builds can only be signed by Xcode.
+                            No provisioning profiles: device builds need an Apple account in Xcode, or a profile imported here.
                         </Text>
                     ) : (
                         <Text color={theme.status.warning} wrap="truncate-end">

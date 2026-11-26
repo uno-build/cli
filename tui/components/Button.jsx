@@ -12,12 +12,15 @@ import { line } from "./Frame.jsx"
 // the tokens of the design system.
 // primary: brand fill with a dark label (--brand-solid / --brand-on-solid, never white on #8080FD).
 // secondary: a raised fill.
-// tinted: a brand tint with a light brand label, for actions that belong to a row, like stop.
-// link: its label in --brand-text with no fill, like the actions of pine (+ run, stop): the
-// action of a row, or of a screen where everything else is text.
+// tinted: a brand tint with a light brand label and a cell on each side, the actions of a list or
+// of a row, like + run, stop or remove: it looks like a button where a link would not.
+// link: its label in --brand-text with no fill, to go somewhere, like back or close.
+// quiet: its label grey with no fill, in --danger on hover and with the focus, for an action that
+// should not stand out, like remove in a list.
 // The main action of a screen is primary, the rest secondary.
 // The focus is a dashed box instead, in --brand-ring, inside a tall button, and a bar on each
-// side of a button of one row, which has no room for a box; a link underlines its label. It shows
+// side of a button of one row, which has no room for a box; a link, a tinted or a quiet one
+// underlines its label. It shows
 // once a key is pressed (see focus.js): a click gives the focus too, but does not show it.
 const LOOKS = {
     primary: {
@@ -34,6 +37,11 @@ const LOOKS = {
         idle: { bg: palette.brand[900], fg: palette.brand[200] },
         hover: { bg: palette.brand[800], fg: palette.brand[100] },
         active: { bg: palette.brand[700], fg: palette.brand[50] },
+    },
+    quiet: {
+        idle: { fg: theme.text.tertiary },
+        hover: { fg: theme.status.danger },
+        active: { fg: theme.status.danger },
     },
     link: {
         idle: { fg: theme.brand.text },
@@ -108,13 +116,24 @@ export function Button({
 
     const look = disabled
         ? { ...LOOKS[variant].idle, fg: theme.text.disabled }
-        : LOOKS[variant][pressed ? "active" : hovered ? "hover" : "idle"]
-    if (variant === "link") {
+        : LOOKS[variant][pressed ? "active" : hovered || (variant === "quiet" && showsFocus) ? "hover" : "idle"]
+    if (variant === "link" || variant === "quiet") {
         // As wide as its label, also in a column, which would stretch it to its width.
         return (
             <Box ref={ref} flexShrink={0} alignSelf="flex-start">
                 <Text color={look.fg} underline={showsFocus}>
                     {label}
+                </Text>
+            </Box>
+        )
+    }
+    if (variant === "tinted") {
+        // As wide as its label and a cell on each side, also in a column.
+        return (
+            <Box ref={ref} flexShrink={0} alignSelf="flex-start" backgroundColor={look.bg}>
+                <Text color={look.fg}>
+                    {" "}
+                    <Text underline={showsFocus}>{label}</Text>{" "}
                 </Text>
             </Box>
         )

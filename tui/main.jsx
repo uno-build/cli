@@ -18,7 +18,8 @@ import {
     useInput,
     useWindowSize,
 } from 'ink'
-import { ARGS as BUILD_ARGS, KEYSTORE_PASSWORD_ARG } from '../commands/build/args.mjs'
+import { keystoreOpens, keystorePassword } from '../commands/build/android/sign.mjs'
+import { ARGS as BUILD_ARGS } from '../commands/build/args.mjs'
 import { P12_PASSWORD_ARG, asFlags as buildFlags } from '../commands/build/ios/args.mjs'
 import { ARGS as CREATE_ARGS } from '../commands/create/args.mjs'
 import { ARGS as RUN_ARGS, findDevice, setDevices } from '../commands/run/args.mjs'
@@ -110,16 +111,7 @@ const DISTRIBUTION_NAMES = {
     'app-store': 'App Store',
     enterprise: 'Enterprise',
 }
-function buildDetail({
-    platform,
-    target,
-    configuration,
-    distribution,
-    signing,
-    release,
-    format,
-    keystore,
-}) {
+function buildDetail({ platform, target, configuration, distribution, signing, release, format }) {
     if (platform === 'ios') {
         const debug = configuration === 'debug' ? ', debug' : ''
         if (target === 'simulator') return `Simulator${debug}`
@@ -127,13 +119,7 @@ function buildDetail({
     }
     if (platform === 'android') {
         if (!release) return 'Debug APK'
-        const signed =
-            signing === 'unsigned'
-                ? ', unsigned'
-                : signing === 'keystore'
-                  ? `, ${basename(keystore)}`
-                  : ''
-        return `Release ${format.toUpperCase()}${signed}`
+        return `Release ${format.toUpperCase()}${signing === 'unsigned' ? ', unsigned' : ''}`
     }
     return 'Site'
 }
@@ -144,11 +130,16 @@ const SECRETS = {
     'identity-password': 'UNO_IDENTITY_PASSWORD',
     'keystore-password': 'UNO_KEYSTORE_PASSWORD',
 }
-// Creating the keystore of the project goes before the build, which then signs with it.
+// Creating or importing the keystore of the project goes before the build, which then signs with
+// it: the keystore imported is an argument of uno credentials, not of uno build.
 function buildTarget({ platform, ...given }) {
-    const create = given.signing === 'create'
-    const answers = create ? { ...given, signing: 'project' } : given
-    const flags = Object.fromEntries(Object.entries(answers).filter(([name]) => !(name in SECRETS)))
+    const making = given.signing === 'create' || given.signing === 'import'
+    const answers = making ? { ...given, signing: 'project' } : given
+    const flags = Object.fromEntries(
+        Object.entries(answers).filter(
+            ([name]) => !(name in SECRETS) && !(making && name === 'keystore'),
+        ),
+    )
     const env = Object.fromEntries(
         Object.entries(SECRETS)
             .filter(([name]) => answers[name] !== undefined)
@@ -161,8 +152,34 @@ function buildTarget({ platform, ...given }) {
         detail,
         args: ['build', '--platform', platform, ...buildFlags(flags)],
         env: Object.keys(env).length > 0 ? env : undefined,
-        before: create ? [ANDROID_CREATE] : [],
+        before:
+            given.signing === 'create'
+                ? [[...ANDROID_KEYSTORE, 'create']]
+                : given.signing === 'import'
+                  ? [[...ANDROID_KEYSTORE, 'import', '--file', resolve(given.keystore)]]
+                  : [],
     }
+}
+
+// The keystore to import for the project, and its password, asked only when the .password file
+// next to it, if any, does not open it, and checked as it is typed.
+const IMPORT_KEYSTORE_ARG = {
+    ...BUILD_ARGS.keystore,
+    description: 'Which keystore? It is kept for the project',
+    when: (args) => args.platform === 'android' && args.signing === 'import',
+}
+const KEYSTORE_PASSWORD_ARG = {
+    badge: 'password',
+    description: 'What is the password of the keystore?',
+    default: '',
+    secret: true,
+    ask: (args) =>
+        keystoreOpens(resolve(args.keystore), keystorePassword(resolve(args.keystore))) !== true,
+    validate: (value, args) =>
+        keystoreOpens(resolve(args.keystore), value) === false
+            ? `Wrong password for ${args.keystore}`
+            : true,
+    when: (args) => Boolean(args.keystore),
 }
 
 // The questions of the build dialog: those of uno build, and after the .p12 and the keystore their
@@ -180,16 +197,10 @@ function projectKeystore() {
 
 // The signing of a release build of Android, as the TUI asks it: the keystore of the project with
 // when it expires and the start of its SHA-256, so that it is known which one it is, or, when the
-// project has none, Create a project keystore, which uno credentials makes before the build.
-const ANDROID_CREATE = [
-    'credentials',
-    '--platform',
-    'android',
-    '--type',
-    'keystore',
-    '--action',
-    'create',
-]
+// project has none, Create a project keystore or Import a keystore, which uno credentials makes or
+// imports for the project, for good, before the build; or unsigned. --keystore, which signs with
+// one that uno does not keep, is for CI.
+const ANDROID_KEYSTORE = ['credentials', '--platform', 'android', '--type', 'keystore', '--action']
 const SIGNING_ARG = {
     ...BUILD_ARGS.signing,
     options: (args) => {
@@ -205,6 +216,7 @@ const SIGNING_ARG = {
         if (args.platform !== 'android') return options
         const { id, keystore } = projectKeystore()
         return options.flatMap((option) => {
+            if (option.value === 'keystore') return []
             if (option.value !== 'project') return [option]
             if (keystore) {
                 const sha = `${keystore.sha256.split(':').slice(0, 4).join(':')}…`
@@ -215,7 +227,12 @@ const SIGNING_ARG = {
                     {
                         value: 'create',
                         label: 'Create a project keystore',
-                        hint: '(made before the build)',
+                        hint: '(a new one)',
+                    },
+                    {
+                        value: 'import',
+                        label: 'Import a keystore',
+                        hint: '(one you already have)',
                     },
                 ]
             return []
@@ -223,9 +240,9 @@ const SIGNING_ARG = {
     },
     default: (args, given) => {
         const way = BUILD_ARGS.signing.default(args, given)
-        if (args.platform !== 'android' || way !== 'project') return way
+        if (args.platform !== 'android' || way === 'unsigned') return way
         const { id, keystore } = projectKeystore()
-        return keystore ? 'project' : id ? 'create' : 'keystore'
+        return keystore ? 'project' : id ? 'create' : 'unsigned'
     },
 }
 
@@ -299,6 +316,7 @@ const BUILD_DIALOG_ARGS = Object.fromEntries(
         format: FORMAT_ARG,
         signing: SIGNING_ARG,
         'certificate-path': CERTIFICATE_ARG,
+        keystore: IMPORT_KEYSTORE_ARG,
     }).flatMap(([name, arg]) => (AFTER[name] ? [[name, arg], AFTER[name]] : [[name, arg]])),
 )
 
@@ -710,11 +728,11 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
                             onStart={(key) => runner.start(runner.targets.get(key))}
                             inert={inert}
                         />
-                        <Box paddingLeft={2}>
+                        <Box paddingLeft={1}>
                             <Button
                                 id="run"
                                 label="+ Run"
-                                variant="link"
+                                variant="tinted"
                                 autoFocus
                                 inert={inert}
                                 onPress={() => setDialog('run')}
@@ -754,11 +772,11 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
                             statuses={BUILD_STATUS}
                             inert={inert}
                         />
-                        <Box paddingLeft={2}>
+                        <Box paddingLeft={1}>
                             <Button
                                 id="build"
                                 label="+ Build"
-                                variant="link"
+                                variant="tinted"
                                 disabled={building}
                                 inert={inert}
                                 onPress={() => setDialog('build')}
@@ -809,7 +827,7 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
 // CredentialsTab), and cloud, to log in to uno Cloud, with nothing in it yet.
 // dir: the folder open, whose project credentials offers to make or import a key for.
 const ACCOUNT_TABS = [
-    { value: 'credentials', title: 'Credentials' },
+    { value: 'credentials', title: 'Build Credentials' },
     { value: 'cloud', title: 'Cloud', icon: CLOUD_ICON },
 ]
 function AccountScreen({ dir, width: columns, height: rows, quitting, onClose }) {

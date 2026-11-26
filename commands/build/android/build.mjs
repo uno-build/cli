@@ -20,7 +20,7 @@
 // gradle.log, and when it fails, the error has what went wrong.
 //
 // Usage: node commands/build/android/build.mjs [--release [--format apk|aab]
-//                                               [--keystore <file> [--keystore-alias <alias>] | --unsigned]]
+//                                               [--keystore <file> | --unsigned]]
 //                                              [--abi arm64-v8a|armeabi-v7a|x86_64] [--config <file>]
 import { existsSync, readdirSync } from 'node:fs'
 import { cp, mkdir, rm, writeFile } from 'node:fs/promises'
@@ -37,7 +37,7 @@ import { releaseKey, signAab, signApk } from './sign.mjs'
 
 const cwd = process.cwd()
 const USAGE =
-    'Usage: node commands/build/android/build.mjs [--release [--format apk|aab] [--keystore <file> [--keystore-alias <alias>] | --unsigned]] [--abi arm64-v8a|armeabi-v7a|x86_64] [--config <file>]'
+    'Usage: node commands/build/android/build.mjs [--release [--format apk|aab] [--keystore <file> | --unsigned]] [--abi arm64-v8a|armeabi-v7a|x86_64] [--config <file>]'
 const FORMATS = ['apk', 'aab']
 const PROJECT_DIR = path.join(cwd, 'platforms/android')
 
@@ -103,7 +103,6 @@ function parseOptions() {
                 release: { type: 'boolean', default: false },
                 format: { type: 'string', default: 'apk' },
                 keystore: { type: 'string' },
-                'keystore-alias': { type: 'string' },
                 unsigned: { type: 'boolean', default: false },
                 abi: { type: 'string' },
                 config: { type: 'string', default: 'uno.config.json' },
@@ -121,17 +120,15 @@ function parseOptions() {
             options: FORMATS.map((value) => ({ value })),
         })
     }
-    const release_only = ['keystore', 'keystore-alias', 'unsigned'].filter((name) => options[name])
+    const release_only = ['keystore', 'unsigned'].filter((name) => options[name])
     if (options.format === 'aab') release_only.push('format')
     if (!options.release && release_only.length > 0) {
         usageError(
             `${release_only.map((name) => `--${name}`).join(', ')} only ${release_only.length === 1 ? 'applies' : 'apply'} with --release.`,
         )
     }
-    if (options.unsigned && (options.keystore || options['keystore-alias'])) {
-        usageError(
-            '--unsigned builds without signing: pass it without --keystore or --keystore-alias.',
-        )
+    if (options.unsigned && options.keystore) {
+        usageError('--unsigned builds without signing: pass it without --keystore.')
     }
     return options
 }
@@ -196,7 +193,7 @@ async function main() {
         const sign = aab
             ? () => signAab(path.join(outputs_dir, built), output_path, key)
             : () => signApk(sdk, path.join(outputs_dir, built), output_path, key)
-        await step(`Signing (${key.alias}, ${homePath(key.keystore)})`, sign)
+        await step(`Signing (${homePath(key.keystore)})`, sign)
     } else {
         await cp(path.join(outputs_dir, built), output_path)
     }
@@ -207,7 +204,7 @@ async function main() {
         variant,
         format: options.format,
         signing: !options.release ? 'debug' : key ? 'keystore' : 'unsigned',
-        ...(key ? { keystore: homePath(key.keystore), alias: key.alias } : {}),
+        ...(key ? { keystore: homePath(key.keystore) } : {}),
         abi: options.abi ?? null,
         log: log_path,
     }
