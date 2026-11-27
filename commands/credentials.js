@@ -4,8 +4,9 @@
 //
 // Usage: uno credentials --platform android --type keystore --action create|import|list|remove
 //                        [--file <keystore>] [--id <project id>] [--all] [--config <file>]
-//        uno credentials --platform ios --type certificate --action import|list|remove
-//                        [--file <.p12>] [--certificate-path <kept .p12>]
+//        uno credentials --platform ios --type certificate --action create|import|list|remove
+//                        [--kind development|distribution] [--issuer-id <id>] [--file <.p12>]
+//                        [--certificate-path <kept .p12>]
 //        uno credentials --platform ios --type profile --action import|list|remove
 //                        [--file <.mobileprovision>] [--profile-path <kept .mobileprovision>] [--id <project id>] [--all]
 //        uno credentials --platform ios --type api-key --action import|list|remove
@@ -17,7 +18,8 @@
 // or the one of --id, and fail when it has one. list gives the one of the project, or with --all, or out of a
 // project, those of every project. remove deletes the one of --id for good, which it always takes given.
 //
-// A certificate of iOS is of the account, not of a project: import takes a .p12, whose password is
+// A certificate of iOS is of the account, not of a project: create has Apple make one of --kind, with the API key
+// kept for the team of --issuer-id, which it takes when uno keeps one only, import takes a .p12, whose password is
 // UNO_CERTIFICATE_PASSWORD, or its .password file, list gives them all, and remove deletes the one of
 // --certificate-path, as list gives it, for good. A provisioning profile is of a project, like the keystore, one for
 // each distribution, which import reads from it; remove deletes the one of --profile-path, as list gives it.
@@ -38,6 +40,7 @@ import {
     removeKeystore,
 } from './credentials/android/keystore.mjs'
 import {
+    createCertificate,
     importCertificate,
     listCertificates,
     removeCertificate,
@@ -84,6 +87,8 @@ async function main() {
 
     if (args.type === 'certificate') {
         switch (args.action) {
+            case 'create':
+                return createCertificate(args.kind, args['issuer-id'])
             case 'import':
                 return importCertificate(args.file)
             case 'list':

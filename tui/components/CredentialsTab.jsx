@@ -3,9 +3,10 @@ import { basename, resolve } from 'node:path'
 import { createContext, useContext, useEffect, useState } from 'react'
 import { Box, Text } from 'ink'
 import { keystoreOpens, keystorePassword } from '../../commands/build/android/sign.mjs'
-import { ARGS as CREDENTIALS_ARGS } from '../../commands/credentials/args.mjs'
+import { ARGS as CREDENTIALS_ARGS, apiKeyOptions } from '../../commands/credentials/args.mjs'
 import { certificatePassword } from '../../commands/credentials/ios/certificate.mjs'
-import { p12Opens } from '../../lib/apple.js'
+import { CERTIFICATES_URL, p12Opens } from '../../lib/apple.js'
+import { openBrowser } from '../../lib/browser.js'
 import { projectConfig, readProjects } from '../../lib/projects.js'
 import { runUno } from '../runner.js'
 import { theme } from '../theme.js'
@@ -60,6 +61,19 @@ const CERTIFICATE_ARGS = {
                 : true,
     },
 }
+
+// The questions of creating a certificate: its kind, distribution by default, and the team whose key
+// has Apple make it, asked only when uno keeps the keys of more than one. keys: apiKeyOptions().
+const createCertificateArgs = (keys) => ({
+    kind: { ...CREDENTIALS_ARGS.kind, when: undefined, default: 'distribution' },
+    'issuer-id': {
+        badge: 'team',
+        description: 'With the key of which team?',
+        options: keys,
+        default: keys[0].value,
+        ask: keys.length > 1,
+    },
+})
 
 // The question of importing a provisioning profile, whose distribution it says itself.
 const PROFILE_ARGS = {
@@ -191,9 +205,9 @@ const CopiedContext = createContext(() => {})
 // How long Copied shows.
 const COPIED_FOR = 1500
 
-// A row of tabs with a line under it, and the one chosen under them, with Copied in green at the
-// bottom left for a moment when one of its tables copies what is selected. sections: [{ id, label,
-// render }].
+// A row of tabs with a line under it, and the one chosen under them, with its footer, if any, on the
+// last row, where Copied shows in green instead for a moment when one of its tables copies what is
+// selected. sections: [{ id, label, render, footer }].
 function Sections({ sections, inert }) {
     const [chosen, setChosen] = useState(sections[0].id)
     const section = sections.find((section) => section.id === chosen)
@@ -228,6 +242,11 @@ function Sections({ sections, inert }) {
                 <CopiedContext.Provider value={(text) => setCopied({ text })}>
                     {section.render()}
                 </CopiedContext.Provider>
+                {section.footer && (
+                    <Box height={1} flexShrink={0} marginTop={1}>
+                        {!copied && section.footer}
+                    </Box>
+                )}
             </Box>
             {copied && (
                 <Box position="absolute" bottom={1} left={2}>
@@ -277,6 +296,19 @@ function Ios({ dir, inert, onModal }) {
                     id: 'certificates',
                     label: 'Certificates (.p12)',
                     render: () => <Certificates inert={inert} onModal={onModal} />,
+                    footer: (
+                        <Box gap={1}>
+                            <Text color={theme.text.tertiary} wrap="truncate-end">
+                                Removing here doesn't revoke it in Apple. Revoke it at
+                            </Text>
+                            <Button
+                                variant="url"
+                                label={CERTIFICATES_URL}
+                                inert={inert}
+                                onPress={() => openBrowser(CERTIFICATES_URL)}
+                            />
+                        </Box>
+                    ),
                 },
                 {
                     id: 'app-store-connect',
@@ -289,7 +321,7 @@ function Ios({ dir, inert, onModal }) {
 }
 
 // What the lists of credentials share: what they read with uno credentials, which load gives, the
-// action running, what it said, and the dialog open, which onModal hears of. act runs an action of
+// action running, what it said, or setMessage, and the dialog open, which onModal hears of. act runs an action of
 // uno credentials, with what it says under the list, and then reads the list again.
 function useCredentials(load, onModal) {
     const [data, setData] = useState(null)
@@ -330,7 +362,7 @@ function useCredentials(load, onModal) {
                 reload()
             })
     }
-    return { data, busy, message, dialog, setDialog, act }
+    return { data, busy, message, setMessage, dialog, setDialog, act }
 }
 
 // Under a list: the action running, and what uno credentials said, an error in red or a warning.
@@ -551,13 +583,15 @@ function AndroidKeys({ dir, inert, onModal }) {
 // that expire last first, in a table (see Table): a team, by its name and its id, or its id alone
 // when it has no distribution certificate to name it, and its certificates, by their kind, when they
 // expire and their SHA-1.
-// + import, under them, asks the .p12 and its password, and remove asks first.
+// + create, under them, asks the kind and the team whose key has Apple make it, or says to import a
+// key first; + import asks the .p12 and its password, and remove asks first.
 function Certificates({ inert, onModal }) {
     const copied = useContext(CopiedContext)
     const {
         data: certificates,
         busy,
         message,
+        setMessage,
         dialog,
         setDialog,
         act,
@@ -566,14 +600,32 @@ function Certificates({ inert, onModal }) {
         onModal,
     )
     const quiet = inert || busy !== null || dialog !== null
-    const importButton = (
-        <Button
-            id="import-certificate"
-            label="+ Import"
-            variant="tinted"
-            inert={quiet}
-            onPress={() => setDialog({ import: true })}
-        />
+    // The keys are read when it is pressed, so that one imported in its tab is there.
+    const create = () => {
+        const keys = apiKeyOptions()
+        if (keys.length > 0) return setDialog({ create: keys })
+        setMessage({
+            error: 'uno keeps no App Store Connect API key, which has Apple create the certificates.',
+            hint: 'Import the team key of the team in App Store Connect API key (.p8).',
+        })
+    }
+    const buttons = (
+        <Box gap={1}>
+            <Button
+                id="create-certificate"
+                label="+ Create"
+                variant="tinted"
+                inert={quiet}
+                onPress={create}
+            />
+            <Button
+                id="import-certificate"
+                label="+ Import"
+                variant="tinted"
+                inert={quiet}
+                onPress={() => setDialog({ import: true })}
+            />
+        </Box>
     )
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" gap={1} overflow="hidden">
@@ -587,13 +639,13 @@ function Certificates({ inert, onModal }) {
                     <Text color={theme.text.disabled}>
                         No certificates: the device builds can only be signed by Xcode.
                     </Text>
-                    <Box>{importButton}</Box>
+                    <Box>{buttons}</Box>
                 </>
             ) : (
                 <Table
                     inert={quiet}
                     onCopied={copied}
-                    footer={importButton}
+                    footer={buttons}
                     columns={[
                         { title: 'Team', width: 30 },
                         { title: 'Kind', width: 12 },
@@ -625,6 +677,27 @@ function Certificates({ inert, onModal }) {
 
             <Status busy={busy} message={message} />
 
+            {dialog?.create && (
+                <QuestionsDialog
+                    ARGS={createCertificateArgs(dialog.create)}
+                    title="Create certificate"
+                    onSubmit={({ kind, 'issuer-id': issuer }) =>
+                        act(
+                            `Creating the ${CERTIFICATE_KINDS[kind]} certificate with App Store Connect`,
+                            [
+                                ...CERTIFICATE,
+                                '--action',
+                                'create',
+                                '--kind',
+                                kind,
+                                '--issuer-id',
+                                issuer,
+                            ],
+                        )
+                    }
+                    onCancel={() => setDialog(null)}
+                />
+            )}
             {dialog?.import && (
                 <QuestionsDialog
                     ARGS={CERTIFICATE_ARGS}

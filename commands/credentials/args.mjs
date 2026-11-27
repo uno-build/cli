@@ -3,6 +3,8 @@
 import { existsSync, statSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 import { defineArgs } from '../../lib/args.js'
+import { savedApiKeys } from '../../lib/credentials.js'
+import { fail } from '../../lib/output.js'
 
 const doing =
     (...actions) =>
@@ -14,12 +16,18 @@ const ofType = (type) => (args) => !args.type || args.type === type
 const onPlatform = (platform) => (args) => !args.platform || args.platform === platform
 const removing = (type) => (args) => args.type === type && args.action === 'remove'
 const importing = (type) => (args) => args.type === type && args.action === 'import'
+const creating = (type) => (args) => args.type === type && args.action === 'create'
 // The types of the account, not of a project, which take neither --id nor --all.
 const ofAccount = (args) => args.type === 'certificate' || args.type === 'api-key'
 
 // The key id of a .p8 named as Apple names it, AuthKey_<key id>.p8, or undefined.
 export function keyIdOf(file = '') {
     return basename(file).match(/^AuthKey_([A-Z0-9]{10})\.p8$/)?.[1]
+}
+
+// The team keys of App Store Connect kept, as the options of --issuer-id of creating a certificate.
+export function apiKeyOptions() {
+    return savedApiKeys().map((key) => ({ value: key.issuerId, label: key.keyId, hint: `(${key.issuerId})` }))
 }
 
 // The extension of the file each type imports.
@@ -72,8 +80,8 @@ export const ARGS = defineArgs({
             {
                 value: 'create',
                 label: 'Create',
-                hint: '(a new keystore)',
-                when: ofType('keystore'),
+                hint: '(a new one)',
+                when: (args) => ofType('keystore')(args) || ofType('certificate')(args),
             },
             { value: 'import', label: 'Import', hint: '(one you already have)' },
             { value: 'remove', label: 'Remove', hint: '(deletes it for good)' },
@@ -101,6 +109,21 @@ export const ARGS = defineArgs({
         },
         when: doing('import'),
     },
+    // The kind of certificate to create: distribution signs for the App Store and ad hoc, development for the devices
+    // of the team.
+    kind: {
+        badge: 'kind',
+        description: 'Which kind of certificate?',
+        options: [
+            {
+                value: 'distribution',
+                label: 'Distribution',
+                hint: '(signs for the App Store and ad hoc)',
+            },
+            { value: 'development', label: 'Development', hint: '(signs for the devices of the team)' },
+        ],
+        when: creating('certificate'),
+    },
     // The key id of a team key of App Store Connect, which the name of its .p8 has when Apple named it:
     // then the TUI does not ask it.
     'key-id': {
@@ -113,16 +136,38 @@ export const ARGS = defineArgs({
         validate: (value) => /^[A-Z0-9]{10}$/.test(value) || `Not a key id: ${value}`,
         when: importing('api-key'),
     },
-    // The issuer id of the team of the key, which is not in the .p8.
+    // The issuer id of the team of the key, which is not in the .p8. Creating a certificate takes the one of a team
+    // whose key uno keeps, the one there is by default; without any it fails with no_api_key, and with more than one
+    // and none given with missing_arg and their options.
     'issuer-id': {
         badge: 'issuer id',
         description: 'What is the issuer id? It is on top of Users and Access → Integrations → App Store Connect API',
         placeholder: '57246542-96fe-1a63-e053-0824d011072a',
         required: true,
-        validate: (value) =>
-            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value) ||
-            `Not an issuer id: ${value}`,
-        when: importing('api-key'),
+        default: (args) => {
+            if (args.action !== 'create') return undefined
+            const options = apiKeyOptions()
+            if (options.length === 1) return options[0].value
+            if (options.length === 0) {
+                fail('uno keeps no App Store Connect API key, which has Apple create the certificates.', {
+                    code: 'no_api_key',
+                    hint: 'Import the team key of the team with --type api-key --action import.',
+                })
+            }
+            fail('--issuer-id is required: uno keeps the keys of more than one team.', {
+                code: 'missing_arg',
+                exitCode: 2,
+                arg: 'issuer-id',
+                options,
+            })
+        },
+        validate: (value, args) => {
+            if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value))
+                return `Not an issuer id: ${value}`
+            if (args.action !== 'create' || apiKeyOptions().some((option) => option.value === value)) return true
+            return `uno keeps no App Store Connect API key of the team ${value}: --type api-key --action list gives the ones it keeps.`
+        },
+        when: (args) => importing('api-key')(args) || creating('certificate')(args),
     },
     // The certificate to remove, by the path uno keeps it at, which list gives: never one out of
     // ~/.uno/credentials/apple/certificates.

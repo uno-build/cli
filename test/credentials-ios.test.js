@@ -6,10 +6,20 @@ import { after, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { generateKeyPairSync } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import forge from 'node-forge'
+import { p12Opens } from '../lib/apple.js'
 
 const UNO = join(import.meta.dirname, '..', 'bin', 'uno.js')
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'uno-credentials-ios-')))
@@ -111,7 +121,7 @@ describe('uno credentials of iOS', () => {
                 .arg,
             'profile-path',
         )
-        assert.equal(uno(['--type', 'certificate', '--action', 'create']).data.arg, 'action')
+        assert.equal(uno(['--type', 'profile', '--action', 'create']).data.arg, 'action')
     })
 
     test('a certificate is imported with its password, once, and listed and removed', () => {
@@ -282,5 +292,74 @@ describe('uno credentials of iOS', () => {
         assert.ok(!existsSync(kept.replace(/\.p8$/, '.json')))
         assert.deepEqual(uno(['--type', 'api-key', '--action', 'list']).data, { apiKeys: [] })
         assert.equal(uno(['--type', 'api-key', '--action', 'create']).data.arg, 'action')
+    })
+
+    test('a certificate is created by Apple with the key of its team, kept, and revoked when it cannot be', () => {
+        // A home of its own, with no key yet, and Apple played by fake-apple.mjs.
+        const own = join(dir, 'create-home')
+        const log = join(dir, 'apple.log')
+        const env = {
+            HOME: own,
+            FAKE_APPLE: '1',
+            FAKE_APPLE_LOG: log,
+            NODE_OPTIONS: `--import=${join(import.meta.dirname, 'fake-apple.mjs')}`,
+        }
+        const creating = (...args) =>
+            uno(['--type', 'certificate', '--action', 'create', ...args], { env })
+        const keep = (issuer, keyId) => {
+            const keys = join(own, '.uno/credentials/apple/api-keys')
+            mkdirSync(keys, { recursive: true })
+            const key = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+            writeFileSync(join(keys, `${issuer}.p8`), key.privateKey.export({ type: 'pkcs8', format: 'pem' }))
+            writeFileSync(join(keys, `${issuer}.json`), JSON.stringify({ keyId, issuerId: issuer, created: '2026-11-27' }))
+        }
+        const FIRST = '57246542-96fe-1a63-e053-0824d011072a'
+        const SECOND = '69a6de70-03db-47e3-e053-5b8c7c11a4d1'
+
+        assert.equal(creating().data.arg, 'kind')
+        assert.equal(creating('--kind', 'distribution').data.code, 'no_api_key')
+
+        keep(FIRST, 'KEYONE0000')
+        const created = creating('--kind', 'distribution')
+        assert.equal(created.code, 0, JSON.stringify(created.data))
+        assert.equal(created.data.kind, 'distribution')
+        assert.equal(created.data.team, TEAM)
+        assert.equal(created.data.name, `Apple Distribution: Game (${TEAM})`)
+        assert.equal(statSync(created.data.file).mode & 0o777, 0o600)
+        const info = JSON.parse(readFileSync(created.data.file.replace(/\.p12$/, '.json'), 'utf8'))
+        assert.equal(info.serialNumber, '7F3A')
+        assert.equal(p12Opens(created.data.file, info.password), true)
+        assert.deepEqual(
+            uno(['--type', 'certificate', '--action', 'list'], { env }).data.certificates.map(({ sha1 }) => sha1),
+            [created.data.sha1],
+        )
+
+        keep(SECOND, 'KEYTWO0000')
+        const ambiguous = creating('--kind', 'development')
+        assert.equal(ambiguous.data.code, 'missing_arg')
+        assert.deepEqual(
+            ambiguous.data.options.map(({ value }) => value),
+            [FIRST, SECOND],
+        )
+        assert.equal(creating('--kind', 'development', '--issuer-id', '00000000-0000-0000-0000-000000000000').data.arg, 'issuer-id')
+        const development = creating('--kind', 'development', '--issuer-id', SECOND)
+        assert.equal(development.code, 0, JSON.stringify(development.data))
+        assert.equal(development.data.kind, 'development')
+
+        // Apple refuses it when the team has as many as it allows; and one that cannot be kept, here because the
+        // folder of the certificates is a file, is revoked.
+        assert.equal(
+            uno(['--type', 'certificate', '--action', 'create', '--kind', 'distribution', '--issuer-id', FIRST], {
+                env: { ...env, FAKE_APPLE_STATUS: '409' },
+            }).data.code,
+            'certificate_limit',
+        )
+        writeFileSync(log, '')
+        const certificates = join(own, '.uno/credentials/apple/certificates')
+        rmSync(certificates, { recursive: true })
+        mkdirSync(join(own, '.uno/credentials/apple'), { recursive: true })
+        writeFileSync(certificates, 'not a folder')
+        assert.notEqual(creating('--kind', 'distribution', '--issuer-id', FIRST).code, 0)
+        assert.match(readFileSync(log, 'utf8'), /^POST \/certificates\nDELETE \/certificates\/CERT000001\n$/)
     })
 })

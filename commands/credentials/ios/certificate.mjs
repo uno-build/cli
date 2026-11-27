@@ -4,17 +4,26 @@
 // with what it says of it in <SHA-1>.json, so that nothing else has to open it: its name, its team, its kind, its
 // password and when it expires.
 //
+// import takes a .p12 the user has, and create has Apple make one, with the team key of App Store Connect that uno
+// keeps for the team (see api-key.mjs): a new key, made here, and its certificate, in a .p12 with a random password.
+//
 // None is ever written over: one kept fails with credentials_exist, and the one removed is gone.
 import { X509Certificate } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
-import { copyFile, chmod, mkdir, rm } from 'node:fs/promises'
+import { rm } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { spawnSync } from 'node:child_process'
-import { IDENTITY_KINDS, identityKind, p12Opens } from '../../../lib/apple.js'
-import { CERTIFICATES_DIR, keptIn, savedCertificates, writePrivate } from '../../../lib/credentials.js'
-import { fail } from '../../../lib/output.js'
-import { readP12 } from '../../publish/ios/identity.mjs'
+import { CERTIFICATES_URL, IDENTITY_KINDS, createToken, identityKind, p12Opens } from '../../../lib/apple.js'
+import {
+    CERTIFICATES_DIR,
+    keptIn,
+    savedApiKeys,
+    savedCertificates,
+    writePrivate,
+} from '../../../lib/credentials.js'
+import { CommandError, fail } from '../../../lib/output.js'
+import { issueIdentity, readP12 } from '../../publish/ios/identity.mjs'
 import { homePath } from '../../build/native.mjs'
 
 const PASSWORD_HINT = 'Give it in UNO_CERTIFICATE_PASSWORD, or in a .password file next to the .p12.'
@@ -83,13 +92,16 @@ export async function importCertificate(file) {
             code: 'invalid_credentials',
         })
     }
+    return keepCertificate({ sha1, name, team, kind, serialNumber, expires, password, p12: readFileSync(source) })
+}
+
+// Keeps a certificate, its .p12 and what it says of it, and returns it as list gives it. One kept fails.
+async function keepCertificate({ sha1, name, team, kind, serialNumber, expires, password, p12: data }) {
     const p12 = path.join(CERTIFICATES_DIR, `${sha1}.p12`)
     if (existsSync(p12)) {
         fail(`uno keeps this certificate already: ${homePath(p12)}.`, { code: 'credentials_exist' })
     }
-    await mkdir(CERTIFICATES_DIR, { recursive: true, mode: 0o700 })
-    await copyFile(source, p12)
-    await chmod(p12, 0o600)
+    await writePrivate(p12, data)
     const info = {
         name,
         team,
@@ -101,6 +113,33 @@ export async function importCertificate(file) {
     }
     await writePrivate(p12.replace(/\.p12$/, '.json'), `${JSON.stringify(info, null, 4)}\n`)
     return describe({ file: p12, sha1, ...info })
+}
+
+// Has Apple create a certificate of the kind given, development or distribution, with the team key of App Store
+// Connect kept for the team of issuerId, and keeps it. Apple allows few distribution certificates at once in a team:
+// when it has them, it fails with certificate_limit.
+export async function createCertificate(kind, issuerId) {
+    const key = savedApiKeys().find((saved) => saved.issuerId === issuerId)
+    const token = createToken({ keyId: key.keyId, issuerId, keyPath: key.file })
+    const label = IDENTITY_KINDS[kind].name
+    try {
+        return await issueIdentity(token, kind, (identity) => keepCertificate({ ...identity, kind }))
+    } catch (error) {
+        const status = error instanceof CommandError && error.details.status
+        if (status === 409) {
+            fail(`Apple did not create the ${label} certificate: ${error.message}`, {
+                code: 'certificate_limit',
+                hint: `The team may have as many as Apple allows: revoke one in ${CERTIFICATES_URL}, or import its .p12, if you have it.`,
+            })
+        }
+        if (status === 403) {
+            fail(`The key ${key.keyId} cannot create certificates: ${error.message}`, {
+                code: 'forbidden',
+                hint: 'Its role in App Store Connect has to be Admin, or one with access to Certificates, Identifiers & Profiles.',
+            })
+        }
+        throw error
+    }
 }
 
 // A certificate as list and import give it: without its password.

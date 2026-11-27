@@ -7,7 +7,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { parseArgs } from 'node:util'
 import forge from 'node-forge'
-import { IDENTITY_KINDS, api, writePrivate } from '../../../lib/apple.js'
+import { CERTIFICATES_URL, IDENTITY_KINDS, api, writePrivate } from '../../../lib/apple.js'
 import { emit, fail } from '../../../lib/output.js'
 
 // Kept here too for the scripts that import it from this module.
@@ -136,11 +136,12 @@ export function parseOptions(names, { files = [], usage }) {
     return options
 }
 
-// Creates an identity of the kind given with the API: a certificate for a new key, in a .p12 with a random password
-// next to it, in dir, as <SHA-1>.p12 and <SHA-1>.password. Apple allows few distribution certificates at once; when
-// it refuses one, the error says so. If anything fails after the certificate is made, it is revoked. Returns
-// { id, sha1, name, team, expires, p12, password }, p12 and password being the paths of the files.
-export async function createIdentity(token, kind, dir) {
+// Creates an identity of the kind given with the API: a certificate for a new key, which save keeps. Apple allows few
+// distribution certificates at once; when it refuses one, the error says so. save gets { id, sha1, name, team,
+// serialNumber, expires, p12, password }, p12 being the .p12 with the key and the certificate, encrypted with
+// password, a random one, and what it returns is returned. If anything fails after the certificate is made, save
+// included, it is revoked, so that a failed run does not take one.
+export async function issueIdentity(token, kind, save) {
     const { keyPem, requestPem } = createKeyAndRequest()
     const created = await api(token, 'POST', '/certificates', {
         type: 'certificates',
@@ -153,26 +154,36 @@ export async function createIdentity(token, kind, dir) {
         const der = Buffer.from(created.attributes.certificateContent, 'base64')
         const { sha1, name, team, certificate } = readCertificate(der)
         const password = randomBytes(16).toString('hex')
-        const p12 = path.join(dir, `${sha1}.p12`)
-        const password_path = path.join(dir, `${sha1}.password`)
-        await writePrivate(p12, createP12(keyPem, certificate, password))
-        await writePrivate(password_path, `${password}\n`)
-        return {
+        return await save({
             id: created.id,
             sha1,
             name,
             team,
-            expires: created.attributes.expirationDate,
-            p12,
-            password: password_path,
-        }
+            serialNumber: serialNumber(certificate.serialNumber),
+            expires: certificate.validity.notAfter,
+            p12: createP12(keyPem, certificate, password),
+            password,
+        })
     } catch (error) {
         await api(token, 'DELETE', `/certificates/${created.id}`).catch((revoke_error) =>
             emit('warn', {
                 text: `The certificate ${created.id} could not be revoked: ${revoke_error.message}`,
-                hint: 'Revoke it in Certificates, Identifiers & Profiles.',
+                hint: `Revoke it in ${CERTIFICATES_URL}`,
             }),
         )
         throw error
     }
+}
+
+// Creates an identity as issueIdentity does, in a .p12 with its password next to it, in dir, as <SHA-1>.p12 and
+// <SHA-1>.password. Returns { id, sha1, name, team, expires, p12, password }, p12 and password being the paths of the
+// files.
+export function createIdentity(token, kind, dir) {
+    return issueIdentity(token, kind, async ({ id, sha1, name, team, expires, p12, password }) => {
+        const p12_path = path.join(dir, `${sha1}.p12`)
+        const password_path = path.join(dir, `${sha1}.password`)
+        await writePrivate(p12_path, p12)
+        await writePrivate(password_path, `${password}\n`)
+        return { id, sha1, name, team, expires: expires.toISOString(), p12: p12_path, password: password_path }
+    })
 }

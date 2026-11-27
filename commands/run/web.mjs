@@ -14,13 +14,13 @@
 // shows on the next reload too.
 //
 // Usage: node commands/run/web.mjs [--config <file>] [--timeout <seconds>] [--exit-on-error]
-import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, rm, symlink } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { parseArgs } from 'node:util'
 import { context } from 'esbuild'
+import { openBrowser } from '../../lib/browser.js'
 import { emit, fail, run } from '../../lib/output.js'
 import { loadUnoConfig, resolveBundleArgs } from '../bundle/config.mjs'
 import { esbuildOptions, projectTsOptions } from '../bundle/bundler.mjs'
@@ -95,19 +95,6 @@ function reportPlugin(entry, onEnd) {
             })
         },
     }
-}
-
-function openBrowser(url) {
-    const [command, args] =
-        process.platform === 'darwin'
-            ? ['open', [url]]
-            : process.platform === 'win32'
-              ? ['cmd', ['/c', 'start', '', url]]
-              : ['xdg-open', [url]]
-    // Without a browser to open, the URL is printed anyway.
-    spawn(command, args, { stdio: 'ignore', detached: true })
-        .on('error', () => {})
-        .unref()
 }
 
 function parseOptions() {

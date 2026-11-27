@@ -15,6 +15,7 @@ import { line } from "./Frame.jsx"
 // tinted: a brand tint with a light brand label and a cell on each side, the actions of a list or
 // of a row, like + run, stop or remove: it looks like a button where a link would not.
 // link: its label in --brand-text with no fill, to go somewhere, like back or close.
+// url: a link to a web page, its URL as the label, in the cyan of the logo, underlined always, like a link of the web.
 // quiet: its label grey with no fill, in --danger on hover and with the focus, for an action that
 // should not stand out, like remove in a list.
 // The main action of a screen is primary, the rest secondary.
@@ -47,6 +48,12 @@ const LOOKS = {
         idle: { fg: theme.brand.text },
         hover: { fg: palette.brand[200] },
         active: { fg: palette.brand[100] },
+    },
+    // The cyan of the logo, which lightens to mist.
+    url: {
+        idle: { fg: palette.cyan },
+        hover: { fg: palette.mist },
+        active: { fg: palette.mist },
     },
 }
 
@@ -117,11 +124,11 @@ export function Button({
     const look = disabled
         ? { ...LOOKS[variant].idle, fg: theme.text.disabled }
         : LOOKS[variant][pressed ? "active" : hovered || (variant === "quiet" && showsFocus) ? "hover" : "idle"]
-    if (variant === "link" || variant === "quiet") {
+    if (variant === "link" || variant === "quiet" || variant === "url") {
         // As wide as its label, also in a column, which would stretch it to its width.
         return (
             <Box ref={ref} flexShrink={0} alignSelf="flex-start">
-                <Text color={look.fg} underline={showsFocus}>
+                <Text color={look.fg} underline={variant === "url" || showsFocus} bold={variant === "url" && showsFocus}>
                     {label}
                 </Text>
             </Box>
