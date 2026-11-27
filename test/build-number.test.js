@@ -57,14 +57,8 @@ test('uno.config.json takes buildNumber as a number only', () => {
 describe('--build-number of uno build', () => {
     const resolve = (argv) => resolveArgs(ARGS, parseFlags(ARGS, { argv }))
 
-    test('is buildNumber of the config by default, so the TUI passes it', () => {
+    test('is empty by default, so the builder takes buildNumber of the config', () => {
         const config = join(project({ buildNumber: 12 }), 'uno.config.json')
-        const args = resolve(['--platform', 'android', '--config', config])
-        assert.equal(args['build-number'], '12')
-    })
-
-    test('is empty without one in the config, and left out of the flags', () => {
-        const config = join(project({}), 'uno.config.json')
         const args = resolve(['--platform', 'android', '--config', config])
         assert.equal(args['build-number'], '')
     })

@@ -2,7 +2,7 @@
 // distributed and signed; for Android whether it is a release one, its format and how it is signed; and the config.
 // commands/build.js asks them on the command line, and the TUI in a dialog of its own, so both
 // ask the same.
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineArgs } from '../../lib/args.js'
 import { checkBuildNumber } from '../../lib/build-number.js'
@@ -18,18 +18,6 @@ const { signing: _, ...IOS_REST } = IOS_SIGNING
 const onPlatform = (platform) => (args) => !args.platform || args.platform === platform
 const forAndroidRelease = (args) => args.platform === 'android' && args.release
 const signedWith = (way) => (args) => forAndroidRelease(args) && args.signing === way
-// buildNumber of the config file, as the default of --build-number, or empty without a valid one:
-// the builder reads the config too, and fails on a wrong one with what is wrong.
-function configBuildNumber(config) {
-    try {
-        const { buildNumber } = JSON.parse(readFileSync(resolve(config), 'utf8'))
-        return typeof buildNumber === 'number' && checkBuildNumber(buildNumber) === true
-            ? String(buildNumber)
-            : ''
-    } catch {
-        return ''
-    }
-}
 const ANDROID_SIGNING = [
     { value: 'project', label: 'Project keystore', hint: '(the one uno keeps for the project)' },
     { value: 'keystore', label: 'Other keystore', hint: '(the .jks of --keystore, like in CI)' },
@@ -157,14 +145,16 @@ export const ARGS = defineArgs({
     },
     config: CONFIG_ARG,
     // The build number, which the stores take once for each app (see lib/build-number.js):
-    // CFBundleVersion on iOS, versionCode on Android. Never asked: buildNumber of the config, which
-    // is where it is changed, so the command of the TUI has it; --build-number overrides it, like
-    // in CI, which may count its own. Without either, the app keeps the one of its native project.
+    // CFBundleVersion on iOS, versionCode on Android. Never asked, and empty by default, so the
+    // builder takes buildNumber of the config, which is where it is changed; --build-number
+    // overrides it, like in CI, which may count its own. Without either, the app keeps the one of
+    // its native project. The command of the TUI goes without it, unlike the other defaults: a copy
+    // of it would keep a number the config has left behind.
     'build-number': {
         badge: 'build',
         description:
             'Build number, greater for each upload to the store (CFBundleVersion, versionCode); by default buildNumber of uno.config.json',
-        default: (args) => configBuildNumber(args.config),
+        default: '',
         validate: (value) => value === '' || checkBuildNumber(value),
         ask: false,
         when: (args) => args.platform !== 'web',
