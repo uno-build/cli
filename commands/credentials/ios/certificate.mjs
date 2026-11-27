@@ -165,11 +165,11 @@ function sameSerial(a = '', b = '') {
     return plain(a) === plain(b)
 }
 
-// The certificates in Apple of the teams whose key uno keeps, as { certificates: [{ id, serialNumber, team }], teams,
+// The certificates in Apple of the teams whose key uno keeps, as { certificates: [{ id, sha1, serialNumber, team }], teams,
 // failed }, teams being the ids of the teams whose certificates are all there: those of a key Apple answered, whose
 // team is the one kept with it, or else the one of its certificates, or of its bundle ids (see api-key.mjs). A key
 // Apple does not answer, or that cannot be reached, is left out, with a warning, unless quiet, and failed is true.
-async function appleCertificates({ quiet = false } = {}) {
+export async function appleCertificates({ quiet = false } = {}) {
     const certificates = []
     const teams = new Set()
     let failed = false
@@ -183,8 +183,8 @@ async function appleCertificates({ quiet = false } = {}) {
             )
             let own
             for (const certificate of found) {
-                const { team } = readDer(Buffer.from(certificate.attributes.certificateContent, 'base64'))
-                certificates.push({ id: certificate.id, serialNumber: certificate.attributes.serialNumber, team })
+                const { sha1, team } = readDer(Buffer.from(certificate.attributes.certificateContent, 'base64'))
+                certificates.push({ id: certificate.id, sha1, serialNumber: certificate.attributes.serialNumber, team })
                 teams.add(team)
                 own = team
             }

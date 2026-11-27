@@ -7,7 +7,8 @@
 //        uno credentials --platform ios --type certificate --action create|import|list|remove
 //                        [--kind development|distribution] [--issuer-id <id>] [--file <.p12>]
 //                        [--certificate-path <kept .p12>]
-//        uno credentials --platform ios --type profile --action import|list|remove
+//        uno credentials --platform ios --type profile --action create|import|list|remove
+//                        [--distribution app-store|ad-hoc|development] [--certificate-path <kept .p12>]
 //                        [--file <.mobileprovision>] [--profile-path <kept .mobileprovision>] [--id <project id>] [--all]
 //        uno credentials --platform ios --type api-key --action import|list|remove
 //                        [--file <AuthKey_XXXX.p8>] [--key-id <id>] [--issuer-id <id>] [--key-path <kept .p8>]
@@ -21,8 +22,11 @@
 // A certificate of iOS is of the account, not of a project: create has Apple make one of --kind, with the API key
 // kept for the team of --issuer-id, which it takes when uno keeps one only, import takes a .p12, whose password is
 // UNO_CERTIFICATE_PASSWORD, or its .password file, list gives them all, with their id in Apple and whether Apple still
-// has them, asked with the API keys kept, or with --offline as it was last asked, and remove deletes the one of --certificate-path, as list gives it, for good. A provisioning profile is of a project, like the keystore, one for
-// each distribution, which import reads from it; remove deletes the one of --profile-path, as list gives it.
+// has them, asked with the API keys kept, or with --offline as it was last asked, and remove deletes the one of
+// --certificate-path, as list gives it, for good. A provisioning profile is of a project, like the keystore, one for
+// each distribution: create has Apple make the one of --distribution, which includes the certificate of
+// --certificate-path, the one there is of its kind by default, and import reads it from the file; both fail when the
+// project has one, which has to be removed first; remove deletes the one of --profile-path, as list gives it.
 //
 // An App Store Connect API key is of the account too, a team key, one for each team: import takes a .p8 with its
 // --key-id, which the name AuthKey_<key id>.p8 gives, and the --issuer-id of its team, once Apple takes them, and fails
@@ -45,7 +49,7 @@ import {
     listCertificates,
     removeCertificate,
 } from './credentials/ios/certificate.mjs'
-import { importProfile, listProfiles, removeProfile } from './credentials/ios/profile.mjs'
+import { createProfile, importProfile, listProfiles, removeProfile } from './credentials/ios/profile.mjs'
 import { importApiKey, listApiKeys, removeApiKey } from './credentials/ios/api-key.mjs'
 
 // The questions live in credentials/args.mjs, which the TUI asks too.
@@ -109,12 +113,16 @@ async function main() {
     }
     if (args.type === 'profile') {
         switch (args.action) {
+            case 'create': {
+                const { id, title } = project()
+                return createProfile(id, title, args.distribution, args['certificate-path'])
+            }
             case 'import': {
                 const { id, title } = project()
                 return importProfile(id, title, args.file)
             }
             case 'list':
-                return listProfiles(listed())
+                return listProfiles(listed(), { offline: args.offline })
             case 'remove':
                 return removeProfile(args['profile-path'])
         }

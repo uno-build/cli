@@ -124,7 +124,6 @@ describe('uno credentials of iOS', () => {
                 .arg,
             'profile-path',
         )
-        assert.equal(uno(['--type', 'profile', '--action', 'create']).data.arg, 'action')
     })
 
     test('a certificate is imported with its password, once, and listed and removed', () => {
@@ -419,4 +418,79 @@ describe('uno credentials of iOS', () => {
             ],
         )
     })
+
+    test(
+        'a profile is created by Apple for the project, with the certificate of its kind and the devices of the team, once',
+        { skip: process.platform !== 'darwin' },
+        () => {
+            const own = join(dir, 'profile-home')
+            const env = { HOME: own, FAKE_APPLE_STATE: join(dir, 'apple-profiles.json') }
+            const root = project('created-profiles')
+            const run = (args, extra = {}) => uno(args, { cwd: root, env: { ...env, ...extra } })
+            const creating = (...args) => run(['--type', 'profile', '--action', 'create', ...args])
+
+            assert.equal(creating().data.arg, 'distribution')
+            assert.equal(creating('--distribution', 'app-store').data.code, 'no_certificate')
+
+            // A key of the team, and a certificate of each kind made with it.
+            const keys = join(own, '.uno/credentials/apple/api-keys')
+            mkdirSync(keys, { recursive: true })
+            const ISSUER = '57246542-96fe-1a63-e053-0824d011072a'
+            writeFileSync(
+                join(keys, `${ISSUER}.p8`),
+                generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' }),
+            )
+            writeFileSync(join(keys, `${ISSUER}.json`), JSON.stringify({ keyId: 'KEYONE0000', issuerId: ISSUER, created: '2026-11-27' }))
+            const distribution = run(['--type', 'certificate', '--action', 'create', '--kind', 'distribution']).data
+            const development = run(['--type', 'certificate', '--action', 'create', '--kind', 'development']).data
+
+            const store = creating('--distribution', 'app-store')
+            assert.equal(store.code, 0, JSON.stringify(store.data))
+            assert.equal(store.data.distribution, 'app-store')
+            assert.equal(store.data.appId, BUNDLE)
+            assert.equal(store.data.certificate, distribution.sha1)
+            assert.equal(store.data.profileId, 'PROF-IOS_APP_STORE')
+            assert.equal(store.data.devices, 0)
+            assert.equal(creating('--distribution', 'app-store').data.code, 'credentials_exist')
+
+            assert.equal(creating('--distribution', 'ad-hoc', '--certificate-path', development.file).data.arg, 'certificate-path')
+            assert.equal(
+                run(['--type', 'profile', '--action', 'create', '--distribution', 'ad-hoc'], { FAKE_APPLE_NO_DEVICES: '1' }).data.code,
+                'no_devices',
+            )
+            const debug = creating('--distribution', 'development')
+            assert.equal(debug.code, 0, JSON.stringify(debug.data))
+            assert.equal(debug.data.certificate, development.sha1)
+            assert.equal(debug.data.devices, 1)
+
+            // With two of a kind, it has to be given.
+            run(['--type', 'certificate', '--action', 'create', '--kind', 'distribution'])
+            const ambiguous = creating('--distribution', 'ad-hoc')
+            assert.equal(ambiguous.data.code, 'missing_arg')
+            assert.equal(ambiguous.data.options.length, 2)
+            const adhoc = creating('--distribution', 'ad-hoc', '--certificate-path', distribution.file)
+            assert.equal(adhoc.code, 0, JSON.stringify(adhoc.data))
+            assert.equal(adhoc.data.certificate, distribution.sha1)
+
+            // list gives the certificate of each as Apple has it, also when uno does not keep it, and revoked.
+            const signers = (...args) =>
+                Object.fromEntries(
+                    run(['--type', 'profile', '--action', 'list', ...args]).data.profiles.map((profile) => [
+                        profile.distribution,
+                        [profile.certificate, profile.certificateId, profile.certificateStatus],
+                    ]),
+                )
+            assert.deepEqual(signers()['app-store'], [distribution.sha1, distribution.certificateId, 'active'])
+            run(['--type', 'certificate', '--action', 'remove', '--certificate-path', distribution.file])
+            assert.deepEqual(signers()['app-store'], [null, distribution.certificateId, 'active'])
+            const state = join(dir, 'apple-profiles.json')
+            writeFileSync(
+                state,
+                JSON.stringify(JSON.parse(readFileSync(state, 'utf8')).filter(({ id }) => id !== distribution.certificateId)),
+            )
+            assert.deepEqual(signers()['app-store'], [null, distribution.certificateId, 'revoked'])
+            assert.deepEqual(signers('--offline')['app-store'], [null, distribution.certificateId, 'revoked'])
+            assert.deepEqual(signers()['development'], [development.sha1, development.certificateId, 'active'])
+        },
+    )
 })

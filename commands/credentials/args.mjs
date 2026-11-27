@@ -3,7 +3,8 @@
 import { existsSync, statSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 import { defineArgs } from '../../lib/args.js'
-import { savedApiKeys } from '../../lib/credentials.js'
+import { DISTRIBUTIONS, IDENTITY_KINDS } from '../../lib/apple.js'
+import { savedApiKeys, savedCertificates } from '../../lib/credentials.js'
 import { fail } from '../../lib/output.js'
 
 const doing =
@@ -28,6 +29,24 @@ export function keyIdOf(file = '') {
 // The team keys of App Store Connect kept, as the options of --issuer-id of creating a certificate.
 export function apiKeyOptions() {
     return savedApiKeys().map((key) => ({ value: key.issuerId, label: key.keyId, hint: `(${key.issuerId})` }))
+}
+
+// The certificates kept that may sign a profile of the distribution given, as the options of --certificate-path of
+// creating one: of its kind, development or distribution, not expired, and not revoked, as list last asked Apple.
+export function profileCertificateOptions(distribution) {
+    const kind = DISTRIBUTIONS[distribution]?.identity
+    return savedCertificates()
+        .filter(
+            (certificate) =>
+                certificate.kind === kind &&
+                new Date(certificate.expires) > new Date() &&
+                certificate.status !== 'revoked',
+        )
+        .map((certificate) => ({
+            value: certificate.file,
+            label: certificate.name,
+            hint: `(${certificate.team}, expires ${String(certificate.expires).slice(0, 10)})`,
+        }))
 }
 
 // The extension of the file each type imports.
@@ -81,7 +100,7 @@ export const ARGS = defineArgs({
                 value: 'create',
                 label: 'Create',
                 hint: '(a new one)',
-                when: (args) => ofType('keystore')(args) || ofType('certificate')(args),
+                when: (args) => ['keystore', 'certificate', 'profile'].some((type) => ofType(type)(args)),
             },
             { value: 'import', label: 'Import', hint: '(one you already have)' },
             { value: 'remove', label: 'Remove', hint: '(deletes it for good)' },
@@ -123,6 +142,17 @@ export const ARGS = defineArgs({
             { value: 'development', label: 'Development', hint: '(signs for the devices of the team)' },
         ],
         when: creating('certificate'),
+    },
+    // The distribution of the profile to create. Enterprise is left out: it takes a team of the Enterprise Program.
+    distribution: {
+        badge: 'distribution',
+        description: 'For which distribution?',
+        options: [
+            { value: 'app-store', label: 'App Store', hint: '(TestFlight and the App Store)' },
+            { value: 'ad-hoc', label: 'Ad hoc', hint: '(the devices of the team, without Xcode)' },
+            { value: 'development', label: 'Development', hint: '(the devices of the team, with a debugger)' },
+        ],
+        when: creating('profile'),
     },
     // The key id of a team key of App Store Connect, which the name of its .p8 has when Apple named it:
     // then the TUI does not ask it.
@@ -169,13 +199,33 @@ export const ARGS = defineArgs({
         },
         when: (args) => importing('api-key')(args) || creating('certificate')(args),
     },
-    // The certificate to remove, by the path uno keeps it at, which list gives: never one out of
-    // ~/.uno/credentials/apple/certificates.
+    // The certificate to remove, or that signs the profile to create, by the path uno keeps it at, which list gives:
+    // never one out of ~/.uno/credentials/apple/certificates. Creating a profile takes the one there is of its kind
+    // by default (see profileCertificateOptions); without any it fails with no_certificate, and with more than one and
+    // none given with missing_arg and their options.
     'certificate-path': {
         badge: 'certificate',
         description: 'The .p12 that uno keeps, as list gives it',
         required: true,
-        when: removing('certificate'),
+        default: (args) => {
+            if (args.action !== 'create') return undefined
+            const options = profileCertificateOptions(args.distribution)
+            if (options.length === 1) return options[0].value
+            const kind = IDENTITY_KINDS[DISTRIBUTIONS[args.distribution].identity].name
+            if (options.length === 0) {
+                fail(`uno keeps no ${kind} certificate, which a profile of this distribution includes.`, {
+                    code: 'no_certificate',
+                    hint: `Create one with --type certificate --action create --kind ${DISTRIBUTIONS[args.distribution].identity}, or import its .p12.`,
+                })
+            }
+            fail(`--certificate-path is required: uno keeps more than one ${kind} certificate.`, {
+                code: 'missing_arg',
+                exitCode: 2,
+                arg: 'certificate-path',
+                options,
+            })
+        },
+        when: (args) => removing('certificate')(args) || creating('profile')(args),
     },
     // The profile to remove, by the path uno keeps it at, which list gives: never one out of
     // ~/.uno/credentials/projects.
@@ -213,14 +263,14 @@ export const ARGS = defineArgs({
         ask: false,
         when: (args) => !ofAccount(args) && args.action === 'list',
     },
-    // Lists the certificates without asking Apple, with their status as it was last asked: at once, and without a
-    // network.
+    // Lists the certificates, or the profiles with their certificates, without asking Apple, with their status as it
+    // was last asked: at once, and without a network.
     offline: {
         description: 'Without asking Apple: their status as it was last asked',
         type: 'boolean',
         default: false,
         ask: false,
-        when: (args) => args.type === 'certificate' && args.action === 'list',
+        when: (args) => (args.type === 'certificate' || args.type === 'profile') && args.action === 'list',
     },
     config: {
         description: 'The uno.config.json of the project',

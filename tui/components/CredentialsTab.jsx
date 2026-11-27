@@ -3,9 +3,13 @@ import { basename, resolve } from 'node:path'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Box, Text } from 'ink'
 import { keystoreOpens, keystorePassword } from '../../commands/build/android/sign.mjs'
-import { ARGS as CREDENTIALS_ARGS, apiKeyOptions } from '../../commands/credentials/args.mjs'
+import {
+    ARGS as CREDENTIALS_ARGS,
+    apiKeyOptions,
+    profileCertificateOptions,
+} from '../../commands/credentials/args.mjs'
 import { certificatePassword } from '../../commands/credentials/ios/certificate.mjs'
-import { certificateUrl, p12Opens } from '../../lib/apple.js'
+import { DISTRIBUTIONS, IDENTITY_KINDS, certificateUrl, p12Opens } from '../../lib/apple.js'
 import { openBrowser } from '../../lib/browser.js'
 import { projectConfig, recentProjects } from '../../lib/projects.js'
 import { runUno } from '../runner.js'
@@ -14,6 +18,7 @@ import { Button } from './Button.jsx'
 import { PathLabel } from './PathLabel.jsx'
 import { QuestionsDialog } from './QuestionsDialog.jsx'
 import { Rule } from './Rule.jsx'
+import { SelectableText } from './SelectableText.jsx'
 import { Tab } from './Tab.jsx'
 import { Table } from './Table.jsx'
 
@@ -72,6 +77,33 @@ const createCertificateArgs = (keys) => ({
         options: keys,
         default: keys[0].value,
         ask: keys.length > 1,
+    },
+})
+
+// The distributions a profile can be created for in a project: those it has no profile of, and that
+// uno keeps a certificate for, of their kind (see profileCertificateOptions).
+function creatableDistributions(row) {
+    const taken = new Set((row.key?.profiles ?? []).map((profile) => profile.distribution))
+    return CREDENTIALS_ARGS.distribution.options.filter(
+        (option) => !taken.has(option.value) && profileCertificateOptions(option.value).length > 0,
+    )
+}
+
+// The questions of creating a provisioning profile: its distribution, among the ones given, and the
+// certificate it includes, asked only when uno keeps more than one of its kind.
+const createProfileArgs = (distributions) => ({
+    distribution: {
+        ...CREDENTIALS_ARGS.distribution,
+        when: undefined,
+        options: distributions,
+        default: distributions[0].value,
+    },
+    'certificate-path': {
+        badge: 'certificate',
+        description: 'Which certificate signs with it?',
+        options: (args) => profileCertificateOptions(args.distribution),
+        default: (args) => profileCertificateOptions(args.distribution)[0]?.value,
+        ask: (args) => profileCertificateOptions(args.distribution).length > 1,
     },
 })
 
@@ -357,22 +389,23 @@ function useCredentials(load, onModal, refine) {
     return { data, busy, message, setMessage, dialog, setDialog, act }
 }
 
-// Under a list: the action running, and what uno credentials said, an error in red or a warning.
-function Status({ busy, message }) {
+// Under a list: the action running, and what uno credentials said, an error in red or a warning,
+// with its hint, which a drag selects and copies (see SelectableText). inert: it is not selected.
+function Status({ busy, message, inert }) {
+    const copied = useContext(CopiedContext)
+    const said = message?.error ?? message?.warn
     return (
         <>
             {busy && <Text color={theme.text.tertiary}>{busy}…</Text>}
-            {message?.error && (
-                <Box flexDirection="column">
-                    <Text color={theme.status.danger}>{message.error}</Text>
-                    {message.hint && <Text color={theme.text.tertiary}>{message.hint}</Text>}
-                </Box>
-            )}
-            {message?.warn && (
-                <Box flexDirection="column">
-                    <Text color={theme.status.warning}>{message.warn}</Text>
-                    {message.hint && <Text color={theme.text.tertiary}>{message.hint}</Text>}
-                </Box>
+            {said && (
+                <SelectableText
+                    inert={inert}
+                    onCopied={copied}
+                    lines={[
+                        { text: said, color: message.error ? theme.status.danger : theme.status.warning },
+                        message.hint && { text: message.hint, color: theme.text.tertiary },
+                    ].filter(Boolean)}
+                />
             )}
         </>
     )
@@ -523,7 +556,7 @@ function AndroidKeys({ dir, inert, onModal }) {
                 />
             )}
 
-            <Status busy={busy} message={message} />
+            <Status busy={busy} message={message} inert={inert || dialog !== null} />
 
             {dialog?.import && (
                 <QuestionsDialog
@@ -572,7 +605,7 @@ function AndroidKeys({ dir, inert, onModal }) {
 // The certificates of the account that uno keeps, which sign the apps of every project, the ones
 // that expire last first, in a table (see Table): a team, by its name and its id, or its id alone
 // when it has no distribution certificate to name it, and its certificates, by their kind, when they
-// expire, their id in Apple, or Revoked, and their SHA-1.
+// expire, their id in Apple, or Revoked, and their SHA-1 (see certificateIdCell).
 // + create, under them, asks the kind and the team whose key has Apple make it, or says to import a
 // key first; + import asks the .p12 and its password, and remove asks first.
 function Certificates({ inert, onModal }) {
@@ -644,7 +677,7 @@ function Certificates({ inert, onModal }) {
                         { title: 'Team', width: 30 },
                         { title: 'Kind', width: 12 },
                         { title: 'Expires', width: 10 },
-                        { title: 'Apple id', width: 10 },
+                        { title: 'Certificate id', width: 14 },
                         { title: 'SHA-1', width: 40 },
                     ]}
                     groups={certificateTeams(certificates ?? []).map((team) => ({
@@ -660,7 +693,10 @@ function Certificates({ inert, onModal }) {
                                     text: CERTIFICATE_KINDS[certificate.kind] ?? certificate.name,
                                 },
                                 { text: certificate.expires.slice(0, 10) },
-                                appleIdCell(certificate, quiet),
+                                certificateIdCell(
+                                    { id: certificate.certificateId, status: certificate.status },
+                                    quiet,
+                                ),
                                 { text: certificate.sha1 },
                             ],
                             removeId: `remove-${certificate.sha1}`,
@@ -670,7 +706,7 @@ function Certificates({ inert, onModal }) {
                 />
             )}
 
-            <Status busy={busy} message={message} />
+            <Status busy={busy} message={message} inert={inert || dialog !== null} />
 
             {dialog?.create && (
                 <QuestionsDialog
@@ -807,7 +843,7 @@ function ApiKeys({ inert, onModal }) {
                 />
             )}
 
-            <Status busy={busy} message={message} />
+            <Status busy={busy} message={message} inert={inert || dialog !== null} />
 
             {dialog?.import && (
                 <QuestionsDialog
@@ -882,57 +918,73 @@ function certificateTeams(certificates) {
 
 const CERTIFICATE_KINDS = { development: 'Development', distribution: 'Distribution' }
 
-// The cell of the id of a certificate in Apple: a link to its page in developer.apple.com, which a
-// click opens, and a drag copies, like any cell; Revoked or Expired in red when it no longer signs;
-// No key in grey when uno keeps no key of its team, as for one of another account, which it cannot
-// ask Apple about; and a dash when Apple could not be asked. inert: the link takes no clicks.
-function appleIdCell(certificate, inert) {
-    const value = certificate.certificateId ?? ''
-    if (certificate.status === 'revoked' || certificate.status === 'expired')
+// The cell of the id of a certificate in Apple, { id, status, imported }: a link to its page in
+// developer.apple.com, which a click opens, and a drag copies, like any cell, with Not imported after
+// it, in yellow, when uno does not keep its .p12; Revoked or Expired in red when it no longer signs;
+// without an id, Not imported in yellow, No key in grey when uno keeps no key of its team, as for one
+// of another account, which it cannot ask Apple about, and a dash when Apple could not be asked.
+// inert: the link takes no clicks.
+function certificateIdCell({ id, status, imported = true }, inert) {
+    const value = id ?? ''
+    if (status === 'revoked' || status === 'expired')
         return {
-            text: certificate.status === 'revoked' ? 'Revoked' : 'Expired',
+            text: status === 'revoked' ? 'Revoked' : 'Expired',
             color: theme.status.danger,
             value,
         }
-    if (!value && certificate.status === 'no_key')
-        return { text: 'No key', color: theme.text.disabled, value }
+    if (!value && !imported) return { text: 'Not imported', color: theme.status.warning, value }
+    if (!value && status === 'no_key') return { text: 'No key', color: theme.text.disabled, value }
     if (!value) return { text: '–', color: theme.text.disabled, value }
     return {
         value,
         node: (
-            <Button
-                variant="url"
-                label={value}
-                focusable={false}
-                inert={inert}
-                onPress={() => openBrowser(certificateUrl(value))}
-            />
+            <Box flexShrink={0}>
+                <Button
+                    variant="url"
+                    label={value}
+                    focusable={false}
+                    inert={inert}
+                    onPress={() => openBrowser(certificateUrl(value))}
+                />
+                {!imported && <Text color={theme.status.warning}> · Not imported</Text>}
+            </Box>
         ),
     }
 }
 
 // The projects and their provisioning profiles, in a table (see Table): a project, and its profiles,
-// by their distribution, when they expire, their devices and
-// the certificate uno keeps that they include, by its kind and its team, or Not imported, in yellow,
-// or Revoked, in red, when Apple no longer has it;
+// by their distribution, when they expire, their devices, their team, and the id in Apple of the
+// certificate that signs with them, the one uno keeps, or else another they include, with Not
+// imported, or Revoked (see certificateIdCell);
 // or that it has none, or no id. + import, under them, asks a profile, whose distribution it says,
 // and remove asks first.
 function IosProfiles({ dir, inert, onModal }) {
     const copied = useContext(CopiedContext)
-    // The certificates as last asked to Apple first, at once, and then as Apple says now.
+    // The certificates of the profiles as last asked to Apple first, at once, and then as Apple says now.
     const read = (offline) =>
-        Promise.all([
-            runUno([...PROFILE, '--action', 'list', '--all']),
-            runUno([...CERTIFICATE, '--action', 'list', ...(offline ? ['--offline'] : [])]),
-        ]).then(([profiles, certificates]) => ({
-            profiles: profiles.data.profiles,
-            certificates: certificates.data.certificates,
-        }))
-    const { data, busy, message, dialog, setDialog, act } = useCredentials(
+        runUno([...PROFILE, '--action', 'list', '--all', ...(offline ? ['--offline'] : [])]).then(
+            ({ data }) => ({ profiles: data.profiles }),
+        )
+    const { data, busy, message, setMessage, dialog, setDialog, act } = useCredentials(
         () => read(true),
         onModal,
         () => read(false),
     )
+    // The distributions are found when it is pressed, so that a certificate made in its tab counts.
+    // Without any, it says what is missing: a profile includes a certificate of its kind.
+    const create = (row) => {
+        const distributions = creatableDistributions(row)
+        if (distributions.length > 0) return setDialog({ create: { row, distributions } })
+        // The profiles it lacks, and the kinds of certificate they take, which uno keeps none of.
+        const taken = new Set((row.key?.profiles ?? []).map((profile) => profile.distribution))
+        const missing = CREDENTIALS_ARGS.distribution.options.filter((option) => !taken.has(option.value))
+        const kinds = [...new Set(missing.map((option) => DISTRIBUTIONS[option.value].identity))]
+        const list = (items) => items.join(' and ')
+        setMessage({
+            error: `${list(missing.map((option) => option.label))} ${missing.length > 1 ? 'profiles take' : 'profile takes'} an ${list(kinds.map((kind) => IDENTITY_KINDS[kind].name))} certificate, and uno keeps none.`,
+            hint: 'Create one in Certificates (.p12) with + Create, or import its .p12.',
+        })
+    }
     const quiet = inert || busy !== null || dialog !== null
     // The profiles by project, as projectRows takes them.
     const projects = new Map()
@@ -947,8 +999,6 @@ function IosProfiles({ dir, inert, onModal }) {
         projects.get(profile.id).profiles.push(profile)
     }
     const rows = data ? projectRows([...projects.values()], dir) : []
-    const certificateOf = (sha1) =>
-        sha1 && data?.certificates.find((certificate) => certificate.sha1 === sha1)
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" gap={1} overflow="hidden">
             {data === null && !message?.error ? (
@@ -964,13 +1014,13 @@ function IosProfiles({ dir, inert, onModal }) {
                         { title: 'Profile', width: 11 },
                         { title: 'Expires', width: 10 },
                         { title: 'Devices', width: 7 },
-                        { title: 'Certificate', width: 30 },
+                        { title: 'Team', width: 10 },
+                        { title: 'Certificate id', width: 25 },
                     ]}
                     groups={rows.map((row) => ({
                         key: row.id ?? row.path,
                         lead: projectLead(row),
                         rows: (row.key?.profiles ?? []).map((profile) => {
-                            const signer = certificateOf(profile.certificate)
                             const devices =
                                 profile.distribution === 'development' ||
                                 profile.distribution === 'ad-hoc'
@@ -982,13 +1032,15 @@ function IosProfiles({ dir, inert, onModal }) {
                                     devices
                                         ? { text: String(profile.devices) }
                                         : { text: '–', color: theme.text.disabled, value: '' },
-                                    signer?.status === 'revoked'
-                                        ? { text: 'Revoked', color: theme.status.danger }
-                                        : signer
-                                          ? {
-                                                text: `${CERTIFICATE_KINDS[signer.kind] ?? signer.name}${signer.team ? ` · ${signer.team}` : ''}`,
-                                            }
-                                          : { text: 'Not imported', color: theme.status.warning },
+                                    { text: profile.team },
+                                    certificateIdCell(
+                                        {
+                                            id: profile.certificateId,
+                                            status: profile.certificateStatus,
+                                            imported: Boolean(profile.certificate),
+                                        },
+                                        quiet,
+                                    ),
                                 ],
                                 removeId: `remove-${profile.file}`,
                                 onRemove: () => setDialog({ remove: { row, profile } }),
@@ -996,20 +1048,55 @@ function IosProfiles({ dir, inert, onModal }) {
                         }),
                         empty: row.id ? <></> : <NoId />,
                         footer: row.id && (
-                            <Button
-                                id={`import-profile-${row.id}`}
-                                label="+ Import"
-                                variant="tinted"
-                                inert={quiet}
-                                onPress={() => setDialog({ import: row })}
-                            />
+                            <>
+                                {(row.key?.profiles ?? []).length < CREDENTIALS_ARGS.distribution.options.length && (
+                                    <Button
+                                        id={`create-profile-${row.id}`}
+                                        label="+ Create"
+                                        variant="tinted"
+                                        inert={quiet}
+                                        onPress={() => create(row)}
+                                    />
+                                )}
+                                <Button
+                                    id={`import-profile-${row.id}`}
+                                    label="+ Import"
+                                    variant="tinted"
+                                    inert={quiet}
+                                    onPress={() => setDialog({ import: row })}
+                                />
+                            </>
                         ),
                     }))}
                 />
             )}
 
-            <Status busy={busy} message={message} />
+            <Status busy={busy} message={message} inert={inert || dialog !== null} />
 
+            {dialog?.create && (
+                <QuestionsDialog
+                    ARGS={createProfileArgs(dialog.create.distributions)}
+                    title="Create provisioning profile"
+                    note={dialog.create.row.name}
+                    onSubmit={(args) =>
+                        act(
+                            `Creating the ${DISTRIBUTION_LABELS[args.distribution]} profile of ${dialog.create.row.name} with App Store Connect`,
+                            [
+                                ...PROFILE,
+                                '--action',
+                                'create',
+                                '--distribution',
+                                args.distribution,
+                                '--certificate-path',
+                                args['certificate-path'],
+                                '--id',
+                                dialog.create.row.id,
+                            ],
+                        )
+                    }
+                    onCancel={() => setDialog(null)}
+                />
+            )}
             {dialog?.import && (
                 <QuestionsDialog
                     ARGS={PROFILE_ARGS}

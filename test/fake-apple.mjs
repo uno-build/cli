@@ -1,16 +1,25 @@
-// Loaded with --import into a command, it stands for App Store Connect, so that the tests have Apple create
-// certificates without asking it: POST /certificates signs the request with a key of its own, as Apple would, GET
-// lists them and DELETE revokes. The ones it issued are in FAKE_APPLE_STATE, a JSON file, so that they last from one
-// command to the next. GET /apps answers that the key is taken, and GET /bundleIds a bundle id of the team, or none
-// with FAKE_APPLE_NO_BUNDLES. FAKE_APPLE_STATUS makes POST /certificates answer that status instead, and FAKE_APPLE_LOG is a
-// file where each call is a line, "<method> <route>". Any other URL goes to the real fetch.
-// node --test also loads this file as a test file; it has no tests, and patches nothing without FAKE_APPLE.
+// Loaded with --import into a command, it stands for App Store Connect, so that the tests never ask the real one:
+//
+//   GET /apps                   answers, so that a key is taken
+//   GET /bundleIds              a bundle id of the team, with the identifier of filter[identifier], or none with
+//                               FAKE_APPLE_NO_BUNDLES; its id is B:<identifier>
+//   GET /devices                an enabled iPhone, or none with FAKE_APPLE_NO_DEVICES
+//   POST /certificates          signs the request with a key of its own, as Apple would, or answers FAKE_APPLE_STATUS
+//   GET /certificates           the ones issued, or the one of filter[serialNumber]
+//   DELETE /certificates/<id>   revokes one
+//   GET /profiles               none, so that there is none to delete
+//   POST /profiles              a profile, signed as Apple's are, for the certificate and the bundle id given
+//
+// The certificates issued and not revoked are in FAKE_APPLE_STATE, a JSON file, so that they last from one command to
+// the next. FAKE_APPLE_LOG is a file where each call is a line, "<method> <route>". Any other URL goes to the real
+// fetch. node --test also loads this file as a test file; it has no tests, and patches nothing without FAKE_APPLE.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import process from 'node:process'
 import forge from 'node-forge'
 
 const TEAM = 'ABCDE12345'
 const NAMES = { DEVELOPMENT: 'Apple Development: Jo Doe (FGHIJ67890)', DISTRIBUTION: `Apple Distribution: Game (${TEAM})` }
+const DEVICE = { udid: '00008150-000168A61445401C', name: 'iPhone' }
 
 // The certificates issued and not revoked, as resources of the API.
 const issued = () =>
@@ -20,13 +29,123 @@ const issued = () =>
 const save = (certificates) =>
     process.env.FAKE_APPLE_STATE && writeFileSync(process.env.FAKE_APPLE_STATE, JSON.stringify(certificates))
 
+const answer = (status, body) =>
+    new Response(body === undefined ? null : JSON.stringify(body), {
+        status,
+        headers: { 'Content-Type': 'application/json' },
+    })
+const der = (certificate) => forge.asn1.toDer(forge.pki.certificateToAsn1(certificate)).getBytes()
+
+// A certificate for the key of a request, of the type given, signed by a key of its own.
+function issueCertificate({ csrContent, certificateType }) {
+    const request = forge.pki.certificationRequestFromPem(csrContent)
+    const authority = forge.pki.rsa.generateKeyPair(1024)
+    const certificate = forge.pki.createCertificate()
+    certificate.publicKey = request.publicKey
+    certificate.serialNumber = `7f${Math.random().toString(16).slice(2, 10)}`
+    certificate.validity.notBefore = new Date(Date.now() - 864e5)
+    certificate.validity.notAfter = new Date(Date.now() + 365 * 864e5)
+    certificate.setSubject([
+        { name: 'commonName', value: NAMES[certificateType] },
+        { name: 'organizationalUnitName', value: TEAM },
+    ])
+    certificate.setIssuer([{ name: 'commonName', value: 'Fake Apple' }])
+    certificate.sign(authority.privateKey, forge.md.sha256.create())
+    return {
+        type: 'certificates',
+        id: `CERT${String(issued().length + 1).padStart(6, '0')}`,
+        attributes: {
+            serialNumber: certificate.serialNumber.toUpperCase(),
+            certificateContent: forge.util.encode64(der(certificate)),
+            expirationDate: certificate.validity.notAfter.toISOString(),
+        },
+    }
+}
+
+// A provisioning profile as Apple makes them: a plist signed in CMS, here by a key of its own.
+function issueProfile({ attributes, relationships }) {
+    const certificate = issued().find(({ id }) => id === relationships.certificates.data[0].id)
+    const identifier = relationships.bundleId.data.id.slice(2)
+    const development = attributes.profileType === 'IOS_APP_DEVELOPMENT'
+    const devices = relationships.devices
+        ? `<key>ProvisionedDevices</key><array><string>${DEVICE.udid}</string></array>`
+        : ''
+    const expires = new Date(Date.now() + 365 * 864e5)
+    const plist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Name</key><string>${attributes.name}</string>
+<key>UUID</key><string>b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e</string>
+<key>ExpirationDate</key><date>${expires.toISOString().replace(/\.\d+Z$/, 'Z')}</date>
+<key>DeveloperCertificates</key><array><data>${certificate.attributes.certificateContent}</data></array>
+<key>Entitlements</key><dict>
+<key>application-identifier</key><string>${TEAM}.${identifier}</string>
+<key>get-task-allow</key>${development ? '<true/>' : '<false/>'}
+</dict>
+${devices}
+</dict></plist>`
+    const keys = forge.pki.rsa.generateKeyPair(1024)
+    const signer = forge.pki.createCertificate()
+    signer.publicKey = keys.publicKey
+    signer.serialNumber = '01'
+    signer.validity.notBefore = new Date(Date.now() - 864e5)
+    signer.validity.notAfter = expires
+    signer.setSubject([{ name: 'commonName', value: 'Fake Apple' }])
+    signer.setIssuer([{ name: 'commonName', value: 'Fake Apple' }])
+    signer.sign(keys.privateKey, forge.md.sha256.create())
+    const signed = forge.pkcs7.createSignedData()
+    signed.content = forge.util.createBuffer(plist, 'utf8')
+    signed.addCertificate(signer)
+    signed.addSigner({ key: keys.privateKey, certificate: signer, digestAlgorithm: forge.pki.oids.sha256 })
+    signed.sign()
+    return {
+        type: 'profiles',
+        id: `PROF-${attributes.profileType}`,
+        attributes: {
+            name: attributes.name,
+            uuid: 'b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e',
+            expirationDate: expires.toISOString(),
+            profileContent: forge.util.encode64(forge.asn1.toDer(signed.toAsn1()).getBytes()),
+        },
+    }
+}
+
+const ROUTES = {
+    'GET /apps': () => answer(200, { data: [] }),
+    'GET /bundleIds': (params) => {
+        if (process.env.FAKE_APPLE_NO_BUNDLES) return answer(200, { data: [] })
+        const identifier = params.get('filter[identifier]') ?? 'com.example.game'
+        return answer(200, {
+            data: [{ type: 'bundleIds', id: `B:${identifier}`, attributes: { identifier, seedId: TEAM } }],
+        })
+    },
+    'GET /devices': () =>
+        answer(200, {
+            data: process.env.FAKE_APPLE_NO_DEVICES
+                ? []
+                : [{ type: 'devices', id: 'D1', attributes: { ...DEVICE, platform: 'IOS', status: 'ENABLED' } }],
+        }),
+    'GET /certificates': (params) => {
+        const serial = params.get('filter[serialNumber]')
+        return answer(200, {
+            data: issued().filter((certificate) => !serial || certificate.attributes.serialNumber === serial),
+        })
+    },
+    'POST /certificates': (_params, body) => {
+        const status = Number(process.env.FAKE_APPLE_STATUS)
+        if (status) {
+            return answer(status, { errors: [{ title: 'Refused', detail: 'You already have a current certificate' }] })
+        }
+        const resource = issueCertificate(JSON.parse(body).data.attributes)
+        save([...issued(), resource])
+        return answer(201, { data: resource })
+    },
+    'GET /profiles': () => answer(200, { data: [] }),
+    'POST /profiles': (_params, body) => answer(201, { data: issueProfile(JSON.parse(body).data) }),
+}
+
 if (process.env.FAKE_APPLE) {
     const real = globalThis.fetch
-    const answer = (status, body) =>
-        new Response(body === undefined ? null : JSON.stringify(body), {
-            status,
-            headers: { 'Content-Type': 'application/json' },
-        })
     globalThis.fetch = async (url, { method = 'GET', body } = {}) => {
         const { hostname, pathname, searchParams } = new URL(url)
         if (hostname !== 'api.appstoreconnect.apple.com') return real(url, { method, body })
@@ -36,47 +155,7 @@ if (process.env.FAKE_APPLE) {
             save(issued().filter((certificate) => certificate.id !== route.split('/').at(-1)))
             return answer(204)
         }
-        if (method === 'GET' && route === '/apps') return answer(200, { data: [] })
-        if (method === 'GET' && route === '/bundleIds') {
-            return process.env.FAKE_APPLE_NO_BUNDLES
-                ? answer(200, { data: [] })
-                : answer(200, { data: [{ type: 'bundleIds', id: 'B1', attributes: { seedId: TEAM } }] })
-        }
-        if (method === 'GET' && route === '/certificates') {
-            const serial = searchParams.get('filter[serialNumber]')
-            return answer(200, {
-                data: issued().filter((certificate) => !serial || certificate.attributes.serialNumber === serial),
-            })
-        }
-        if (method !== 'POST' || route !== '/certificates') return answer(404, { errors: [{ title: 'Not found' }] })
-        const status = Number(process.env.FAKE_APPLE_STATUS)
-        if (status) return answer(status, { errors: [{ title: 'Refused', detail: 'You already have a current certificate' }] })
-
-        const { attributes } = JSON.parse(body).data
-        const request = forge.pki.certificationRequestFromPem(attributes.csrContent)
-        const authority = forge.pki.rsa.generateKeyPair(1024)
-        const certificate = forge.pki.createCertificate()
-        certificate.publicKey = request.publicKey
-        certificate.serialNumber = `7f${Math.random().toString(16).slice(2, 10)}`
-        certificate.validity.notBefore = new Date(Date.now() - 864e5)
-        certificate.validity.notAfter = new Date(Date.now() + 365 * 864e5)
-        certificate.setSubject([
-            { name: 'commonName', value: NAMES[attributes.certificateType] },
-            { name: 'organizationalUnitName', value: TEAM },
-        ])
-        certificate.setIssuer([{ name: 'commonName', value: 'Fake Apple' }])
-        certificate.sign(authority.privateKey, forge.md.sha256.create())
-        const der = forge.asn1.toDer(forge.pki.certificateToAsn1(certificate)).getBytes()
-        const resource = {
-            type: 'certificates',
-            id: `CERT${String(issued().length + 1).padStart(6, '0')}`,
-            attributes: {
-                serialNumber: certificate.serialNumber.toUpperCase(),
-                certificateContent: forge.util.encode64(der),
-                expirationDate: certificate.validity.notAfter.toISOString(),
-            },
-        }
-        save([...issued(), resource])
-        return answer(201, { data: resource })
+        const handler = ROUTES[`${method} ${route}`]
+        return handler ? handler(searchParams, body) : answer(404, { errors: [{ title: 'Not found' }] })
     }
 }
