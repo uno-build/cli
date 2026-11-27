@@ -302,6 +302,7 @@ describe('uno credentials of iOS', () => {
             HOME: own,
             FAKE_APPLE: '1',
             FAKE_APPLE_LOG: log,
+            FAKE_APPLE_STATE: join(dir, 'apple.json'),
             NODE_OPTIONS: `--import=${join(import.meta.dirname, 'fake-apple.mjs')}`,
         }
         const creating = (...args) =>
@@ -319,6 +320,14 @@ describe('uno credentials of iOS', () => {
         assert.equal(creating().data.arg, 'kind')
         assert.equal(creating('--kind', 'distribution').data.code, 'no_api_key')
 
+        // One of a team whose key uno does not keep, like one sent from another account, is listed as such.
+        const sent = join(dir, 'sent.p12')
+        writeP12(sent, certificate(`Apple Distribution: Other (${TEAM})`), '')
+        const other = uno(['--type', 'certificate', '--action', 'import', '--file', sent], { env })
+        assert.equal(other.data.certificateId, null)
+        assert.equal(uno(['--type', 'certificate', '--action', 'list'], { env }).data.certificates[0].status, 'no_key')
+        uno(['--type', 'certificate', '--action', 'remove', '--certificate-path', other.data.file], { env })
+
         keep(FIRST, 'KEYONE0000')
         const created = creating('--kind', 'distribution')
         assert.equal(created.code, 0, JSON.stringify(created.data))
@@ -327,12 +336,38 @@ describe('uno credentials of iOS', () => {
         assert.equal(created.data.name, `Apple Distribution: Game (${TEAM})`)
         assert.equal(statSync(created.data.file).mode & 0o777, 0o600)
         const info = JSON.parse(readFileSync(created.data.file.replace(/\.p12$/, '.json'), 'utf8'))
-        assert.equal(info.serialNumber, '7F3A')
+        assert.match(info.serialNumber, /^7F[0-9A-F]+$/)
+        assert.equal(info.certificateId, 'CERT000001')
+        assert.equal(created.data.certificateId, 'CERT000001')
         assert.equal(p12Opens(created.data.file, info.password), true)
-        assert.deepEqual(
-            uno(['--type', 'certificate', '--action', 'list'], { env }).data.certificates.map(({ sha1 }) => sha1),
-            [created.data.sha1],
+        const listing = () =>
+            uno(['--type', 'certificate', '--action', 'list'], { env }).data.certificates.map(
+                ({ sha1, certificateId, status }) => ({ sha1, certificateId, status }),
+            )
+        assert.deepEqual(listing(), [{ sha1: created.data.sha1, certificateId: 'CERT000001', status: 'active' }])
+
+        // One revoked in Apple is no longer there, among the others of its team.
+        const state = join(dir, 'apple.json')
+        const [only] = JSON.parse(readFileSync(state, 'utf8'))
+        writeFileSync(state, JSON.stringify([{ ...only, id: 'OTHER00001', attributes: { ...only.attributes, serialNumber: '01' } }]))
+        assert.deepEqual(listing(), [{ sha1: created.data.sha1, certificateId: 'CERT000001', status: 'revoked' }])
+        // Offline, as it was last asked, without asking Apple.
+        writeFileSync(log, '')
+        assert.equal(
+            uno(['--type', 'certificate', '--action', 'list', '--offline'], { env }).data.certificates[0].status,
+            'revoked',
         )
+        assert.equal(readFileSync(log, 'utf8'), '')
+        writeFileSync(state, JSON.stringify([only]))
+
+        // Imported again, it gets its id from Apple too.
+        const copy = join(dir, 'created.p12')
+        writeFileSync(copy, readFileSync(created.data.file))
+        uno(['--type', 'certificate', '--action', 'remove', '--certificate-path', created.data.file], { env })
+        const imported = uno(['--type', 'certificate', '--action', 'import', '--file', copy], {
+            env: { ...env, UNO_CERTIFICATE_PASSWORD: info.password },
+        })
+        assert.equal(imported.data.certificateId, 'CERT000001', JSON.stringify(imported.data))
 
         keep(SECOND, 'KEYTWO0000')
         const ambiguous = creating('--kind', 'development')
@@ -360,6 +395,6 @@ describe('uno credentials of iOS', () => {
         mkdirSync(join(own, '.uno/credentials/apple'), { recursive: true })
         writeFileSync(certificates, 'not a folder')
         assert.notEqual(creating('--kind', 'distribution', '--issuer-id', FIRST).code, 0)
-        assert.match(readFileSync(log, 'utf8'), /^POST \/certificates\nDELETE \/certificates\/CERT000001\n$/)
+        assert.match(readFileSync(log, 'utf8'), /^POST \/certificates\nDELETE \/certificates\/CERT000003\n$/)
     })
 })

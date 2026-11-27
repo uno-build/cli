@@ -10,7 +10,7 @@ import { Rule } from "./Rule.jsx"
 // with a line under them, and then the groups, with a line between them. A group is something with
 // rows of its own, like a project and its profiles: what it is goes in the first column, its lead,
 // on the first row of the group only, and as many rows as it has under it, like a cell with rowspan;
-// then its rows, each with Remove at the end; or, without rows, what it says in their place, empty;
+// then its rows, each with Remove at the end, a button like + Import, in red; or, without rows, what it says in their place, empty;
 // and under them its footer, like + Import. Under the groups, after a line, the footer of the table.
 //
 // columns: [{ title, width }], the first the lead. Each is as wide as its width and the gutter
@@ -228,7 +228,7 @@ function Group({ group, top, lead, columns, inert, selectable }) {
                                   <Button
                                       id={row.removeId}
                                       label="Remove"
-                                      variant="quiet"
+                                      variant="danger"
                                       inert={inert}
                                       onPress={row.onRemove}
                                   />

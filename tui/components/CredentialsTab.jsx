@@ -1,11 +1,11 @@
 import { existsSync, statSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Box, Text } from 'ink'
 import { keystoreOpens, keystorePassword } from '../../commands/build/android/sign.mjs'
 import { ARGS as CREDENTIALS_ARGS, apiKeyOptions } from '../../commands/credentials/args.mjs'
 import { certificatePassword } from '../../commands/credentials/ios/certificate.mjs'
-import { CERTIFICATES_URL, p12Opens } from '../../lib/apple.js'
+import { certificateUrl, p12Opens } from '../../lib/apple.js'
 import { openBrowser } from '../../lib/browser.js'
 import { projectConfig, readProjects } from '../../lib/projects.js'
 import { runUno } from '../runner.js'
@@ -205,9 +205,9 @@ const CopiedContext = createContext(() => {})
 // How long Copied shows.
 const COPIED_FOR = 1500
 
-// A row of tabs with a line under it, and the one chosen under them, with its footer, if any, on the
-// last row, where Copied shows in green instead for a moment when one of its tables copies what is
-// selected. sections: [{ id, label, render, footer }].
+// A row of tabs with a line under it, and the one chosen under them, with Copied in green at the
+// bottom left for a moment when one of its tables copies what is selected. sections: [{ id, label,
+// render }].
 function Sections({ sections, inert }) {
     const [chosen, setChosen] = useState(sections[0].id)
     const section = sections.find((section) => section.id === chosen)
@@ -242,11 +242,6 @@ function Sections({ sections, inert }) {
                 <CopiedContext.Provider value={(text) => setCopied({ text })}>
                     {section.render()}
                 </CopiedContext.Provider>
-                {section.footer && (
-                    <Box height={1} flexShrink={0} marginTop={1}>
-                        {!copied && section.footer}
-                    </Box>
-                )}
             </Box>
             {copied && (
                 <Box position="absolute" bottom={1} left={2}>
@@ -296,19 +291,6 @@ function Ios({ dir, inert, onModal }) {
                     id: 'certificates',
                     label: 'Certificates (.p12)',
                     render: () => <Certificates inert={inert} onModal={onModal} />,
-                    footer: (
-                        <Box gap={1}>
-                            <Text color={theme.text.tertiary} wrap="truncate-end">
-                                Removing here doesn't revoke it in Apple. Revoke it at
-                            </Text>
-                            <Button
-                                variant="url"
-                                label={CERTIFICATES_URL}
-                                inert={inert}
-                                onPress={() => openBrowser(CERTIFICATES_URL)}
-                            />
-                        </Box>
-                    ),
                 },
                 {
                     id: 'app-store-connect',
@@ -322,17 +304,25 @@ function Ios({ dir, inert, onModal }) {
 
 // What the lists of credentials share: what they read with uno credentials, which load gives, the
 // action running, what it said, or setMessage, and the dialog open, which onModal hears of. act runs an action of
-// uno credentials, with what it says under the list, and then reads the list again.
-function useCredentials(load, onModal) {
+// uno credentials, with what it says under the list, and then reads the list again. refine, when given, reads it
+// again after load, to replace what load gave at once with what takes longer, like what Apple says.
+function useCredentials(load, onModal, refine) {
     const [data, setData] = useState(null)
     const [busy, setBusy] = useState(null)
     const [message, setMessage] = useState(null)
     const [dialog, setDialog] = useState(null)
 
-    const reload = () =>
-        load()
-            .then(setData)
-            .catch((error) => setMessage({ error: error.message }))
+    // Each read is a generation: one that an action started again is left, so that it does not put back
+    // what the action changed.
+    const generation = useRef(0)
+    const reload = () => {
+        const current = ++generation.current
+        const keep = (value) => current === generation.current && setData(value)
+        return load()
+            .then(keep)
+            .then(() => current === generation.current && refine?.().then(keep))
+            .catch((error) => current === generation.current && setMessage({ error: error.message }))
+    }
 
     useEffect(() => {
         reload()
@@ -582,7 +572,7 @@ function AndroidKeys({ dir, inert, onModal }) {
 // The certificates of the account that uno keeps, which sign the apps of every project, the ones
 // that expire last first, in a table (see Table): a team, by its name and its id, or its id alone
 // when it has no distribution certificate to name it, and its certificates, by their kind, when they
-// expire and their SHA-1.
+// expire, their id in Apple, or Revoked, and their SHA-1.
 // + create, under them, asks the kind and the team whose key has Apple make it, or says to import a
 // key first; + import asks the .p12 and its password, and remove asks first.
 function Certificates({ inert, onModal }) {
@@ -596,8 +586,12 @@ function Certificates({ inert, onModal }) {
         setDialog,
         act,
     } = useCredentials(
-        () => runUno([...CERTIFICATE, '--action', 'list']).then(({ data }) => data.certificates),
+        () =>
+            runUno([...CERTIFICATE, '--action', 'list', '--offline']).then(
+                ({ data }) => data.certificates,
+            ),
         onModal,
+        () => runUno([...CERTIFICATE, '--action', 'list']).then(({ data }) => data.certificates),
     )
     const quiet = inert || busy !== null || dialog !== null
     // The keys are read when it is pressed, so that one imported in its tab is there.
@@ -650,6 +644,7 @@ function Certificates({ inert, onModal }) {
                         { title: 'Team', width: 30 },
                         { title: 'Kind', width: 12 },
                         { title: 'Expires', width: 10 },
+                        { title: 'Apple id', width: 10 },
                         { title: 'SHA-1', width: 40 },
                     ]}
                     groups={certificateTeams(certificates ?? []).map((team) => ({
@@ -666,6 +661,7 @@ function Certificates({ inert, onModal }) {
                                     color: theme.text.primary,
                                 },
                                 { text: certificate.expires.slice(0, 10) },
+                                appleIdCell(certificate, quiet),
                                 { text: certificate.sha1 },
                             ],
                             removeId: `remove-${certificate.sha1}`,
@@ -879,23 +875,56 @@ function certificateTeams(certificates) {
 
 const CERTIFICATE_KINDS = { development: 'Development', distribution: 'Distribution' }
 
+// The cell of the id of a certificate in Apple: a link to its page in developer.apple.com, which a
+// click opens, and a drag copies, like any cell; Revoked or Expired in red when it no longer signs;
+// No key in grey when uno keeps no key of its team, as for one of another account, which it cannot
+// ask Apple about; and a dash when Apple could not be asked. inert: the link takes no clicks.
+function appleIdCell(certificate, inert) {
+    const value = certificate.certificateId ?? ''
+    if (certificate.status === 'revoked' || certificate.status === 'expired')
+        return {
+            text: certificate.status === 'revoked' ? 'Revoked' : 'Expired',
+            color: theme.status.danger,
+            value,
+        }
+    if (!value && certificate.status === 'no_key')
+        return { text: 'No key', color: theme.text.disabled, value }
+    if (!value) return { text: '–', color: theme.text.disabled, value }
+    return {
+        value,
+        node: (
+            <Button
+                variant="url"
+                label={value}
+                focusable={false}
+                inert={inert}
+                onPress={() => openBrowser(certificateUrl(value))}
+            />
+        ),
+    }
+}
+
 // The projects and their provisioning profiles, in a table (see Table): a project, and its profiles,
 // by their distribution, when they expire, their devices and
-// the certificate uno keeps that they include, by its kind and its team, or Not imported, in yellow;
+// the certificate uno keeps that they include, by its kind and its team, or Not imported, in yellow,
+// or Revoked, in red, when Apple no longer has it;
 // or that it has none, or no id. + import, under them, asks a profile, whose distribution it says,
 // and remove asks first.
 function IosProfiles({ dir, inert, onModal }) {
     const copied = useContext(CopiedContext)
+    // The certificates as last asked to Apple first, at once, and then as Apple says now.
+    const read = (offline) =>
+        Promise.all([
+            runUno([...PROFILE, '--action', 'list', '--all']),
+            runUno([...CERTIFICATE, '--action', 'list', ...(offline ? ['--offline'] : [])]),
+        ]).then(([profiles, certificates]) => ({
+            profiles: profiles.data.profiles,
+            certificates: certificates.data.certificates,
+        }))
     const { data, busy, message, dialog, setDialog, act } = useCredentials(
-        () =>
-            Promise.all([
-                runUno([...PROFILE, '--action', 'list', '--all']),
-                runUno([...CERTIFICATE, '--action', 'list']),
-            ]).then(([profiles, certificates]) => ({
-                profiles: profiles.data.profiles,
-                certificates: certificates.data.certificates,
-            })),
+        () => read(true),
         onModal,
+        () => read(false),
     )
     const quiet = inert || busy !== null || dialog !== null
     // The profiles by project, as projectRows takes them.
@@ -949,7 +978,9 @@ function IosProfiles({ dir, inert, onModal }) {
                                     devices
                                         ? { text: String(profile.devices) }
                                         : { text: '–', color: theme.text.disabled, value: '' },
-                                    signer
+                                    signer?.status === 'revoked'
+                                        ? { text: 'Revoked', color: theme.status.danger }
+                                        : signer
                                         ? {
                                               text: `${CERTIFICATE_KINDS[signer.kind] ?? signer.name}${signer.team ? ` · ${signer.team}` : ''}`,
                                           }

@@ -213,6 +213,15 @@ export const ARGS = defineArgs({
         ask: false,
         when: (args) => !ofAccount(args) && args.action === 'list',
     },
+    // Lists the certificates without asking Apple, with their status as it was last asked: at once, and without a
+    // network.
+    offline: {
+        description: 'Without asking Apple: their status as it was last asked',
+        type: 'boolean',
+        default: false,
+        ask: false,
+        when: (args) => args.type === 'certificate' && args.action === 'list',
+    },
     config: {
         description: 'The uno.config.json of the project',
         default: 'uno.config.json',

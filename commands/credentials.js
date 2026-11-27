@@ -20,8 +20,8 @@
 //
 // A certificate of iOS is of the account, not of a project: create has Apple make one of --kind, with the API key
 // kept for the team of --issuer-id, which it takes when uno keeps one only, import takes a .p12, whose password is
-// UNO_CERTIFICATE_PASSWORD, or its .password file, list gives them all, and remove deletes the one of
-// --certificate-path, as list gives it, for good. A provisioning profile is of a project, like the keystore, one for
+// UNO_CERTIFICATE_PASSWORD, or its .password file, list gives them all, with their id in Apple and whether Apple still
+// has them, asked with the API keys kept, or with --offline as it was last asked, and remove deletes the one of --certificate-path, as list gives it, for good. A provisioning profile is of a project, like the keystore, one for
 // each distribution, which import reads from it; remove deletes the one of --profile-path, as list gives it.
 //
 // An App Store Connect API key is of the account too, a team key, one for each team: import takes a .p8 with its
@@ -92,7 +92,7 @@ async function main() {
             case 'import':
                 return importCertificate(args.file)
             case 'list':
-                return listCertificates()
+                return listCertificates({ offline: args.offline })
             case 'remove':
                 return removeCertificate(args['certificate-path'])
         }

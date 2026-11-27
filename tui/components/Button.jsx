@@ -14,13 +14,12 @@ import { line } from "./Frame.jsx"
 // secondary: a raised fill.
 // tinted: a brand tint with a light brand label and a cell on each side, the actions of a list or
 // of a row, like + run, stop or remove: it looks like a button where a link would not.
+// danger: like tinted, in the red of --danger, for what deletes, like remove.
 // link: its label in --brand-text with no fill, to go somewhere, like back or close.
 // url: a link to a web page, its URL as the label, in the cyan of the logo, underlined always, like a link of the web.
-// quiet: its label grey with no fill, in --danger on hover and with the focus, for an action that
-// should not stand out, like remove in a list.
 // The main action of a screen is primary, the rest secondary.
 // The focus is a dashed box instead, in --brand-ring, inside a tall button, and a bar on each
-// side of a button of one row, which has no room for a box; a link, a tinted or a quiet one
+// side of a button of one row, which has no room for a box; a link, a tinted or a danger one
 // underlines its label. It shows
 // once a key is pressed (see focus.js): a click gives the focus too, but does not show it.
 const LOOKS = {
@@ -39,10 +38,10 @@ const LOOKS = {
         hover: { bg: palette.brand[800], fg: palette.brand[100] },
         active: { bg: palette.brand[700], fg: palette.brand[50] },
     },
-    quiet: {
-        idle: { fg: theme.text.tertiary },
-        hover: { fg: theme.status.danger },
-        active: { fg: theme.status.danger },
+    danger: {
+        idle: { bg: theme.status.dangerBg, fg: theme.status.danger },
+        hover: { bg: theme.status.dangerBgHover, fg: theme.status.danger },
+        active: { bg: theme.status.dangerBgActive, fg: "#FFE0E6" },
     },
     link: {
         idle: { fg: theme.brand.text },
@@ -123,8 +122,8 @@ export function Button({
 
     const look = disabled
         ? { ...LOOKS[variant].idle, fg: theme.text.disabled }
-        : LOOKS[variant][pressed ? "active" : hovered || (variant === "quiet" && showsFocus) ? "hover" : "idle"]
-    if (variant === "link" || variant === "quiet" || variant === "url") {
+        : LOOKS[variant][pressed ? "active" : hovered ? "hover" : "idle"]
+    if (variant === "link" || variant === "url") {
         // As wide as its label, also in a column, which would stretch it to its width.
         return (
             <Box ref={ref} flexShrink={0} alignSelf="flex-start">
@@ -134,7 +133,7 @@ export function Button({
             </Box>
         )
     }
-    if (variant === "tinted") {
+    if (variant === "tinted" || variant === "danger") {
         // As wide as its label and a cell on each side, also in a column.
         return (
             <Box ref={ref} flexShrink={0} alignSelf="flex-start" backgroundColor={look.bg}>

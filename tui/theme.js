@@ -60,6 +60,11 @@ export const theme = {
         successBg: "#213A3B",
         warning: palette.yellow,
         danger: "#FF8A9E",
+        // --danger-bg, rgba(255, 77, 106, 0.15), over --bg-page, and stronger for the hover (0.25) and
+        // the press (0.4, the alpha of --danger-border): a terminal has no alpha.
+        dangerBg: "#361B28",
+        dangerBgHover: "#4D2130",
+        dangerBgActive: "#712A3B",
         info: "#6BD5F5",
     },
 }
