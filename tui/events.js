@@ -114,7 +114,7 @@ function errorLines(event) {
 // with its paths from cwd, the folder it ran in. A result it does not know is left out: the runner
 // says the command exited.
 const RESULTS = {
-    create: (data, cwd) => [line("success", `✔ Created ${data.name} in ${shortPath(cwd, data.dir)}`)],
+    create: (data, cwd) => [line("success", `✔ Created ${data.title} in ${shortPath(cwd, data.dir)}`)],
     // Each bundle, and its files with their sizes, which line up in a column.
     bundle: (data, cwd) => {
         const rows = data.bundles.map((bundle) =>

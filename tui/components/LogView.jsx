@@ -34,8 +34,9 @@ const KIND_COLORS = {
 // the TUI takes the mouse. Esc or a click lets the selection go.
 // When there are no lines, `empty` shows instead. inert: it takes no focus, keys nor clicks.
 // source: what it shows, like the key of a target; another one starts again at its end.
-export function LogView({ lines, empty, title, note, right, source, inert = false, ...box }) {
-    const { isFocused } = useFocus({ id: "logs", isActive: !inert })
+// id: to give it the focus from outside, and to tell it from another log on screen.
+export function LogView({ id = "logs", lines, empty, title, note, right, source, inert = false, ...box }) {
+    const { isFocused } = useFocus({ id, isActive: !inert })
     const focusVisible = useFocusVisible()
     const { focus } = useFocusManager()
     const bodyRef = useRef(null)
@@ -132,7 +133,7 @@ export function LogView({ lines, empty, title, note, right, source, inert = fals
         if (event.type === "down" && event.button === "left") {
             setSelection(null)
             if (!isInside(bodyRef, event)) return
-            focus("logs")
+            focus(id)
             if (maxOffset > 0 && isInside(scrollbarRef, event)) {
                 draggingRef.current = true
                 setDragging(true)

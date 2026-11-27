@@ -126,6 +126,11 @@ describe('resultLines', () => {
         ])
     })
 
+    test('uno create says the title of what it created, and where', () => {
+        const [shown] = resultLines('create', { title: 'My Game', dir: '/work/my-game', id: 'com.mycompany.mygame' }, '/work')
+        assert.equal(text(shown), '✔ Created My Game in my-game')
+    })
+
     test('a run says how it ended', () => {
         const [shown] = resultLines('run', { ended: 'timeout', logs: 3, errors: 1 }, '/game')
         assert.equal(text(shown), 'Timed out · 3 logs, 1 errors')

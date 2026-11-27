@@ -47,7 +47,7 @@ const capitalized = (text = "") => text.charAt(0).toUpperCase() + text.slice(1)
 // An arc that goes round, in place of the dot of what runs. Menlo has these glyphs; Monaco does not,
 // and takes them from a fallback font.
 const SPINNER = ["◜", "◠", "◝", "◞", "◡", "◟"]
-function Spinner({ color }) {
+export function Spinner({ color }) {
     const [frame, setFrame] = useState(0)
     useEffect(() => {
         const timer = setInterval(() => setFrame((frame) => (frame + 1) % SPINNER.length), 100)

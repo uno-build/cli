@@ -35,6 +35,7 @@ import { PathLabel } from './components/PathLabel.jsx'
 import { QuestionsDialog } from './components/QuestionsDialog.jsx'
 import { RecentList, recentListFits, recentListHeight } from './components/RecentList.jsx'
 import { Rule, VerticalRule } from './components/Rule.jsx'
+import { BAR_ROWS, CommandBar, SessionPanel, panelHeight } from './components/Session.jsx'
 import { Tab } from './components/Tab.jsx'
 import { FocusVisibility } from './focus.js'
 import { MouseContext, createMouseInput } from './mouse.js'
@@ -494,15 +495,22 @@ const BUILD_DIALOG_ARGS = Object.fromEntries(
 const asFlags = (answers) =>
     Object.entries(answers).flatMap(([name, value]) => [`--${name}`, value])
 
-// The folder in view, Account over it when open, and quitting: it stops whatever any screen runs
-// first. A project opened stays open: there is no going back to the start screen from it. Account
-// covers the screen without closing it, so that what the project runs goes on meanwhile.
+// The folder in view, Account over it when open, the bar of the commands under them, with their
+// panel over everything when open (see Session.jsx), and quitting: it stops whatever any screen
+// runs first. A project opened stays open: there is no going back to the start screen from it.
+// Account covers the screen without closing it, so that what the project runs goes on meanwhile,
+// and so does the panel. While a dialog is open, the bar takes no clicks nor keys.
 function App() {
     const { exit } = useApp()
     const { columns, rows } = useWindowSize()
     const [dir, setDir] = useState(START_DIR)
     const [quitting, setQuitting] = useState(false)
     const [account, setAccount] = useState(false)
+    // The panel of the commands, when open: { initial }, the id of the command it opens on.
+    const [logs, setLogs] = useState(null)
+    // Whether a dialog is open, over the screen or over Account.
+    const [screenModal, setScreenModal] = useState(false)
+    const [accountModal, setAccountModal] = useState(false)
 
     const quit = () => {
         if (quitting) return
@@ -527,40 +535,66 @@ function App() {
 
     const width = Math.max(0, columns - SCREEN_MARGIN * 2)
     const height = Math.max(0, rows - SCREEN_MARGIN * 2)
+    // The screens take what the bar leaves.
+    const screenHeight = Math.max(0, height - BAR_ROWS)
+    const logsHeight = panelHeight(height, screenHeight)
 
     return (
         <Box width={columns} height={rows} padding={SCREEN_MARGIN} backgroundColor={theme.bg.page}>
             <Box width={width} height={height} flexDirection="column" overflow="hidden">
                 <FocusVisibility />
-                {isProject(dir) ? (
-                    <ProjectScreen
-                        key={dir}
-                        dir={dir}
+                <Box width={width} height={screenHeight} flexShrink={0} flexDirection="column">
+                    {isProject(dir) ? (
+                        <ProjectScreen
+                            key={dir}
+                            dir={dir}
+                            width={width}
+                            height={screenHeight}
+                            quitting={quitting}
+                            covered={account || Boolean(logs)}
+                            onAccount={() => setAccount(true)}
+                            onModal={setScreenModal}
+                        />
+                    ) : (
+                        <NoProjectScreen
+                            key={dir}
+                            dir={dir}
+                            width={width}
+                            height={screenHeight}
+                            quitting={quitting}
+                            covered={account || Boolean(logs)}
+                            onAccount={() => setAccount(true)}
+                            onOpen={open}
+                            onModal={setScreenModal}
+                        />
+                    )}
+                    {account && (
+                        <AccountScreen
+                            dir={dir}
+                            width={width}
+                            height={screenHeight}
+                            quitting={quitting}
+                            covered={Boolean(logs)}
+                            onModal={setAccountModal}
+                            onClose={() => {
+                                setAccount(false)
+                                setAccountModal(false)
+                            }}
+                        />
+                    )}
+                </Box>
+                <CommandBar
+                    open={Boolean(logs)}
+                    onToggle={(initial) => setLogs(logs ? null : { initial })}
+                    inert={quitting || (account ? accountModal : screenModal)}
+                />
+                {logs && (
+                    <SessionPanel
+                        top={height - BAR_ROWS - logsHeight}
                         width={width}
-                        height={height}
-                        quitting={quitting}
-                        covered={account}
-                        onAccount={() => setAccount(true)}
-                    />
-                ) : (
-                    <NoProjectScreen
-                        key={dir}
-                        dir={dir}
-                        width={width}
-                        height={height}
-                        quitting={quitting}
-                        covered={account}
-                        onAccount={() => setAccount(true)}
-                        onOpen={open}
-                    />
-                )}
-                {account && (
-                    <AccountScreen
-                        dir={dir}
-                        width={width}
-                        height={height}
-                        quitting={quitting}
-                        onClose={() => setAccount(false)}
+                        height={logsHeight}
+                        initial={logs.initial}
+                        onClose={() => setLogs(null)}
                     />
                 )}
             </Box>
@@ -678,6 +712,7 @@ function NoProjectScreen({
     covered,
     onAccount,
     onOpen,
+    onModal,
 }) {
     const { focus } = useFocusManager()
     const runner = useMemo(() => new Runner(dir), [dir])
@@ -686,6 +721,10 @@ function NoProjectScreen({
     const [projectDir, setProjectDir] = useState(null)
     const [recent, setRecent] = useState(() => recentList())
     const inert = mode !== 'idle' || quitting || covered
+
+    useEffect(() => {
+        onModal?.(mode === 'dialog')
+    }, [mode])
 
     // As many of them as fit over + create new project, with a row between, and a row above and
     // below: two rows each, and a line between, under the title of the list (see RecentList).
@@ -718,7 +757,7 @@ function NoProjectScreen({
         setMode('creating')
     }
 
-    const failed = mode === 'creating' && target && !target.process && !done
+    const failed = mode === 'creating' && target && !target.command && !done
     // With the logo:
     // const logo = fitsLogo(columns, rows)
     // const content = START_ROWS + (logo ? LOGO_SIZE.rows + 2 : 0)
@@ -745,6 +784,7 @@ function NoProjectScreen({
                         title={target?.label ?? 'Create'}
                         note={target?.detail}
                         lines={target?.lines ?? []}
+                        inert={quitting || covered}
                         flexGrow={1}
                     />
                     {failed && (
@@ -753,6 +793,7 @@ function NoProjectScreen({
                             label="‹ Back"
                             variant="link"
                             autoFocus
+                            inert={quitting || covered}
                             onPress={() => setMode('idle')}
                         />
                     )}
@@ -816,7 +857,7 @@ function NoProjectScreen({
 
 // A project, with a tab for what it runs and one for what it builds. Each has a list on the left,
 // with + run or + build under it, and the log of the one selected on the right.
-function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, onAccount }) {
+function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, onAccount, onModal }) {
     const { focus } = useFocusManager()
     const runner = useMemo(() => new Runner(dir), [dir])
     const builder = useMemo(() => new Runner(dir), [dir])
@@ -830,6 +871,10 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
     // The dialog open: null, "run" or "build".
     const [dialog, setDialog] = useState(null)
     const inert = dialog !== null || quitting || covered
+
+    useEffect(() => {
+        onModal?.(dialog !== null)
+    }, [dialog])
 
     const counts = () => ({ apps: runner.active.length, builds: builder.active.length })
 
@@ -999,17 +1044,23 @@ const ACCOUNT_TABS = [
     { value: 'credentials', title: 'Build Credentials' },
     { value: 'cloud', title: 'Cloud', icon: CLOUD_ICON },
 ]
-function AccountScreen({ dir, width: columns, height: rows, quitting, onClose }) {
+// covered: the panel of the commands is over it, and it takes no keys nor clicks; once it closes,
+// the focus goes back to × close. onModal: whether a dialog of a tab is open.
+function AccountScreen({ dir, width: columns, height: rows, quitting, covered, onModal, onClose }) {
     const { focus } = useFocusManager()
     const [tab, setTab] = useState('credentials')
     // A dialog of a tab is open over it: Esc goes back in it, and nothing else takes keys nor clicks.
     const [modal, setModal] = useState(false)
-    const inert = quitting || modal
+    const inert = quitting || modal || covered
     const current = ACCOUNT_TABS.find((one) => one.value === tab)
 
     useEffect(() => {
-        if (!quitting) focus('account-close')
-    }, [])
+        if (!quitting && !covered) focus('account-close')
+    }, [covered])
+
+    useEffect(() => {
+        onModal?.(modal)
+    }, [modal])
 
     useInput(
         (_input, key) => {
