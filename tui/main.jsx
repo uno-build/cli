@@ -40,7 +40,7 @@ import { FocusVisibility } from './focus.js'
 import { MouseContext, createMouseInput } from './mouse.js'
 import { toOptions } from '../lib/args.js'
 import { savedCertificates, savedKeystore, savedProfile } from '../lib/credentials.js'
-import { DISTRIBUTIONS, IDENTITY_KINDS } from '../lib/apple.js'
+import { DISTRIBUTIONS, IDENTITY_KINDS, projectIpa } from '../lib/apple.js'
 import {
     forgetRecent,
     projectConfig,
@@ -135,7 +135,7 @@ const SECRETS = {
 // them: the keystore of Android, or the provisioning profile of iOS, and the certificate it includes
 // when uno keeps none of its kind. What is imported, and the team key that creates the certificate,
 // are arguments of uno credentials, not of uno build.
-const CREDENTIALS_ONLY = ['profile-file', 'issuer-id']
+const CREDENTIALS_ONLY = ['profile-file', 'issuer-id', 'upload']
 function buildTarget({ platform, ...given }) {
     const making = given.signing === 'create' || given.signing === 'import'
     const answers = making
@@ -154,7 +154,7 @@ function buildTarget({ platform, ...given }) {
             .filter(([name]) => answers[name] !== undefined)
             .map(([name, variable]) => [variable, answers[name]]),
     )
-    const detail = buildDetail({ platform, ...answers })
+    const detail = `${buildDetail({ platform, ...answers })}${given.upload ? ', to TestFlight' : ''}`
     return {
         key: `${platform}:${detail}:${Date.now()}`,
         label: PLATFORM_NAMES[platform],
@@ -169,7 +169,30 @@ function buildTarget({ platform, ...given }) {
                   : given.signing === 'import'
                     ? [[...ANDROID_KEYSTORE, 'import', '--file', resolve(given.keystore)]]
                     : [],
+        // The .ipa, once built, goes to App Store Connect, and the log follows it to TestFlight.
+        after: given.upload
+            ? [['upload', '--platform', 'ios', '--file', projectIpa(), '--wait']]
+            : [],
     }
+}
+
+// Whether to upload an iOS build for the App Store to App Store Connect once built, for TestFlight:
+// asked when uno keeps a team key, which uploads it; No by default, since a build number goes once.
+const UPLOAD_ARG = {
+    badge: 'upload',
+    description: 'Then upload it to App Store Connect?',
+    type: 'boolean',
+    options: [
+        { value: false, label: 'No', hint: '(only build it)' },
+        { value: true, label: 'Yes', hint: '(and wait until Apple has processed it)' },
+    ],
+    default: false,
+    ask: () => apiKeyOptions().length > 0,
+    when: (args) =>
+        args.platform === 'ios' &&
+        args.target === 'device' &&
+        args.distribution === 'app-store' &&
+        Boolean(projectIpa()),
 }
 
 // What uno credentials does before an iOS build of a project without a profile for its
@@ -462,6 +485,7 @@ const BUILD_DIALOG_ARGS = Object.fromEntries(
         signing: SIGNING_ARG,
         'certificate-path': CERTIFICATE_ARG,
         keystore: IMPORT_KEYSTORE_ARG,
+        upload: UPLOAD_ARG,
     }).flatMap(([name, arg]) => [[name, arg], ...(AFTER[name] ?? [])]),
 )
 

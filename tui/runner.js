@@ -81,9 +81,10 @@ export class Runner extends EventEmitter {
     // env has variables for it on top of those of the TUI, like a password, which stays out of the
     // command line and of the log. before: the arguments of commands of uno to run first, in the
     // same log, each when the one before it ends well, like making the keystore a build signs with.
-    start({ key, label, detail, args, env, before = [] }) {
+    // after: the ones to run next, the same way, like uploading the build; they run again with it.
+    start({ key, label, detail, args, env, before = [], after = [] }) {
         const target = this.targets.get(key) ?? { key, lines: [] }
-        Object.assign(target, { label, detail, args, env, before })
+        Object.assign(target, { label, detail, args, env, before, after })
         this.targets.set(key, target)
         if (target.process) {
             target.restart = true
@@ -99,7 +100,7 @@ export class Runner extends EventEmitter {
         target.ended = null
         target.result = null
         target.error = null
-        target.queue = [...before, args]
+        target.queue = [...before, args, ...after]
         this.#spawn(target, target.queue.shift())
     }
 

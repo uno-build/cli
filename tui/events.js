@@ -133,6 +133,16 @@ const RESULTS = {
         ...(data.profile ? [line("note", `  Signed with ${data.profile.name} (${data.profile.type})`)] : []),
         ...(data.keystore ? [line("note", `  Signed with ${data.keystore}`)] : []),
     ],
+    // Where the build went, and whether Apple has processed it, with --wait, or still is.
+    upload: (data, cwd) => [
+        line("success", `✔ Uploaded ${shortPath(cwd, data.ipa)}`, muted(`  ${data.bundleId} ${data.version} (${data.buildNumber})`)),
+        line(
+            "note",
+            data.state
+                ? "  Apple has processed it: it is in TestFlight."
+                : `  Apple is processing it, which takes up to half an hour · delivery ${data.deliveryId ?? "unknown"}`,
+        ),
+    ],
     run: (data) => {
         const how = { closed: "The app closed", stopped: "Stopped", timeout: "Timed out", error: "Stopped on an error" }
         const counts = data.logs === undefined ? "" : ` · ${data.logs} logs, ${data.errors} errors`

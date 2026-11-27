@@ -1,6 +1,7 @@
 // Loaded with --import into a command, it stands for App Store Connect, so that the tests never ask the real one:
 //
-//   GET /apps                   answers, so that a key is taken
+//   GET /apps                   an app, of the bundle id of filter[bundleId], or none with FAKE_APPLE_NO_APP
+//   GET /builds                 none, or one with FAKE_APPLE_BUILD_TAKEN, as for a build number taken
 //   GET /bundleIds              a bundle id of the team, with the identifier of filter[identifier], or none with
 //                               FAKE_APPLE_NO_BUNDLES; its id is B:<identifier>
 //   GET /devices                an enabled iPhone, or none with FAKE_APPLE_NO_DEVICES
@@ -120,7 +121,17 @@ ${devices}
 }
 
 const ROUTES = {
-    'GET /apps': () => answer(200, { data: [] }),
+    'GET /apps': (params) =>
+        answer(200, {
+            data:
+                process.env.FAKE_APPLE_NO_APP && params.get('filter[bundleId]')
+                    ? []
+                    : [{ type: 'apps', id: 'APP1', attributes: { name: 'Game', bundleId: params.get('filter[bundleId]') } }],
+        }),
+    'GET /builds': () =>
+        answer(200, {
+            data: process.env.FAKE_APPLE_BUILD_TAKEN ? [{ type: 'builds', id: 'BUILD1', attributes: { version: '1' } }] : [],
+        }),
     'GET /bundleIds': (params) => {
         if (process.env.FAKE_APPLE_NO_BUNDLES) return answer(200, { data: [] })
         const identifier = params.get('filter[identifier]') ?? 'com.example.game'
