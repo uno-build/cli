@@ -491,6 +491,36 @@ describe('uno credentials of iOS', () => {
             assert.deepEqual(signers()['app-store'], [null, distribution.certificateId, 'revoked'])
             assert.deepEqual(signers('--offline')['app-store'], [null, distribution.certificateId, 'revoked'])
             assert.deepEqual(signers()['development'], [development.sha1, development.certificateId, 'active'])
+
+            // And the profile itself, by its UUID: its id, and whether Apple has it, invalid or not at all.
+            const profiles = () =>
+                Object.fromEntries(
+                    run(['--type', 'profile', '--action', 'list']).data.profiles.map((profile) => [
+                        profile.distribution,
+                        [profile.profileId, profile.profileStatus],
+                    ]),
+                )
+            assert.deepEqual(profiles()['ad-hoc'], ['PROF-IOS_APP_ADHOC', 'active'])
+            const made = `${state}.profiles`
+            const invalid = JSON.parse(readFileSync(made, 'utf8')).map((profile) =>
+                profile.id === 'PROF-IOS_APP_ADHOC'
+                    ? { ...profile, attributes: { ...profile.attributes, profileState: 'INVALID' } }
+                    : profile,
+            )
+            writeFileSync(made, JSON.stringify(invalid))
+            assert.deepEqual(profiles()['ad-hoc'], ['PROF-IOS_APP_ADHOC', 'invalid'])
+            writeFileSync(made, JSON.stringify(invalid.filter((profile) => profile.id !== 'PROF-IOS_APP_ADHOC')))
+            assert.deepEqual(profiles()['ad-hoc'], ['PROF-IOS_APP_ADHOC', 'deleted'])
+
+            // Without a network, list works, with a warning, and gives what Apple said last.
+            const offline = (type) => run(['--type', type, '--action', 'list'], { FAKE_APPLE_UNREACHABLE: '1' })
+            const unreachable = offline('profile')
+            assert.equal(unreachable.code, 0)
+            assert.ok(unreachable.events.some((event) => event.type === 'warn'))
+            const adhoc_offline = unreachable.data.profiles.find((profile) => profile.distribution === 'ad-hoc')
+            assert.deepEqual([adhoc_offline.profileStatus, adhoc_offline.certificateStatus], ['deleted', 'revoked'])
+            assert.equal(offline('certificate').code, 0)
+            assert.equal(offline('api-key').code, 0)
         },
     )
 })

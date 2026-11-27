@@ -241,7 +241,8 @@ export async function listCertificates({ offline = false } = {}) {
         if (learned.certificateId !== info.certificateId || learned.status !== info.status) {
             await writePrivate(file.replace(/\.p12$/, '.json'), `${JSON.stringify(learned, null, 4)}\n`)
         }
-        listed.push({ ...describe({ file, sha1, ...learned }), status })
+        // Without an answer, as without a network, it is what Apple said last.
+        listed.push({ ...describe({ file, sha1, ...learned }), status: status === 'unknown' ? (info.status ?? status) : status })
     }
     return { certificates: listed }
 }

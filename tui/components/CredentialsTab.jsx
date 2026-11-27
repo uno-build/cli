@@ -9,7 +9,7 @@ import {
     profileCertificateOptions,
 } from '../../commands/credentials/args.mjs'
 import { certificatePassword } from '../../commands/credentials/ios/certificate.mjs'
-import { DISTRIBUTIONS, IDENTITY_KINDS, certificateUrl, p12Opens } from '../../lib/apple.js'
+import { DISTRIBUTIONS, IDENTITY_KINDS, certificateUrl, p12Opens, profileUrl } from '../../lib/apple.js'
 import { openBrowser } from '../../lib/browser.js'
 import { projectConfig, recentProjects } from '../../lib/projects.js'
 import { runUno } from '../runner.js'
@@ -337,9 +337,12 @@ function Ios({ dir, inert, onModal }) {
 // What the lists of credentials share: what they read with uno credentials, which load gives, the
 // action running, what it said, or setMessage, and the dialog open, which onModal hears of. act runs an action of
 // uno credentials, with what it says under the list, and then reads the list again. refine, when given, reads it
-// again after load, to replace what load gave at once with what takes longer, like what Apple says.
+// again after load, to replace what load gave at once with what takes longer, like what Apple says: it resolves with
+// { data, warnings }, and a warning, as when Apple cannot be reached, leaves note, which says that the list is as
+// Apple said last.
 function useCredentials(load, onModal, refine) {
     const [data, setData] = useState(null)
+    const [note, setNote] = useState(null)
     const [busy, setBusy] = useState(null)
     const [message, setMessage] = useState(null)
     const [dialog, setDialog] = useState(null)
@@ -352,7 +355,15 @@ function useCredentials(load, onModal, refine) {
         const keep = (value) => current === generation.current && setData(value)
         return load()
             .then(keep)
-            .then(() => current === generation.current && refine?.().then(keep))
+            .then(
+                () =>
+                    current === generation.current &&
+                    refine?.().then(({ data, warnings }) => {
+                        if (current !== generation.current) return
+                        setData(data)
+                        setNote(staleNote(warnings))
+                    }),
+            )
             .catch(
                 (error) => current === generation.current && setMessage({ error: error.message }),
             )
@@ -386,16 +397,27 @@ function useCredentials(load, onModal, refine) {
                 reload()
             })
     }
-    return { data, busy, message, setMessage, dialog, setDialog, act }
+    return { data, note, busy, message, setMessage, dialog, setDialog, act }
 }
 
-// Under a list: the action running, and what uno credentials said, an error in red or a warning,
+// What a list says when Apple did not answer, by the warnings of uno credentials: that it is as Apple
+// said last; or null when it answered.
+function staleNote(warnings) {
+    if (warnings.length === 0) return null
+    return warnings.some((warning) => /Could not reach/.test(warning.text))
+        ? 'Offline: as Apple said last.'
+        : 'Apple did not answer: as it said last.'
+}
+
+// Under a list: that it is as Apple said last, when it did not answer (see staleNote), the action
+// running, and what uno credentials said, an error in red or a warning,
 // with its hint, which a drag selects and copies (see SelectableText). inert: it is not selected.
-function Status({ busy, message, inert }) {
+function Status({ busy, message, note, inert }) {
     const copied = useContext(CopiedContext)
     const said = message?.error ?? message?.warn
     return (
         <>
+            {note && <Text color={theme.text.tertiary}>{note}</Text>}
             {busy && <Text color={theme.text.tertiary}>{busy}…</Text>}
             {said && (
                 <SelectableText
@@ -612,6 +634,7 @@ function Certificates({ inert, onModal }) {
     const copied = useContext(CopiedContext)
     const {
         data: certificates,
+        note,
         busy,
         message,
         setMessage,
@@ -624,7 +647,11 @@ function Certificates({ inert, onModal }) {
                 ({ data }) => data.certificates,
             ),
         onModal,
-        () => runUno([...CERTIFICATE, '--action', 'list']).then(({ data }) => data.certificates),
+        () =>
+            runUno([...CERTIFICATE, '--action', 'list']).then(({ data, warnings }) => ({
+                data: data.certificates,
+                warnings,
+            })),
     )
     const quiet = inert || busy !== null || dialog !== null
     // The keys are read when it is pressed, so that one imported in its tab is there.
@@ -706,7 +733,7 @@ function Certificates({ inert, onModal }) {
                 />
             )}
 
-            <Status busy={busy} message={message} inert={inert || dialog !== null} />
+            <Status busy={busy} message={message} note={note} inert={inert || dialog !== null} />
 
             {dialog?.create && (
                 <QuestionsDialog
@@ -919,9 +946,9 @@ function certificateTeams(certificates) {
 const CERTIFICATE_KINDS = { development: 'Development', distribution: 'Distribution' }
 
 // The cell of the id of a certificate in Apple, { id, status, imported }: a link to its page in
-// developer.apple.com, which a click opens, and a drag copies, like any cell, with Not imported after
-// it, in yellow, when uno does not keep its .p12; Revoked or Expired in red when it no longer signs;
-// without an id, Not imported in yellow, No key in grey when uno keeps no key of its team, as for one
+// developer.apple.com, which a click opens, and a drag copies, like any cell, with No .p12 after it,
+// in yellow, when uno does not keep its .p12, with its key, so that it cannot sign with it; Revoked or Expired in red when it no longer signs;
+// without an id, No .p12 in yellow, No key in grey when uno keeps no key of its team, as for one
 // of another account, which it cannot ask Apple about, and a dash when Apple could not be asked.
 // inert: the link takes no clicks.
 function certificateIdCell({ id, status, imported = true }, inert) {
@@ -932,7 +959,7 @@ function certificateIdCell({ id, status, imported = true }, inert) {
             color: theme.status.danger,
             value,
         }
-    if (!value && !imported) return { text: 'Not imported', color: theme.status.warning, value }
+    if (!value && !imported) return { text: 'No .p12', color: theme.status.warning, value }
     if (!value && status === 'no_key') return { text: 'No key', color: theme.text.disabled, value }
     if (!value) return { text: '–', color: theme.text.disabled, value }
     return {
@@ -946,16 +973,41 @@ function certificateIdCell({ id, status, imported = true }, inert) {
                     inert={inert}
                     onPress={() => openBrowser(certificateUrl(value))}
                 />
-                {!imported && <Text color={theme.status.warning}> · Not imported</Text>}
+                {!imported && <Text color={theme.status.warning}> · No .p12</Text>}
             </Box>
         ),
     }
 }
 
+// The cell of the id of a provisioning profile in Apple, { id, status }: a link to its page in
+// developer.apple.com, like certificateIdCell; Invalid in red when Apple has it but it no longer
+// signs, as when its certificate was revoked, Deleted when Apple no longer has it, and without an id,
+// No key or a dash. inert: the link takes no clicks.
+function profileIdCell({ id, status }, inert) {
+    const value = id ?? ''
+    if (status === 'invalid' || status === 'deleted')
+        return { text: status === 'invalid' ? 'Invalid' : 'Deleted', color: theme.status.danger, value }
+    if (!value && status === 'no_key') return { text: 'No key', color: theme.text.disabled, value }
+    if (!value) return { text: '–', color: theme.text.disabled, value }
+    return {
+        value,
+        node: (
+            <Button
+                variant="url"
+                label={value}
+                focusable={false}
+                inert={inert}
+                onPress={() => openBrowser(profileUrl(value))}
+            />
+        ),
+    }
+}
+
 // The projects and their provisioning profiles, in a table (see Table): a project, and its profiles,
-// by their distribution, when they expire, their devices, their team, and the id in Apple of the
-// certificate that signs with them, the one uno keeps, or else another they include, with Not
-// imported, or Revoked (see certificateIdCell);
+// by their distribution, when they expire, their devices, their team, their id in Apple (see
+// profileIdCell), and the id in Apple of the
+// certificate that signs with them, the one uno keeps, or else another they include, with No .p12,
+// or Revoked (see certificateIdCell);
 // or that it has none, or no id. + import, under them, asks a profile, whose distribution it says,
 // and remove asks first.
 function IosProfiles({ dir, inert, onModal }) {
@@ -963,10 +1015,10 @@ function IosProfiles({ dir, inert, onModal }) {
     // The certificates of the profiles as last asked to Apple first, at once, and then as Apple says now.
     const read = (offline) =>
         runUno([...PROFILE, '--action', 'list', '--all', ...(offline ? ['--offline'] : [])]).then(
-            ({ data }) => ({ profiles: data.profiles }),
+            ({ data, warnings }) => ({ data: { profiles: data.profiles }, warnings }),
         )
-    const { data, busy, message, setMessage, dialog, setDialog, act } = useCredentials(
-        () => read(true),
+    const { data, note, busy, message, setMessage, dialog, setDialog, act } = useCredentials(
+        () => read(true).then(({ data }) => data),
         onModal,
         () => read(false),
     )
@@ -1015,7 +1067,8 @@ function IosProfiles({ dir, inert, onModal }) {
                         { title: 'Expires', width: 10 },
                         { title: 'Devices', width: 7 },
                         { title: 'Team', width: 10 },
-                        { title: 'Certificate id', width: 25 },
+                        { title: 'Profile id', width: 10 },
+                        { title: 'Certificate id', width: 20 },
                     ]}
                     groups={rows.map((row) => ({
                         key: row.id ?? row.path,
@@ -1033,6 +1086,10 @@ function IosProfiles({ dir, inert, onModal }) {
                                         ? { text: String(profile.devices) }
                                         : { text: '–', color: theme.text.disabled, value: '' },
                                     { text: profile.team },
+                                    profileIdCell(
+                                        { id: profile.profileId, status: profile.profileStatus },
+                                        quiet,
+                                    ),
                                     certificateIdCell(
                                         {
                                             id: profile.certificateId,
@@ -1071,7 +1128,7 @@ function IosProfiles({ dir, inert, onModal }) {
                 />
             )}
 
-            <Status busy={busy} message={message} inert={inert || dialog !== null} />
+            <Status busy={busy} message={message} note={note} inert={inert || dialog !== null} />
 
             {dialog?.create && (
                 <QuestionsDialog

@@ -39,7 +39,7 @@ import {
 } from '../../../lib/credentials.js'
 import { keyWithTeam } from './api-key.mjs'
 import { appleCertificates } from './certificate.mjs'
-import { emit, fail } from '../../../lib/output.js'
+import { CommandError, emit, fail } from '../../../lib/output.js'
 import { readProjects } from '../../../lib/projects.js'
 import { coversBundle, profileInfo } from '../../build/ios/sign.mjs'
 import { homePath } from '../../build/native.mjs'
@@ -57,9 +57,9 @@ function keptCertificate(certificates) {
     return savedCertificates().find((certificate) => certificates.includes(certificate.sha1))?.sha1 ?? null
 }
 
-// A profile as list and import give it, with the certificate that signs with it: the SHA-1 of the one uno keeps,
-// or null, and the id in Apple and the status there of the one uno keeps, or else of another it includes, as list
-// last asked Apple (see listProfiles).
+// A profile as list and import give it, with its id in Apple and its status there, and the certificate that signs
+// with it: the SHA-1 of the one uno keeps, or null, and the id in Apple and the status there of the one uno keeps, or
+// else of another it includes, as list last asked Apple (see listProfiles).
 function describe(id, project, { file, ...info }) {
     return {
         id,
@@ -76,6 +76,7 @@ function describe(id, project, { file, ...info }) {
         certificateId: info.certificateId ?? keptInfo(info.certificates)?.certificateId ?? null,
         certificateStatus: info.certificateStatus ?? keptInfo(info.certificates)?.status ?? 'unknown',
         profileId: info.profileId ?? null,
+        profileStatus: info.profileStatus ?? 'unknown',
     }
 }
 
@@ -234,6 +235,29 @@ export async function importProfile(id, title, file, extra = {}) {
     return result
 }
 
+// The provisioning profiles in Apple of the teams whose key uno keeps, as { profiles: [{ id, uuid, state }], teams,
+// failed }, like appleCertificates: state is ACTIVE, or INVALID when a certificate or the bundle id it is for is gone.
+async function appleProfiles() {
+    const profiles = []
+    const teams = new Set()
+    let failed = false
+    for (const key of savedApiKeys()) {
+        try {
+            const token = createToken({ keyId: key.keyId, issuerId: key.issuerId, keyPath: key.file })
+            const found = await api(token, 'GET', '/profiles?limit=200&fields[profiles]=uuid,profileState')
+            for (const profile of found) {
+                profiles.push({ id: profile.id, uuid: profile.attributes.uuid, state: profile.attributes.profileState })
+            }
+            const { teamId } = await keyWithTeam(key, { token })
+            if (teamId) teams.add(teamId)
+        } catch (error) {
+            if (!(error instanceof CommandError)) throw error
+            failed = true
+        }
+    }
+    return { profiles, teams, failed }
+}
+
 // What uno keeps of the certificate kept that a profile includes, or undefined.
 function keptInfo(certificates) {
     return savedCertificates().find((certificate) => certificates.includes(certificate.sha1))
@@ -243,11 +267,14 @@ function keptInfo(certificates) {
 // it as Apple has it: the one uno keeps, or else another one the profile includes, also when uno does not keep it, so
 // that it is known which one to look for. Its status is active, revoked when Apple has the certificates of the team
 // of the profile without any it includes, no_key without a key of that team, or unknown when a key could not ask.
-// What Apple says is kept with each, when it changes, so that offline gives it without asking, as last asked.
+// The profile itself is found in Apple by its UUID, for its id and its status: active, invalid, deleted when Apple has
+// the profiles of its team without it, no_key or unknown. What Apple says is kept with each, when it changes, so that
+// offline gives it without asking, as last asked.
 export async function listProfiles(ids, { offline = false } = {}) {
     const all = ids ?? (existsSync(PROJECTS_DIR) ? readdirSync(PROJECTS_DIR) : [])
     const kept = all.flatMap((id) => savedProfiles(id).map((saved) => ({ id, saved })))
-    const apple = offline || kept.length === 0 ? null : await appleCertificates()
+    const [apple, apple_profiles] =
+        offline || kept.length === 0 ? [null, null] : await Promise.all([appleCertificates(), appleProfiles()])
     const profiles = []
     for (const { id, saved } of kept) {
         let info = saved
@@ -262,16 +289,37 @@ export async function listProfiles(ids, { offline = false } = {}) {
                   : apple.failed
                     ? 'unknown'
                     : 'no_key'
+            const profile = apple_profiles.profiles.find((candidate) => candidate.uuid === saved.uuid)
+            const profile_status = profile
+                ? profile.state === 'ACTIVE'
+                    ? 'active'
+                    : 'invalid'
+                : apple_profiles.teams.has(saved.team)
+                  ? 'deleted'
+                  : apple_profiles.failed
+                    ? 'unknown'
+                    : 'no_key'
             const { file, ...rest } = saved
             const learned = {
                 ...rest,
                 ...(found ? { certificateId: found.id } : {}),
                 ...(status !== 'unknown' ? { certificateStatus: status } : {}),
+                ...(profile ? { profileId: profile.id } : {}),
+                ...(profile_status !== 'unknown' ? { profileStatus: profile_status } : {}),
             }
-            if (learned.certificateId !== rest.certificateId || learned.certificateStatus !== rest.certificateStatus) {
+            const changed = ['certificateId', 'certificateStatus', 'profileId', 'profileStatus'].some(
+                (field) => learned[field] !== rest[field],
+            )
+            if (changed) {
                 await writePrivate(file.replace(/\.mobileprovision$/, '.json'), `${JSON.stringify(learned, null, 4)}\n`)
             }
-            info = { file, ...learned, certificateStatus: status }
+            // Without an answer, as without a network, they are what Apple said last.
+            info = {
+                file,
+                ...learned,
+                certificateStatus: status === 'unknown' ? (rest.certificateStatus ?? status) : status,
+                profileStatus: profile_status === 'unknown' ? (rest.profileStatus ?? profile_status) : profile_status,
+            }
         }
         profiles.push(describe(id, knownProject(id), info))
     }
