@@ -1,6 +1,6 @@
 import { existsSync, statSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
-import { useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 import { Box, Text } from 'ink'
 import { keystoreOpens, keystorePassword } from '../../commands/build/android/sign.mjs'
 import { ARGS as CREDENTIALS_ARGS } from '../../commands/credentials/args.mjs'
@@ -10,7 +10,6 @@ import { projectConfig, readProjects } from '../../lib/projects.js'
 import { runUno } from '../runner.js'
 import { theme } from '../theme.js'
 import { Button } from './Button.jsx'
-import { Copyable } from './Copyable.jsx'
 import { PathLabel } from './PathLabel.jsx'
 import { QuestionsDialog } from './QuestionsDialog.jsx'
 import { Rule } from './Rule.jsx'
@@ -186,10 +185,24 @@ export function CredentialsTab({ dir, inert = false, onModal }) {
     )
 }
 
-// A row of tabs with a line under it, and the one chosen under them. sections: [{ id, label, render }].
+// What a table calls when it copies what is selected, to show Copied (see Sections).
+const CopiedContext = createContext(() => {})
+
+// How long Copied shows.
+const COPIED_FOR = 1500
+
+// A row of tabs with a line under it, and the one chosen under them, with Copied in green at the
+// bottom left for a moment when one of its tables copies what is selected. sections: [{ id, label,
+// render }].
 function Sections({ sections, inert }) {
     const [chosen, setChosen] = useState(sections[0].id)
     const section = sections.find((section) => section.id === chosen)
+    const [copied, setCopied] = useState(null)
+    useEffect(() => {
+        if (!copied) return
+        const timer = setTimeout(() => setCopied(null), COPIED_FOR)
+        return () => clearTimeout(timer)
+    }, [copied])
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" overflow="hidden">
             <Box height={1} flexShrink={0} paddingLeft={1} paddingRight={2} gap={1}>
@@ -212,8 +225,15 @@ function Sections({ sections, inert }) {
                 paddingY={1}
                 overflow="hidden"
             >
-                {section.render()}
+                <CopiedContext.Provider value={(text) => setCopied({ text })}>
+                    {section.render()}
+                </CopiedContext.Provider>
             </Box>
+            {copied && (
+                <Box position="absolute" bottom={1} left={2}>
+                    <Text color={theme.status.success}>Copied</Text>
+                </Box>
+            )}
         </Box>
     )
 }
@@ -369,17 +389,18 @@ const PROJECT_COLUMN = { title: 'Project', width: 30 }
 // folder it is in, in orange, losing its start when it does not fit.
 function projectLead(row) {
     return [
-        <Text color={theme.text.primary} bold wrap="truncate-end">
-            {row.name}
-        </Text>,
-        row.path && (
-            <PathLabel
-                path={row.path}
-                width={PROJECT_COLUMN.width}
-                muted
-                color={theme.highlight}
-            />
-        ),
+        { text: row.name, color: theme.text.primary, bold: true },
+        row.path && {
+            node: (
+                <PathLabel
+                    path={row.path}
+                    width={PROJECT_COLUMN.width}
+                    muted
+                    color={theme.highlight}
+                />
+            ),
+            value: row.path,
+        },
     ].filter(Boolean)
 }
 
@@ -393,11 +414,11 @@ function NoId() {
 }
 
 // The projects and their upload keys, in a table (see Table): a project, and its keystore, by when
-// it expires and its SHA-256, which a click copies, as a click on Upload key copies where it is
-// kept; or that it has none, with + create and + import under it, or no id. Remove asks first, and
+// it expires and its SHA-256; or that it has none, with + create and + import under it, or no id. Remove asks first, and
 // + import asks the keystore and its password. What uno credentials says goes under them: an error
 // in red, or the warning of a key made, to keep a copy.
 function AndroidKeys({ dir, inert, onModal }) {
+    const copied = useContext(CopiedContext)
     const {
         data: keys,
         busy,
@@ -422,6 +443,7 @@ function AndroidKeys({ dir, inert, onModal }) {
             ) : (
                 <Table
                     inert={quiet}
+                    onCopied={copied}
                     columns={[
                         PROJECT_COLUMN,
                         { title: 'Keystore', width: 12 },
@@ -436,23 +458,9 @@ function AndroidKeys({ dir, inert, onModal }) {
                                   {
                                       key: 'keystore',
                                       cells: [
-                                          <Copyable
-                                              value={row.key.file}
-                                              color={theme.text.primary}
-                                              inert={quiet}
-                                          >
-                                              Upload key
-                                          </Copyable>,
-                                          <Text color={theme.text.secondary}>
-                                              {row.key.expires.slice(0, 10)}
-                                          </Text>,
-                                          <Copyable
-                                              value={row.key.sha256}
-                                              color={theme.text.secondary}
-                                              inert={quiet}
-                                          >
-                                              {row.key.sha256}
-                                          </Copyable>,
+                                          { text: 'Upload key', color: theme.text.primary },
+                                          { text: row.key.expires.slice(0, 10) },
+                                          { text: row.key.sha256 },
                                       ],
                                       removeId: `remove-${row.id}`,
                                       onRemove: () => setDialog({ remove: row }),
@@ -542,9 +550,10 @@ function AndroidKeys({ dir, inert, onModal }) {
 // The certificates of the account that uno keeps, which sign the apps of every project, the ones
 // that expire last first, in a table (see Table): a team, by its name and its id, or its id alone
 // when it has no distribution certificate to name it, and its certificates, by their kind, when they
-// expire and their SHA-1, which a click copies, as a click on the kind copies where it is kept.
+// expire and their SHA-1.
 // + import, under them, asks the .p12 and its password, and remove asks first.
 function Certificates({ inert, onModal }) {
+    const copied = useContext(CopiedContext)
     const {
         data: certificates,
         busy,
@@ -568,9 +577,9 @@ function Certificates({ inert, onModal }) {
     )
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" gap={1} overflow="hidden">
-            <Text color={theme.text.tertiary}>
+            {/* <Text color={theme.text.tertiary}>
                 Those of your Apple account, which sign the apps of every project.
-            </Text>
+            </Text> */}
             {certificates === null && !message?.error ? (
                 <Text color={theme.text.tertiary}>Reading the certificates…</Text>
             ) : certificates?.length === 0 ? (
@@ -583,6 +592,7 @@ function Certificates({ inert, onModal }) {
             ) : (
                 <Table
                     inert={quiet}
+                    onCopied={copied}
                     footer={importButton}
                     columns={[
                         { title: 'Team', width: 30 },
@@ -593,31 +603,18 @@ function Certificates({ inert, onModal }) {
                     groups={certificateTeams(certificates ?? []).map((team) => ({
                         key: team.id,
                         lead: [
-                            <Text color={theme.text.primary} bold wrap="truncate-end">
-                                {team.name ?? team.id}
-                            </Text>,
-                            team.name && <Text color={theme.highlight}>{team.id}</Text>,
+                            { text: team.name ?? team.id, color: theme.text.primary, bold: true },
+                            team.name && { text: team.id, color: theme.highlight },
                         ].filter(Boolean),
                         rows: team.certificates.map((certificate) => ({
                             key: certificate.sha1,
                             cells: [
-                                <Copyable
-                                    value={certificate.file}
-                                    color={theme.text.primary}
-                                    inert={quiet}
-                                >
-                                    {CERTIFICATE_KINDS[certificate.kind] ?? certificate.name}
-                                </Copyable>,
-                                <Text color={theme.text.secondary}>
-                                    {certificate.expires.slice(0, 10)}
-                                </Text>,
-                                <Copyable
-                                    value={certificate.sha1}
-                                    color={theme.text.secondary}
-                                    inert={quiet}
-                                >
-                                    {certificate.sha1}
-                                </Copyable>,
+                                {
+                                    text: CERTIFICATE_KINDS[certificate.kind] ?? certificate.name,
+                                    color: theme.text.primary,
+                                },
+                                { text: certificate.expires.slice(0, 10) },
+                                { text: certificate.sha1 },
                             ],
                             removeId: `remove-${certificate.sha1}`,
                             onRemove: () => setDialog({ remove: certificate }),
@@ -668,10 +665,10 @@ function Certificates({ inert, onModal }) {
 }
 
 // The team keys of App Store Connect, one for each team, like the certificates (see Certificates),
-// in a table (see Table): each by its key id, which a click copies, as a click on the issuer id
-// copies it, and when it was added. + import, under them, asks the .p8 and the issuer id, and its key id only when the name of the .p8
+// in a table (see Table): each by its key id, the issuer id of its team and when it was added. + import, under them, asks the .p8 and the issuer id, and its key id only when the name of the .p8
 // does not have it, or when App Store Connect did not take it; remove asks first.
 function ApiKeys({ inert, onModal }) {
+    const copied = useContext(CopiedContext)
     const {
         data: keys,
         busy,
@@ -695,23 +692,24 @@ function ApiKeys({ inert, onModal }) {
     )
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" gap={1} overflow="hidden">
-            <Text color={theme.text.tertiary}>
+            {/* <Text color={theme.text.tertiary}>
                 The team keys of App Store Connect, one for each team, which make the
                 certificates and profiles and upload to the App Store.
-            </Text>
+            </Text> */}
             {keys === null && !message?.error ? (
                 <Text color={theme.text.tertiary}>Reading the keys…</Text>
             ) : keys?.length === 0 ? (
                 <>
                     <Text color={theme.text.disabled}>
-                        No keys: make a team key in App Store Connect → Users and Access → Integrations →
-                        App Store Connect API, and import its .p8.
+                        No keys: make a team key in App Store Connect → Users and Access →
+                        Integrations → App Store Connect API, and import its .p8.
                     </Text>
                     <Box>{importButton}</Box>
                 </>
             ) : (
                 <Table
                     inert={quiet}
+                    onCopied={copied}
                     footer={importButton}
                     columns={[
                         { title: 'Key id', width: 10 },
@@ -720,26 +718,11 @@ function ApiKeys({ inert, onModal }) {
                     ]}
                     groups={(keys ?? []).map((key) => ({
                         key: key.issuerId,
-                        lead: [
-                            <Copyable value={key.keyId} color={theme.text.primary} inert={quiet}>
-                                <Text bold>{key.keyId}</Text>
-                            </Copyable>,
-                        ],
+                        lead: [{ text: key.keyId, color: theme.text.primary, bold: true }],
                         rows: [
                             {
                                 key: 'key',
-                                cells: [
-                                    <Copyable
-                                        value={key.issuerId}
-                                        color={theme.text.secondary}
-                                        inert={quiet}
-                                    >
-                                        {key.issuerId}
-                                    </Copyable>,
-                                    <Text color={theme.text.secondary}>
-                                        {key.created.slice(0, 10)}
-                                    </Text>,
-                                ],
+                                cells: [{ text: key.issuerId }, { text: key.created.slice(0, 10) }],
                                 removeId: `remove-${key.issuerId}`,
                                 onRemove: () => setDialog({ remove: key }),
                             },
@@ -824,11 +807,12 @@ function certificateTeams(certificates) {
 const CERTIFICATE_KINDS = { development: 'Development', distribution: 'Distribution' }
 
 // The projects and their provisioning profiles, in a table (see Table): a project, and its profiles,
-// by their distribution, which a click copies where it is kept, when they expire, their devices and
+// by their distribution, when they expire, their devices and
 // the certificate uno keeps that they include, by its kind and its team, or Not imported, in yellow;
 // or that it has none, or no id. + import, under them, asks a profile, whose distribution it says,
 // and remove asks first.
 function IosProfiles({ dir, inert, onModal }) {
+    const copied = useContext(CopiedContext)
     const { data, busy, message, dialog, setDialog, act } = useCredentials(
         () =>
             Promise.all([
@@ -865,6 +849,7 @@ function IosProfiles({ dir, inert, onModal }) {
             ) : (
                 <Table
                     inert={quiet}
+                    onCopied={copied}
                     columns={[
                         PROJECT_COLUMN,
                         { title: 'Profile', width: 11 },
@@ -883,31 +868,19 @@ function IosProfiles({ dir, inert, onModal }) {
                             return {
                                 key: profile.file,
                                 cells: [
-                                    <Copyable
-                                        value={profile.file}
-                                        color={theme.text.primary}
-                                        inert={quiet}
-                                    >
-                                        {DISTRIBUTION_LABELS[profile.distribution]}
-                                    </Copyable>,
-                                    <Text color={theme.text.secondary}>
-                                        {profile.expires.slice(0, 10)}
-                                    </Text>,
-                                    devices ? (
-                                        <Text color={theme.text.secondary}>{profile.devices}</Text>
-                                    ) : (
-                                        <Text color={theme.text.disabled}>–</Text>
-                                    ),
-                                    signer ? (
-                                        <Text color={theme.text.secondary} wrap="truncate-end">
-                                            {CERTIFICATE_KINDS[signer.kind] ?? signer.name}
-                                            {signer.team ? ` · ${signer.team}` : ''}
-                                        </Text>
-                                    ) : (
-                                        <Text color={theme.status.warning} wrap="truncate-end">
-                                            Not imported
-                                        </Text>
-                                    ),
+                                    {
+                                        text: DISTRIBUTION_LABELS[profile.distribution],
+                                        color: theme.text.primary,
+                                    },
+                                    { text: profile.expires.slice(0, 10) },
+                                    devices
+                                        ? { text: String(profile.devices) }
+                                        : { text: '–', color: theme.text.disabled, value: '' },
+                                    signer
+                                        ? {
+                                              text: `${CERTIFICATE_KINDS[signer.kind] ?? signer.name}${signer.team ? ` · ${signer.team}` : ''}`,
+                                          }
+                                        : { text: 'Not imported', color: theme.status.warning },
                                 ],
                                 removeId: `remove-${profile.file}`,
                                 onRemove: () => setDialog({ remove: { row, profile } }),
