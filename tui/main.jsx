@@ -5,7 +5,7 @@
 //
 //   node --import ./tui/jsx.js tui/main.jsx [project folder]
 //   npm run tui -- <project folder>      (the folder npm runs in, without one)
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -22,6 +22,7 @@ import { keystoreOpens, keystorePassword } from '../commands/build/android/sign.
 import { ARGS as BUILD_ARGS } from '../commands/build/args.mjs'
 import { P12_PASSWORD_ARG, asFlags as buildFlags } from '../commands/build/ios/args.mjs'
 import { ARGS as CREATE_ARGS } from '../commands/create/args.mjs'
+import { apiKeyOptions, profileCertificateOptions } from '../commands/credentials/args.mjs'
 import { ARGS as RUN_ARGS, findDevice, setDevices } from '../commands/run/args.mjs'
 import { Button } from './components/Button.jsx'
 import { CredentialsTab } from './components/CredentialsTab.jsx'
@@ -39,7 +40,7 @@ import { FocusVisibility } from './focus.js'
 import { MouseContext, createMouseInput } from './mouse.js'
 import { toOptions } from '../lib/args.js'
 import { savedCertificates, savedKeystore, savedProfile } from '../lib/credentials.js'
-import { DISTRIBUTIONS } from '../lib/apple.js'
+import { DISTRIBUTIONS, IDENTITY_KINDS } from '../lib/apple.js'
 import {
     forgetRecent,
     projectConfig,
@@ -130,14 +131,22 @@ const SECRETS = {
     'identity-password': 'UNO_IDENTITY_PASSWORD',
     'keystore-password': 'UNO_KEYSTORE_PASSWORD',
 }
-// Creating or importing the keystore of the project goes before the build, which then signs with
-// it: the keystore imported is an argument of uno credentials, not of uno build.
+// Creating or importing the credentials of the project goes before the build, which then signs with
+// them: the keystore of Android, or the provisioning profile of iOS, and the certificate it includes
+// when uno keeps none of its kind. What is imported, and the team key that creates the certificate,
+// are arguments of uno credentials, not of uno build.
+const CREDENTIALS_ONLY = ['profile-file', 'issuer-id']
 function buildTarget({ platform, ...given }) {
     const making = given.signing === 'create' || given.signing === 'import'
-    const answers = making ? { ...given, signing: 'project' } : given
+    const answers = making
+        ? { ...given, signing: platform === 'ios' ? 'managed' : 'project' }
+        : given
     const flags = Object.fromEntries(
         Object.entries(answers).filter(
-            ([name]) => !(name in SECRETS) && !(making && name === 'keystore'),
+            ([name]) =>
+                !(name in SECRETS) &&
+                !CREDENTIALS_ONLY.includes(name) &&
+                !(making && name === 'keystore'),
         ),
     )
     const env = Object.fromEntries(
@@ -153,12 +162,94 @@ function buildTarget({ platform, ...given }) {
         args: ['build', '--platform', platform, ...buildFlags(flags)],
         env: Object.keys(env).length > 0 ? env : undefined,
         before:
-            given.signing === 'create'
-                ? [[...ANDROID_KEYSTORE, 'create']]
-                : given.signing === 'import'
-                  ? [[...ANDROID_KEYSTORE, 'import', '--file', resolve(given.keystore)]]
-                  : [],
+            platform === 'ios'
+                ? iosCredentialsFirst(given)
+                : given.signing === 'create'
+                  ? [[...ANDROID_KEYSTORE, 'create']]
+                  : given.signing === 'import'
+                    ? [[...ANDROID_KEYSTORE, 'import', '--file', resolve(given.keystore)]]
+                    : [],
     }
+}
+
+// What uno credentials does before an iOS build of a project without a profile for its
+// distribution: import the one given, or create one, with the certificate given, or with a new one
+// of its kind, made first with the team key given, which is then the only one of its kind that
+// uno keeps, which the profile and the build take.
+const IOS_CREDENTIALS = ['credentials', '--platform', 'ios', '--type']
+function iosCredentialsFirst(given) {
+    const id = projectConfig(process.cwd())?.id
+    if (given.signing === 'import')
+        return [
+            [
+                ...IOS_CREDENTIALS,
+                'profile',
+                '--action',
+                'import',
+                '--file',
+                resolve(given['profile-file']),
+                '--id',
+                id,
+            ],
+        ]
+    if (given.signing !== 'create') return []
+    const certificate = given['certificate-path']
+    return [
+        ...(certificate
+            ? []
+            : [
+                  [
+                      ...IOS_CREDENTIALS,
+                      'certificate',
+                      '--action',
+                      'create',
+                      '--kind',
+                      DISTRIBUTIONS[given.distribution].identity,
+                      '--issuer-id',
+                      given['issuer-id'],
+                  ],
+              ]),
+        [
+            ...IOS_CREDENTIALS,
+            'profile',
+            '--action',
+            'create',
+            '--distribution',
+            given.distribution,
+            ...(certificate ? ['--certificate-path', certificate] : []),
+            '--id',
+            id,
+        ],
+    ]
+}
+
+// The provisioning profile to import for the project, before an iOS build without one.
+const IMPORT_PROFILE_ARG = {
+    badge: 'profile',
+    description: 'Which provisioning profile? It is kept for the project',
+    placeholder: 'secret/App.mobileprovision, or drop it here',
+    path: true,
+    required: true,
+    validate: (file) => {
+        if (!existsSync(resolve(file)) || !statSync(resolve(file)).isFile())
+            return `Provisioning profile not found: ${file}`
+        return file.endsWith('.mobileprovision') || `Not a .mobileprovision file: ${file}`
+    },
+    when: (args) => args.platform === 'ios' && args.signing === 'import',
+}
+
+// The team key that creates the certificate of a profile created before an iOS build, when uno
+// keeps none of its kind: asked only when it keeps the keys of more than one team.
+const ISSUER_ARG = {
+    badge: 'team',
+    description: 'With the key of which team?',
+    options: () => apiKeyOptions(),
+    default: () => apiKeyOptions()[0]?.value,
+    ask: () => apiKeyOptions().length > 1,
+    when: (args) =>
+        args.platform === 'ios' &&
+        args.signing === 'create' &&
+        profileCertificateOptions(args.distribution).length === 0,
 }
 
 // The keystore to import for the project, and its password, asked only when the .password file
@@ -185,8 +276,12 @@ const KEYSTORE_PASSWORD_ARG = {
 // The questions of the build dialog: those of uno build, and after the .p12 and the keystore their
 // passwords, which only the TUI asks.
 const AFTER = {
-    'identity-p12': ['identity-password', P12_PASSWORD_ARG],
-    keystore: ['keystore-password', KEYSTORE_PASSWORD_ARG],
+    signing: [
+        ['profile-file', IMPORT_PROFILE_ARG],
+        ['issuer-id', ISSUER_ARG],
+    ],
+    'identity-p12': [['identity-password', P12_PASSWORD_ARG]],
+    keystore: [['keystore-password', KEYSTORE_PASSWORD_ARG]],
 }
 // The keystore of the project open, which a release build of Android signs with: { id, keystore },
 // keystore being what uno credentials keeps of it (see lib/credentials.js), or undefined.
@@ -207,12 +302,7 @@ const SIGNING_ARG = {
         const options = toOptions(BUILD_ARGS.signing.options).filter(
             (option) => !option.when || option.when(args),
         )
-        if (args.platform === 'ios')
-            return options.map((option) =>
-                option.value === 'managed'
-                    ? { ...option, hint: projectProfileHint(args.distribution) }
-                    : option,
-            )
+        if (args.platform === 'ios') return iosSigningOptions(options, args.distribution)
         if (args.platform !== 'android') return options
         const { id, keystore } = projectKeystore()
         return options.flatMap((option) => {
@@ -238,8 +328,14 @@ const SIGNING_ARG = {
             return []
         })
     },
+    // What is wrong with the profile of the project for iOS, in red, when it would not sign.
+    warning: (args) => (args.platform === 'ios' ? profileProblem(args.distribution) : undefined),
     default: (args, given) => {
         const way = BUILD_ARGS.signing.default(args, given)
+        if (args.platform === 'ios') {
+            if (way !== 'managed') return way
+            return iosSigningOptions([{ value: 'managed' }], args.distribution)[0].value
+        }
         if (args.platform !== 'android' || way === 'unsigned') return way
         const { id, keystore } = projectKeystore()
         return keystore ? 'project' : id ? 'create' : 'unsigned'
@@ -253,43 +349,92 @@ function projectProfile(distribution) {
     return id ? savedProfile(id, distribution) : undefined
 }
 
-// The hint of Project credentials for iOS: the profile of the project for the distribution, by when
-// it expires, or that there is none yet, which Account imports.
-function projectProfileHint(distribution) {
+// The signing of an iOS build for a distribution, as the TUI asks it: Project credentials with the
+// profile of the project, by when it expires; or, when the project has none, Create the profile,
+// with Apple, when uno keeps a team key, and with a certificate of its kind, which it makes too when
+// it keeps none, or Import a profile, which uno credentials does for the project before the build.
+// A project without an id has Project credentials, which says so.
+function iosSigningOptions(options, distribution) {
+    const id = projectConfig(process.cwd())?.id
     const profile = projectProfile(distribution)
-    const name = DISTRIBUTION_NAMES[distribution].toLowerCase()
-    return profile
-        ? `(the ${name} profile, expires ${profile.expires.slice(0, 10)})`
-        : `(no ${name} profile yet: import it in ☰ Account)`
+    const name = DISTRIBUTION_NAMES[distribution]
+    return options.flatMap((option) => {
+        if (option.value !== 'managed') return [option]
+        if (profile)
+            return [{ ...option, hint: `(the ${name} profile, expires ${profile.expires.slice(0, 10)})` }]
+        if (!id) return [{ ...option, hint: '(the project has no id in uno.config.json)' }]
+        const kind = IDENTITY_KINDS[DISTRIBUTIONS[distribution].identity].name
+        return [
+            ...(apiKeyOptions().length > 0
+                ? [
+                      {
+                          value: 'create',
+                          label: `Create the ${name} profile`,
+                          hint:
+                              profileCertificateOptions(distribution).length > 0
+                                  ? '(with Apple, for the project)'
+                                  : `(and an ${kind} certificate, with Apple)`,
+                      },
+                  ]
+                : []),
+            { value: 'import', label: 'Import a profile', hint: '(a .mobileprovision you have)' },
+        ]
+    })
 }
 
-// The certificates uno keeps that may sign a build of Project credentials: of the kind of the
-// distribution, not expired and, when the profile is the one of the project, among the ones it
-// includes; each by its name, with when it expires and the start of its SHA-1.
+// Why the profile of the project for a distribution would not sign, as uno credentials last knew it:
+// expired, invalid or deleted in Apple, or its certificate revoked; undefined when it would, or when
+// there is none.
+function profileProblem(distribution) {
+    const profile = projectProfile(distribution)
+    if (!profile) return undefined
+    const name = DISTRIBUTION_NAMES[distribution]
+    const again = 'remove it and create it again in Credentials.'
+    if (new Date(profile.expires) < new Date())
+        return `The ${name} profile expired on ${profile.expires.slice(0, 10)}: ${again}`
+    if (profile.profileStatus === 'invalid') return `Apple says the ${name} profile is invalid: ${again}`
+    if (profile.profileStatus === 'deleted') return `Apple no longer has the ${name} profile: ${again}`
+    if (profile.certificateStatus === 'revoked')
+        return `The certificate of the ${name} profile was revoked: ${again}`
+    return undefined
+}
+
+// The certificates uno keeps that may sign a build of Project credentials, or the profile created
+// for it: of the kind of the distribution, not expired, not revoked as uno credentials last knew
+// and, when the profile is the one of the project, among the ones it includes; each by its name,
+// with when it expires and its id in Apple, or else the start of its SHA-1.
 function certificateOptions(args) {
     const kind = DISTRIBUTIONS[args.distribution]?.identity
-    const profile = args.profile ? undefined : projectProfile(args.distribution)
+    const profile = args.profile || args.signing === 'create' ? undefined : projectProfile(args.distribution)
     return savedCertificates()
         .filter(
             (certificate) =>
-                certificate.kind === kind && new Date(certificate.expires) > new Date(),
+                certificate.kind === kind &&
+                new Date(certificate.expires) > new Date() &&
+                certificate.status !== 'revoked',
         )
         .filter((certificate) => !profile || profile.certificates.includes(certificate.sha1))
         .map((certificate) => ({
             value: certificate.file,
             label: certificate.name,
-            hint: `(expires ${certificate.expires.slice(0, 10)} · ${certificate.sha1.slice(0, 8)}…)`,
+            hint: `(expires ${certificate.expires.slice(0, 10)} · ${certificate.certificateId ?? `${certificate.sha1.slice(0, 8)}…`})`,
         }))
 }
 
-// Which certificate signs a build of Project credentials, asked when uno keeps one that may: with
-// none, the build says what to import.
+// Which certificate signs a build of Project credentials, and the profile created for it, asked when
+// uno keeps more than one that may; the only one is passed without asking. With none, the build says
+// what to import, or, when the profile is created, a certificate is created first.
 const CERTIFICATE_ARG = {
     ...BUILD_ARGS['certificate-path'],
     description: 'Which certificate should sign it?',
     options: certificateOptions,
     default: (args) => certificateOptions(args)[0]?.value ?? '',
-    ask: (args) => certificateOptions(args).length > 0,
+    ask: (args) => certificateOptions(args).length > 1,
+    when: (args) =>
+        BUILD_ARGS['certificate-path'].when(args) ||
+        (args.signing === 'create' &&
+            args.platform === 'ios' &&
+            BUILD_ARGS['certificate-path'].when({ ...args, signing: 'managed' })),
 }
 
 // How an iOS build is distributed, as the TUI asks it: App Store first, and without enterprise,
@@ -317,7 +462,7 @@ const BUILD_DIALOG_ARGS = Object.fromEntries(
         signing: SIGNING_ARG,
         'certificate-path': CERTIFICATE_ARG,
         keystore: IMPORT_KEYSTORE_ARG,
-    }).flatMap(([name, arg]) => (AFTER[name] ? [[name, arg], AFTER[name]] : [[name, arg]])),
+    }).flatMap(([name, arg]) => [[name, arg], ...(AFTER[name] ?? [])]),
 )
 
 // The answers of a dialog as the flags of their command.

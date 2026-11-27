@@ -774,7 +774,7 @@ function Certificates({ inert, onModal }) {
                 <QuestionsDialog
                     ARGS={confirmArgs(
                         `Delete the certificate ${dialog.remove.name}?`,
-                        'Without a copy of its .p12, its key is lost: Apple cannot give it back.',
+                        "Without a copy of its .p12 it no longer signs here, but you can create another one: the apps of the App Store are not affected. Revoking it in Apple stops the ad hoc builds it signed.",
                     )}
                     title="Remove certificate"
                     onSubmit={({ remove }) =>

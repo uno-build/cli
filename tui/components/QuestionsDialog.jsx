@@ -129,7 +129,7 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
                     {failure ? (
                         <Text color={theme.status.danger}>{failure}</Text>
                     ) : step.done ? null : (
-                        <Question ARGS={ARGS} gutter={gutter} name={step.name} placeholder={step.initial ? undefined : step.placeholder}>
+                        <Question ARGS={ARGS} gutter={gutter} name={step.name} placeholder={step.initial ? undefined : step.placeholder} answers={step.all}>
                             {step.preparing ? (
                                 <Dots text={step.preparing} />
                             ) : step.options ? (
@@ -185,9 +185,11 @@ function Badge({ ARGS, gutter, name, done }) {
 }
 
 // The placeholder is an example, shown only when the default is empty, like on the command line.
-// The warning of a question, if any, goes under it in red, like what deleting something loses.
-function Question({ ARGS, gutter, name, placeholder, children }) {
+// The warning of a question, if any, goes under it in red, like what deleting something loses: a
+// text, or a function of the answers above it that gives one or nothing.
+function Question({ ARGS, gutter, name, placeholder, answers, children }) {
     const arg = ARGS[name]
+    const warning = resolveValue(arg.warning, answers ?? {})
     return (
         <Box flexDirection="column">
             {/* A long question wraps in line with itself, right of its badge. */}
@@ -204,9 +206,9 @@ function Question({ ARGS, gutter, name, placeholder, children }) {
                     </Text>
                 </Box>
             </Box>
-            {arg.warning && (
+            {warning && (
                 <Box marginLeft={gutter + 4}>
-                    <Text color={theme.status.danger}>{arg.warning}</Text>
+                    <Text color={theme.status.danger}>{warning}</Text>
                 </Box>
             )}
             <Box marginLeft={gutter + 4}>{children}</Box>
