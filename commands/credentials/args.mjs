@@ -1,7 +1,7 @@
 // The questions of uno credentials: the platform, the type of credential and what to do with it, and what that needs.
 // commands/credentials.js reads them as flags, and the TUI asks them in a dialog, so both ask the same.
 import { existsSync, statSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { basename, resolve } from 'node:path'
 import { defineArgs } from '../../lib/args.js'
 
 const doing =
@@ -13,9 +13,17 @@ const doing =
 const ofType = (type) => (args) => !args.type || args.type === type
 const onPlatform = (platform) => (args) => !args.platform || args.platform === platform
 const removing = (type) => (args) => args.type === type && args.action === 'remove'
+const importing = (type) => (args) => args.type === type && args.action === 'import'
+// The types of the account, not of a project, which take neither --id nor --all.
+const ofAccount = (args) => args.type === 'certificate' || args.type === 'api-key'
+
+// The key id of a .p8 named as Apple names it, AuthKey_<key id>.p8, or undefined.
+export function keyIdOf(file = '') {
+    return basename(file).match(/^AuthKey_([A-Z0-9]{10})\.p8$/)?.[1]
+}
 
 // The extension of the file each type imports.
-const EXTENSIONS = { keystore: '', certificate: '.p12', profile: '.mobileprovision' }
+const EXTENSIONS = { keystore: '', certificate: '.p12', profile: '.mobileprovision', 'api-key': '.p8' }
 
 export const ARGS = defineArgs({
     platform: {
@@ -48,6 +56,12 @@ export const ARGS = defineArgs({
                 hint: '(a .mobileprovision of a project, for one distribution)',
                 when: onPlatform('ios'),
             },
+            {
+                value: 'api-key',
+                label: 'App Store Connect API key',
+                hint: '(a team .p8, which makes certificates and profiles and uploads to the App Store)',
+                when: onPlatform('ios'),
+            },
         ],
     },
     action: {
@@ -69,12 +83,13 @@ export const ARGS = defineArgs({
     // UNO_CERTIFICATE_PASSWORD, or else the .password file next to it.
     file: {
         badge: 'file',
-        description: 'Which file? A keystore, a .p12 or a .mobileprovision',
+        description: 'Which file? A keystore, a .p12, a .mobileprovision or a .p8',
         placeholder: (args) =>
             ({
                 keystore: 'secret/release.jks',
                 certificate: 'secret/distribution.p12',
                 profile: 'secret/App.mobileprovision',
+                'api-key': 'secret/AuthKey_XXXXXXXXXX.p8',
             })[args.type],
         path: true,
         required: true,
@@ -85,6 +100,29 @@ export const ARGS = defineArgs({
             return !extension || file.endsWith(extension) || `Not a ${extension} file: ${file}`
         },
         when: doing('import'),
+    },
+    // The key id of a team key of App Store Connect, which the name of its .p8 has when Apple named it:
+    // then the TUI does not ask it.
+    'key-id': {
+        badge: 'key id',
+        description: 'What is the key id? App Store Connect shows it next to the key',
+        default: (args) => keyIdOf(args.file),
+        ask: (args) => !keyIdOf(args.file),
+        placeholder: 'XXXXXXXXXX',
+        required: true,
+        validate: (value) => /^[A-Z0-9]{10}$/.test(value) || `Not a key id: ${value}`,
+        when: importing('api-key'),
+    },
+    // The issuer id of the team of the key, which is not in the .p8.
+    'issuer-id': {
+        badge: 'issuer id',
+        description: 'What is the issuer id? It is on top of Users and Access → Integrations → App Store Connect API',
+        placeholder: '57246542-96fe-1a63-e053-0824d011072a',
+        required: true,
+        validate: (value) =>
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value) ||
+            `Not an issuer id: ${value}`,
+        when: importing('api-key'),
     },
     // The certificate to remove, by the path uno keeps it at, which list gives: never one out of
     // ~/.uno/credentials/apple/certificates.
@@ -102,6 +140,14 @@ export const ARGS = defineArgs({
         required: true,
         when: removing('profile'),
     },
+    // The key to remove, by the path uno keeps it at, which list gives: never one out of
+    // ~/.uno/credentials/apple/api-keys.
+    'key-path': {
+        badge: 'key',
+        description: 'The .p8 that uno keeps, as list gives it',
+        required: true,
+        when: removing('api-key'),
+    },
     // The project, by the id of its uno.config.json. Removing a keystore takes it always given,
     // never from the folder, so that the key of another project is not removed by mistake.
     id: {
@@ -113,14 +159,14 @@ export const ARGS = defineArgs({
             args.type === 'keystore' && args.action === 'remove' && !value
                 ? '--id is required to remove a keystore: it is never taken from the folder.'
                 : true,
-        when: (args) => args.type !== 'certificate',
+        when: (args) => !ofAccount(args),
     },
     all: {
         description: 'Those of every project, not only of this one',
         type: 'boolean',
         default: false,
         ask: false,
-        when: (args) => args.type !== 'certificate' && args.action === 'list',
+        when: (args) => !ofAccount(args) && args.action === 'list',
     },
     config: {
         description: 'The uno.config.json of the project',

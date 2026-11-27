@@ -3,6 +3,7 @@ import { basename, resolve } from 'node:path'
 import { useEffect, useRef, useState } from 'react'
 import { Box, Text, useBoxMetrics } from 'ink'
 import { keystoreOpens, keystorePassword } from '../../commands/build/android/sign.mjs'
+import { ARGS as CREDENTIALS_ARGS } from '../../commands/credentials/args.mjs'
 import { certificatePassword } from '../../commands/credentials/ios/certificate.mjs'
 import { p12Opens } from '../../lib/apple.js'
 import { projectConfig, readProjects } from '../../lib/projects.js'
@@ -19,6 +20,7 @@ import { Tab } from './Tab.jsx'
 const KEYSTORE = ['credentials', '--platform', 'android', '--type', 'keystore']
 const CERTIFICATE = ['credentials', '--platform', 'ios', '--type', 'certificate']
 const PROFILE = ['credentials', '--platform', 'ios', '--type', 'profile']
+const API_KEY = ['credentials', '--platform', 'ios', '--type', 'api-key']
 
 // The distributions of iOS, each with a profile of its own.
 const DISTRIBUTION_LABELS = {
@@ -72,6 +74,34 @@ const PROFILE_ARGS = {
     },
 }
 
+// The questions of importing a team key of App Store Connect: the .p8, its key id, which the name
+// Apple gives it has, and the issuer id of its team, checked as uno credentials checks them.
+const API_KEY_ARGS = {
+    file: {
+        badge: 'file',
+        description: 'Which .p8? A team key of App Store Connect',
+        placeholder: 'secret/AuthKey_XXXXXXXXXX.p8, or drop it here',
+        path: true,
+        required: true,
+        validate: fileOf('.p8', 'Key'),
+    },
+    'key-id': { ...CREDENTIALS_ARGS['key-id'], when: undefined },
+    'issuer-id': { ...CREDENTIALS_ARGS['issuer-id'], when: undefined },
+}
+
+// The questions of importing again a key that App Store Connect did not take, with what was given:
+// the same .p8, and its key id, asked this time, and the issuer id, both as they were.
+const retryApiKeyArgs = (given) => ({
+    file: { ...API_KEY_ARGS.file, default: given.file, ask: false },
+    'key-id': {
+        ...API_KEY_ARGS['key-id'],
+        default: given['key-id'],
+        ask: true,
+        warning: 'App Store Connect did not take the key: check its key id and the issuer id.',
+    },
+    'issuer-id': { ...API_KEY_ARGS['issuer-id'], default: given['issuer-id'] },
+})
+
 // What removing a credential asks first: it is gone for good.
 const confirmArgs = (description, warning) => ({
     remove: {
@@ -122,27 +152,27 @@ const removeArgs = (key) =>
     )
 
 // The tab of the credentials of Account, under a row of tabs of its own with a line under it, one
-// for each platform: android and ios, each with another row. Android has projects, every project and
-// its keystore (see AndroidKeys), and google service account key, the key that uploads to Google
-// Play, which has nothing in it yet. iOS has projects, every project and its provisioning profiles
+// for each platform: ios and android, each with another row. Android has keystores, every project
+// and its keystore (see AndroidKeys), and google service account key, the key that uploads to Google
+// Play, which has nothing in it yet. iOS has provisioning profiles, every project and its profiles
 // (see IosProfiles), certificates, those of the account (see Certificates), and app store connect
-// api key, which has nothing in it yet. dir: the folder open, a project or not. onModal: called
+// api key, the team keys of the account (see ApiKeys). dir: the folder open, a project or not. onModal: called
 // with true while a dialog is open over it, and false after.
 export function CredentialsTab({ dir, inert = false, onModal }) {
-    const [platform, setPlatform] = useState('android')
+    const [platform, setPlatform] = useState('ios')
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" overflow="hidden">
             <Box height={1} flexShrink={0} paddingLeft={1} paddingRight={2} gap={1}>
                 <Tab
-                    label="Android"
-                    active={platform === 'android'}
-                    onSelect={() => setPlatform('android')}
-                    inert={inert}
-                />
-                <Tab
                     label="iOS"
                     active={platform === 'ios'}
                     onSelect={() => setPlatform('ios')}
+                    inert={inert}
+                />
+                <Tab
+                    label="Android"
+                    active={platform === 'android'}
+                    onSelect={() => setPlatform('android')}
                     inert={inert}
                 />
             </Box>
@@ -195,7 +225,7 @@ function Android({ dir, inert, onModal }) {
             sections={[
                 {
                     id: 'projects',
-                    label: 'Projects',
+                    label: 'Keystores',
                     render: () => <AndroidKeys dir={dir} inert={inert} onModal={onModal} />,
                 },
                 {
@@ -220,7 +250,7 @@ function Ios({ dir, inert, onModal }) {
             sections={[
                 {
                     id: 'projects',
-                    label: 'Projects',
+                    label: 'Provisioning profiles',
                     render: () => <IosProfiles dir={dir} inert={inert} onModal={onModal} />,
                 },
                 {
@@ -231,12 +261,7 @@ function Ios({ dir, inert, onModal }) {
                 {
                     id: 'app-store-connect',
                     label: 'App Store Connect API key (.p8)',
-                    render: () => (
-                        <Text color={theme.text.tertiary}>
-                            The App Store Connect API key, which uploads to the App Store, is coming
-                            soon.
-                        </Text>
-                    ),
+                    render: () => <ApiKeys inert={inert} onModal={onModal} />,
                 },
             ]}
         />
@@ -265,7 +290,8 @@ function useCredentials(load, onModal) {
         onModal?.(dialog !== null)
     }, [dialog])
 
-    const act = (text, args, env) => {
+    // onError, when given, hears an error first, and says with true that it took it, like by asking again.
+    const act = (text, args, env, onError) => {
         setDialog(null)
         setBusy(text)
         setMessage(null)
@@ -274,7 +300,11 @@ function useCredentials(load, onModal) {
                 ({ warnings }) =>
                     warnings[0] && setMessage({ warn: warnings[0].text, hint: warnings[0].hint }),
             )
-            .catch((error) => setMessage({ error: error.message, hint: error.event?.hint }))
+            .catch(
+                (error) =>
+                    onError?.(error) ||
+                    setMessage({ error: error.message, hint: error.event?.hint }),
+            )
             .finally(() => {
                 setBusy(null)
                 reload()
@@ -427,10 +457,10 @@ function AndroidKeys({ dir, inert, onModal }) {
 }
 
 // A project, like those of iOS (see IosProjectRow): its name, in white, and the folder it is in, in
-// orange, with + create and + import on the right while it has no key; then, a row apart, its key,
-// by when it expires and its SHA-256, with remove on the right, and where it is kept, darker, both
-// of which a click copies, losing its start when it does not fit; or that it has none, or no id,
-// which its credentials are kept by. The one open goes first, unmarked.
+// orange; then, a row apart, its key, by when it expires and its SHA-256, with remove on the right,
+// and where it is kept, darker, both of which a click copies, losing its start when it does not fit;
+// or that it has none, with + create and + import under it, or no id, which its credentials are
+// kept by. The one open goes first, unmarked.
 function ProjectRow({ row, inert, onCreate, onImport, onRemove }) {
     const { key } = row
     const ref = useRef(null)
@@ -455,28 +485,8 @@ function ProjectRow({ row, inert, onCreate, onImport, onRemove }) {
                         </Box>
                     )}
                 </Box>
-                <Box flexShrink={0} gap={2}>
-                    {!key && row.id && (
-                        <>
-                            <Button
-                                id={`create-${row.id}`}
-                                label="+ Create"
-                                variant="tinted"
-                                inert={inert}
-                                onPress={onCreate}
-                            />
-                            <Button
-                                id={`import-${row.id}`}
-                                label="+ Import"
-                                variant="tinted"
-                                inert={inert}
-                                onPress={onImport}
-                            />
-                        </>
-                    )}
-                </Box>
             </Box>
-            <Box marginLeft={2} marginTop={key ? 1 : 0} flexDirection="column">
+            <Box marginLeft={2} marginTop={key ? 1 : 0} flexDirection="column" gap={key ? 0 : 1}>
                 {key ? (
                     <>
                         <Box gap={2}>
@@ -517,7 +527,25 @@ function ProjectRow({ row, inert, onCreate, onImport, onRemove }) {
                         </Copyable>
                     </>
                 ) : row.id ? (
-                    <Text color={theme.text.disabled}>No keystore.</Text>
+                    <>
+                        <Text color={theme.text.disabled}>No keystore.</Text>
+                        <Box gap={2}>
+                            <Button
+                                id={`create-${row.id}`}
+                                label="+ Create"
+                                variant="tinted"
+                                inert={inert}
+                                onPress={onCreate}
+                            />
+                            <Button
+                                id={`import-${row.id}`}
+                                label="+ Import"
+                                variant="tinted"
+                                inert={inert}
+                                onPress={onImport}
+                            />
+                        </Box>
+                    </>
                 ) : (
                     <Text color={theme.status.warning} wrap="truncate-end">
                         No id in its uno.config.json, which its credentials are kept by.
@@ -529,7 +557,7 @@ function ProjectRow({ row, inert, onCreate, onImport, onRemove }) {
 }
 
 // The certificates of the account that uno keeps, which sign the apps of every project, the ones
-// that expire last first, by their team, with a line between teams (see TeamRow): + import asks the
+// that expire last first, by their team, with a line between teams (see TeamRow): + import, under them, asks the
 // .p12 and its password, and remove asks first.
 function Certificates({ inert, onModal }) {
     const {
@@ -546,20 +574,9 @@ function Certificates({ inert, onModal }) {
     const quiet = inert || busy !== null || dialog !== null
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" gap={1} overflow="hidden">
-            <Box gap={2}>
-                <Box flexGrow={1} flexShrink={1}>
-                    <Text color={theme.text.tertiary} wrap="truncate-end">
-                        Those of your Apple account, which sign the apps of every project.
-                    </Text>
-                </Box>
-                <Button
-                    id="import-certificate"
-                    label="+ Import"
-                    variant="tinted"
-                    inert={quiet}
-                    onPress={() => setDialog({ import: true })}
-                />
-            </Box>
+            <Text color={theme.text.tertiary}>
+                Those of your Apple account, which sign the apps of every project.
+            </Text>
             {certificates === null && !message?.error ? (
                 <Text color={theme.text.tertiary}>Reading the certificates…</Text>
             ) : certificates?.length === 0 ? (
@@ -579,6 +596,16 @@ function Certificates({ inert, onModal }) {
                     ])}
                 </Box>
             )}
+
+            <Box>
+                <Button
+                    id="import-certificate"
+                    label="+ Import"
+                    variant="tinted"
+                    inert={quiet}
+                    onPress={() => setDialog({ import: true })}
+                />
+            </Box>
 
             <Status busy={busy} message={message} />
 
@@ -617,6 +644,155 @@ function Certificates({ inert, onModal }) {
                     onCancel={() => setDialog(null)}
                 />
             )}
+        </Box>
+    )
+}
+
+// The team keys of App Store Connect, one for each team, like the certificates (see Certificates):
+// + import, under them, asks the .p8 and the issuer id, and its key id only when the name of the .p8
+// does not have it, or when App Store Connect did not take it; remove asks first.
+function ApiKeys({ inert, onModal }) {
+    const {
+        data: keys,
+        busy,
+        message,
+        dialog,
+        setDialog,
+        act,
+    } = useCredentials(
+        () => runUno([...API_KEY, '--action', 'list']).then(({ data }) => data.apiKeys),
+        onModal,
+    )
+    const quiet = inert || busy !== null || dialog !== null
+    return (
+        <Box flexGrow={1} flexBasis={0} flexDirection="column" gap={1} overflow="hidden">
+            <Text color={theme.text.tertiary}>
+                The team keys of App Store Connect, one for each team, which make the
+                certificates and profiles and upload to the App Store.
+            </Text>
+            {keys === null && !message?.error ? (
+                <Text color={theme.text.tertiary}>Reading the keys…</Text>
+            ) : keys?.length === 0 ? (
+                <Text color={theme.text.disabled}>
+                    No keys: make a team key in App Store Connect → Users and Access → Integrations →
+                    App Store Connect API, and import its .p8.
+                </Text>
+            ) : (
+                <Box flexDirection="column">
+                    {(keys ?? []).map((key, index) => [
+                        index > 0 && <Rule key={`rule-${key.issuerId}`} marginY={0} />,
+                        <ApiKeyRow
+                            key={key.issuerId}
+                            apiKey={key}
+                            inert={quiet}
+                            onRemove={() => setDialog({ remove: key })}
+                        />,
+                    ])}
+                </Box>
+            )}
+
+            <Box>
+                <Button
+                    id="import-api-key"
+                    label="+ Import"
+                    variant="tinted"
+                    inert={quiet}
+                    onPress={() => setDialog({ import: true })}
+                />
+            </Box>
+
+            <Status busy={busy} message={message} />
+
+            {dialog?.import && (
+                <QuestionsDialog
+                    key={dialog.retry ? 'retry' : 'import'}
+                    ARGS={dialog.retry ? retryApiKeyArgs(dialog.retry) : API_KEY_ARGS}
+                    title="Import App Store Connect API key"
+                    onSubmit={(args) =>
+                        act(
+                            `Checking the key ${args['key-id']} with App Store Connect`,
+                            [
+                                ...API_KEY,
+                                '--action',
+                                'import',
+                                '--file',
+                                resolve(args.file),
+                                '--key-id',
+                                args['key-id'],
+                                '--issuer-id',
+                                args['issuer-id'],
+                            ],
+                            {},
+                            // Apple did not take it: the key id taken from the name of the file,
+                            // or the issuer id, is not that of the key, so they are asked again.
+                            (error) =>
+                                error.event?.code === 'key_rejected' &&
+                                (setDialog({ import: true, retry: args }), true),
+                        )
+                    }
+                    onCancel={() => setDialog(null)}
+                />
+            )}
+            {dialog?.remove && (
+                <QuestionsDialog
+                    ARGS={confirmArgs(
+                        `Delete the key ${dialog.remove.keyId}?`,
+                        'Apple lets download a .p8 only once: without a copy, you will have to generate another key.',
+                    )}
+                    title="Remove App Store Connect API key"
+                    onSubmit={({ remove }) =>
+                        remove === 'delete'
+                            ? act(`Deleting the key ${dialog.remove.keyId}`, [
+                                  ...API_KEY,
+                                  '--action',
+                                  'remove',
+                                  '--key-path',
+                                  dialog.remove.file,
+                              ])
+                            : setDialog(null)
+                    }
+                    onCancel={() => setDialog(null)}
+                />
+            )}
+        </Box>
+    )
+}
+
+// A key, in two rows: its key id, in white, when it was imported and the issuer id of its team,
+// with remove on the right, and where it is kept, darker, both of which a click copies.
+function ApiKeyRow({ apiKey, inert, onRemove }) {
+    return (
+        <Box flexDirection="column">
+            <Box gap={2}>
+                <Box flexGrow={1} flexShrink={1} flexBasis={0} gap={1} overflow="hidden">
+                    <Box flexShrink={0}>
+                        <Text>
+                            <Text color={theme.text.primary}>Key {apiKey.keyId}</Text>
+                            <Text color={theme.text.tertiary}>
+                                {` · Added ${apiKey.created.slice(0, 10)} ·`}
+                            </Text>
+                        </Text>
+                    </Box>
+                    <Copyable value={apiKey.issuerId} inert={inert}>
+                        Issuer {apiKey.issuerId}
+                    </Copyable>
+                </Box>
+                <Button
+                    id={`remove-${apiKey.issuerId}`}
+                    label="Remove"
+                    variant="quiet"
+                    inert={inert}
+                    onPress={onRemove}
+                />
+            </Box>
+            <Copyable
+                value={apiKey.file}
+                color={theme.text.disabled}
+                wrap="truncate-start"
+                inert={inert}
+            >
+                {tildePath(apiKey.file)}
+            </Copyable>
         </Box>
     )
 }
@@ -807,11 +983,11 @@ function IosProfiles({ dir, inert, onModal }) {
     )
 }
 
-// A project and its provisioning profiles: its name, in white, and the folder it is in, in orange,
-// with + import on the right; then each profile, by its distribution, when it
+// A project and its provisioning profiles: its name, in white, and the folder it is in, in orange;
+// then each profile, by its distribution, when it
 // expires, its devices and the certificate uno keeps that it includes, or that there is none, in
 // yellow, with remove on the right, a row apart from it and from each other, and where it is kept, darker, which a click copies; or that it
-// has none, or no id, which its credentials are kept by.
+// has none, or no id, which its credentials are kept by; and, under them, + import.
 function IosProjectRow({ row, certificateName, inert, onImport, onRemove }) {
     const ref = useRef(null)
     const { width } = useBoxMetrics(ref)
@@ -836,15 +1012,6 @@ function IosProjectRow({ row, certificateName, inert, onImport, onRemove }) {
                         </Box>
                     )}
                 </Box>
-                {row.id && (
-                    <Button
-                        id={`import-profile-${row.id}`}
-                        label="+ Import"
-                        variant="tinted"
-                        inert={inert}
-                        onPress={onImport}
-                    />
-                )}
             </Box>
             <Box
                 marginLeft={2}
@@ -900,13 +1067,25 @@ function IosProjectRow({ row, certificateName, inert, onImport, onRemove }) {
                 {profiles.length === 0 &&
                     (row.id ? (
                         <Text color={theme.text.disabled}>
-                            No provisioning profiles: device builds need an Apple account in Xcode, or a profile imported here.
+                            No provisioning profiles: device builds need an Apple account in Xcode,
+                            or a profile imported here.
                         </Text>
                     ) : (
                         <Text color={theme.status.warning} wrap="truncate-end">
                             No id in its uno.config.json, which its credentials are kept by.
                         </Text>
                     ))}
+                {row.id && (
+                    <Box>
+                        <Button
+                            id={`import-profile-${row.id}`}
+                            label="+ Import"
+                            variant="tinted"
+                            inert={inert}
+                            onPress={onImport}
+                        />
+                    </Box>
+                )}
             </Box>
         </Box>
     )

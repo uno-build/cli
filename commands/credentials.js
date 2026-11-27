@@ -8,6 +8,8 @@
 //                        [--file <.p12>] [--certificate-path <kept .p12>]
 //        uno credentials --platform ios --type profile --action import|list|remove
 //                        [--file <.mobileprovision>] [--profile-path <kept .mobileprovision>] [--id <project id>] [--all]
+//        uno credentials --platform ios --type api-key --action import|list|remove
+//                        [--file <AuthKey_XXXX.p8>] [--key-id <id>] [--issuer-id <id>] [--key-path <kept .p8>]
 //
 // The keystore is the upload key of a project, which signs its release builds. create makes one, and import takes
 // the one of a keystore the user has, whose password is UNO_KEYSTORE_PASSWORD, or its .password file, and the one of
@@ -19,6 +21,10 @@
 // UNO_CERTIFICATE_PASSWORD, or its .password file, list gives them all, and remove deletes the one of
 // --certificate-path, as list gives it, for good. A provisioning profile is of a project, like the keystore, one for
 // each distribution, which import reads from it; remove deletes the one of --profile-path, as list gives it.
+//
+// An App Store Connect API key is of the account too, a team key, one for each team: import takes a .p8 with its
+// --key-id, which the name AuthKey_<key id>.p8 gives, and the --issuer-id of its team, once Apple takes them, and fails
+// when the team has one, which has to be removed first; remove deletes the one of --key-path, as list gives it.
 import path from 'node:path'
 import process from 'node:process'
 import { parseFlags, resolveArgs, run } from '../lib/args.js'
@@ -37,6 +43,7 @@ import {
     removeCertificate,
 } from './credentials/ios/certificate.mjs'
 import { importProfile, listProfiles, removeProfile } from './credentials/ios/profile.mjs'
+import { importApiKey, listApiKeys, removeApiKey } from './credentials/ios/api-key.mjs'
 
 // The questions live in credentials/args.mjs, which the TUI asks too.
 export { ARGS }
@@ -83,6 +90,16 @@ async function main() {
                 return listCertificates()
             case 'remove':
                 return removeCertificate(args['certificate-path'])
+        }
+    }
+    if (args.type === 'api-key') {
+        switch (args.action) {
+            case 'import':
+                return importApiKey(args.file, args['key-id'], args['issuer-id'])
+            case 'list':
+                return listApiKeys()
+            case 'remove':
+                return removeApiKey(args['key-path'])
         }
     }
     if (args.type === 'profile') {

@@ -1,9 +1,11 @@
 // uno credentials of iOS, run as a command with a home of its own, so that it never writes the credentials of the
 // user: a certificate of the account and a provisioning profile of a project, both made here with node-forge, as
-// Apple would make them but signed by themselves, imported, listed and removed; and an iOS build that finds them.
+// Apple would make them but signed by themselves, imported, listed and removed; an iOS build that finds them; and the
+// App Store Connect keys that fail before Apple is asked, since a key that Apple takes cannot be made here.
 import { after, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { generateKeyPairSync } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -239,4 +241,46 @@ describe('uno credentials of iOS', () => {
             uno(['--type', 'certificate', '--action', 'remove', '--certificate-path', kept.file])
         },
     )
+
+    test('an App Store Connect key that is not one, or of a team that has one, is not imported, and one kept is listed and removed', () => {
+        const ISSUER = '57246542-96fe-1a63-e053-0824d011072a'
+        const pem = (type, options) =>
+            generateKeyPairSync(type, options).privateKey.export({ type: 'pkcs8', format: 'pem' })
+        const p8 = join(dir, 'AuthKey_ABCDE12345.p8')
+        writeFileSync(p8, pem('ec', { namedCurve: 'prime256v1' }))
+        const importing = (file, ...args) =>
+            uno(['--type', 'api-key', '--action', 'import', '--file', file, ...args])
+
+        assert.equal(importing(p8).data.arg, 'issuer-id')
+        assert.equal(importing(p8, '--issuer-id', 'team').data.arg, 'issuer-id')
+        const unnamed = join(dir, 'key.p8')
+        writeFileSync(unnamed, pem('ec', { namedCurve: 'prime256v1' }))
+        assert.equal(importing(unnamed, '--issuer-id', ISSUER).data.arg, 'key-id')
+        assert.equal(importing(unnamed, '--issuer-id', ISSUER, '--key-id', 'abc').data.arg, 'key-id')
+        const rsa = join(dir, 'AuthKey_RSA0000000.p8')
+        writeFileSync(rsa, pem('rsa', { modulusLength: 2048 }))
+        assert.equal(importing(rsa, '--issuer-id', ISSUER).data.code, 'invalid_key')
+        const text = join(dir, 'AuthKey_TEXT000000.p8')
+        writeFileSync(text, 'not a key')
+        assert.equal(importing(text, '--issuer-id', ISSUER).data.code, 'invalid_key')
+
+        // One kept, as an import would keep it: the team has a key, so another fails until it is removed.
+        const keys = join(home, '.uno/credentials/apple/api-keys')
+        mkdirSync(keys, { recursive: true })
+        const kept = join(keys, `${ISSUER}.p8`)
+        writeFileSync(kept, pem('ec', { namedCurve: 'prime256v1' }))
+        const info = { keyId: 'KEPT000000', issuerId: ISSUER, created: '2026-11-27T00:00:00.000Z' }
+        writeFileSync(kept.replace(/\.p8$/, '.json'), JSON.stringify(info))
+        assert.equal(importing(p8, '--issuer-id', ISSUER).data.code, 'credentials_exist')
+        assert.deepEqual(uno(['--type', 'api-key', '--action', 'list']).data, { apiKeys: [{ file: kept, ...info }] })
+
+        const removing = (file) => uno(['--type', 'api-key', '--action', 'remove', '--key-path', file])
+        assert.equal(removing(p8).data.arg, 'key-path')
+        assert.ok(existsSync(p8))
+        assert.equal(removing(kept).code, 0)
+        assert.ok(!existsSync(kept))
+        assert.ok(!existsSync(kept.replace(/\.p8$/, '.json')))
+        assert.deepEqual(uno(['--type', 'api-key', '--action', 'list']).data, { apiKeys: [] })
+        assert.equal(uno(['--type', 'api-key', '--action', 'create']).data.arg, 'action')
+    })
 })
