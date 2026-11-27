@@ -7,7 +7,7 @@ import { ARGS as CREDENTIALS_ARGS, apiKeyOptions } from '../../commands/credenti
 import { certificatePassword } from '../../commands/credentials/ios/certificate.mjs'
 import { certificateUrl, p12Opens } from '../../lib/apple.js'
 import { openBrowser } from '../../lib/browser.js'
-import { projectConfig, readProjects } from '../../lib/projects.js'
+import { projectConfig, recentProjects } from '../../lib/projects.js'
 import { runUno } from '../runner.js'
 import { theme } from '../theme.js'
 import { Button } from './Button.jsx'
@@ -321,7 +321,9 @@ function useCredentials(load, onModal, refine) {
         return load()
             .then(keep)
             .then(() => current === generation.current && refine?.().then(keep))
-            .catch((error) => current === generation.current && setMessage({ error: error.message }))
+            .catch(
+                (error) => current === generation.current && setMessage({ error: error.message }),
+            )
     }
 
     useEffect(() => {
@@ -376,12 +378,14 @@ function Status({ busy, message }) {
     )
 }
 
-// The projects uno knows (see lib/projects.js) with their upload keys, the one open first: each by
-// the id of its uno.config.json, once, with the folder it was last seen in, and the keys of projects
-// it no longer knows after them, by their id.
+// The projects of the start screen, the recent ones (see lib/projects.js), and the one open, with
+// their keys, the one open first: each by the id of its uno.config.json, once, with the folder it
+// was last seen in; and after them the keys of the other projects, by their id. A project neither
+// recent nor with keys is not listed, so that each one listed can be taken out: out of the recent
+// ones, or with Remove.
 function projectRows(keys, dir) {
     const rows = new Map()
-    for (const known of readProjects()) {
+    for (const known of [{ path: dir }, ...recentProjects()]) {
         const config = projectConfig(known.path)
         if (!config) continue
         const id = config.id ?? known.path
@@ -489,11 +493,7 @@ function AndroidKeys({ dir, inert, onModal }) {
                                   },
                               ]
                             : [],
-                        empty: row.id ? (
-                            <Text color={theme.text.disabled}>No keystore</Text>
-                        ) : (
-                            <NoId />
-                        ),
+                        empty: row.id ? <></> : <NoId />,
                         footer: !row.key && row.id && (
                             <>
                                 <Button
@@ -985,20 +985,16 @@ function IosProfiles({ dir, inert, onModal }) {
                                     signer?.status === 'revoked'
                                         ? { text: 'Revoked', color: theme.status.danger }
                                         : signer
-                                        ? {
-                                              text: `${CERTIFICATE_KINDS[signer.kind] ?? signer.name}${signer.team ? ` · ${signer.team}` : ''}`,
-                                          }
-                                        : { text: 'Not imported', color: theme.status.warning },
+                                          ? {
+                                                text: `${CERTIFICATE_KINDS[signer.kind] ?? signer.name}${signer.team ? ` · ${signer.team}` : ''}`,
+                                            }
+                                          : { text: 'Not imported', color: theme.status.warning },
                                 ],
                                 removeId: `remove-${profile.file}`,
                                 onRemove: () => setDialog({ remove: { row, profile } }),
                             }
                         }),
-                        empty: row.id ? (
-                            <Text color={theme.text.disabled}>No profiles</Text>
-                        ) : (
-                            <NoId />
-                        ),
+                        empty: row.id ? <></> : <NoId />,
                         footer: row.id && (
                             <Button
                                 id={`import-profile-${row.id}`}

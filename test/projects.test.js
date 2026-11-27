@@ -111,3 +111,22 @@ test('the name of a project is the title of its uno.config.json, or null without
     writeFileSync(join(dir, 'uno.config.json'), '{')
     assert.equal(projectName(dir), null)
 })
+
+test('a project whose folder is gone is left out of the list, unless it is recent', () => {
+    const recent = project('recent', { id: 'id-recent' })
+    const known = project('known', { id: 'id-known' })
+    rememberProject(recent, { opened: true })
+    rememberProject(known)
+    rmSync(recent, { recursive: true })
+    rmSync(known, { recursive: true })
+    rememberProject(project('new', { id: 'id-new' }))
+    // The start screen still lists the recent one, as not found, and takes it out from there.
+    assert.deepEqual(
+        readProjects().map((project) => project.id),
+        ['id-new', 'id-recent'],
+    )
+    // One that falls out of the recent ones goes too.
+    for (let i = 0; i < 10; i++)
+        rememberProject(project(`p${i}`, { id: `id-${i}` }), { opened: true })
+    assert.ok(!readProjects().some((project) => project.id === 'id-recent'))
+})
