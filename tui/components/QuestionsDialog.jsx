@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Box, Text, useBoxMetrics, useInput, useWindowSize } from "ink"
 import { CommandError, check, toOptions } from "../../lib/args.js"
+import { relative, sep } from "node:path"
 import { droppedPath } from "../paths.js"
+import { canPickFile, pickFile } from "../picker.js"
 import { SCREEN_MARGIN, theme } from "../theme.js"
+import { Button } from "./Button.jsx"
 import { Frame } from "./Frame.jsx"
 import { Select } from "./Select.jsx"
 
@@ -140,6 +143,7 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
                                     initial={step.initial}
                                     clean={ARGS[step.name].path ? droppedPath : ARGS[step.name].secret ? (text) => text : undefined}
                                     secret={ARGS[step.name].secret}
+                                    browse={ARGS[step.name].path && canPickFile() ? ARGS[step.name].description : null}
                                     validate={(value) => check(step.name, ARGS[step.name], value, step.all)}
                                     onSubmit={answer}
                                 />
@@ -159,6 +163,11 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
                                 {step.initial && (
                                     <>
                                         <Text color={theme.text.secondary}>Tab</Text> edit the default ·{" "}
+                                    </>
+                                )}
+                                {ARGS[step.name].path && canPickFile() && (
+                                    <>
+                                        <Text color={theme.text.secondary}>Ctrl+O</Text> browse ·{" "}
                                     </>
                                 )}
                             </>
@@ -234,17 +243,41 @@ function Answered({ ARGS, gutter, name, answers }) {
 // A line of text: empty, it shows the default in grey, which
 // Enter takes and Tab writes into it to edit. Enter checks the value with validate, which gives
 // true or a message, shown under it. secret shows dots instead of what is typed. clean, when given, turns the text into the value first, like
-// a path dropped onto the terminal into the path.
-function TextInput({ initial, validate, onSubmit, clean = (text) => text.trim(), secret = false }) {
+// a path dropped onto the terminal into the path. browse, the title of the file chooser of the
+// system, gives it a Browse button under it, and Ctrl+O, which open the chooser: the file chosen
+// is written in, relative to the folder of the TUI when it is in it, and taken as if typed.
+function TextInput({ initial, validate, onSubmit, clean = (text) => text.trim(), secret = false, browse = null }) {
     const [value, setValue] = useState("")
     const [error, setError] = useState(null)
+    const [picking, setPicking] = useState(false)
+
+    const submit = (text) => {
+        const result = validate(text)
+        if (result === true) onSubmit(text)
+        else setError(result)
+    }
+
+    const pick = async () => {
+        if (picking) return
+        setPicking(true)
+        const path = await pickFile({ prompt: browse, folder: process.cwd() })
+        setPicking(false)
+        if (!path) return
+        const inside = relative(process.cwd(), path)
+        const text = inside && !inside.startsWith(".." + sep) && inside !== ".." ? inside : path
+        setValue(text)
+        setError(null)
+        submit(text)
+    }
 
     useInput((input, key) => {
+        if (picking) return
+        if (browse && key.ctrl && input === "o") {
+            pick()
+            return
+        }
         if (key.return) {
-            const text = clean(value || initial)
-            const result = validate(text)
-            if (result === true) onSubmit(text)
-            else setError(result)
+            submit(clean(value || initial))
             return
         }
         if (key.tab) {
@@ -278,6 +311,12 @@ function TextInput({ initial, validate, onSubmit, clean = (text) => text.trim(),
                 </Text>
             )}
             {error && <Text color={theme.status.danger}>{error}</Text>}
+            {browse && (
+                <Box marginTop={1} gap={2}>
+                    <Button label="Browse…" variant="tinted" focusable={false} disabled={picking} onPress={pick} />
+                    {picking && <Dots text="Choosing a file in the window of the system" />}
+                </Box>
+            )}
         </Box>
     )
 }
