@@ -405,20 +405,20 @@ function projectRows(keys, dir) {
 }
 
 // The first column of the tables of projects: the project, as wide as most folders need.
-const PROJECT_COLUMN = { title: 'Project', width: 30 }
+const PROJECT_COLUMN = { title: 'Project', width: 42 }
 
-// What a project shows in the first column of its group: its name, in white, and under it the
-// folder it is in, in orange, losing its start when it does not fit.
+// What a project shows in the first column of its group: its name, in orange, and under it the
+// folder it is in, in white, losing its start when it does not fit.
 function projectLead(row) {
     return [
-        { text: row.name, color: theme.text.primary, bold: true },
+        { text: row.name, color: theme.highlight, bold: true },
         row.path && {
             node: (
                 <PathLabel
                     path={row.path}
                     width={PROJECT_COLUMN.width}
                     muted
-                    color={theme.highlight}
+                    color={theme.text.primary}
                 />
             ),
             value: row.path,
@@ -480,7 +480,7 @@ function AndroidKeys({ dir, inert, onModal }) {
                                   {
                                       key: 'keystore',
                                       cells: [
-                                          { text: 'Upload key', color: theme.text.primary },
+                                          { text: 'Upload key' },
                                           { text: row.key.expires.slice(0, 10) },
                                           { text: row.key.sha256 },
                                       ],
@@ -650,15 +650,14 @@ function Certificates({ inert, onModal }) {
                     groups={certificateTeams(certificates ?? []).map((team) => ({
                         key: team.id,
                         lead: [
-                            { text: team.name ?? team.id, color: theme.text.primary, bold: true },
-                            team.name && { text: team.id, color: theme.highlight },
+                            { text: team.name ?? team.id, color: theme.highlight, bold: true },
+                            team.name && { text: team.id, color: theme.text.primary },
                         ].filter(Boolean),
                         rows: team.certificates.map((certificate) => ({
                             key: certificate.sha1,
                             cells: [
                                 {
                                     text: CERTIFICATE_KINDS[certificate.kind] ?? certificate.name,
-                                    color: theme.text.primary,
                                 },
                                 { text: certificate.expires.slice(0, 10) },
                                 appleIdCell(certificate, quiet),
@@ -734,7 +733,8 @@ function Certificates({ inert, onModal }) {
 }
 
 // The team keys of App Store Connect, one for each team, like the certificates (see Certificates),
-// in a table (see Table): each by its key id, the issuer id of its team and when it was added. + import, under them, asks the .p8 and the issuer id, and its key id only when the name of the .p8
+// in a table (see Table): each by its key id, its team, as uno found it in Apple, or a dash, the issuer
+// id of its team and when it was added. + import, under them, asks the .p8 and the issuer id, and its key id only when the name of the .p8
 // does not have it, or when App Store Connect did not take it; remove asks first.
 function ApiKeys({ inert, onModal }) {
     const copied = useContext(CopiedContext)
@@ -782,16 +782,23 @@ function ApiKeys({ inert, onModal }) {
                     footer={importButton}
                     columns={[
                         { title: 'Key id', width: 10 },
+                        { title: 'Team', width: 10 },
                         { title: 'Issuer', width: 36 },
                         { title: 'Added', width: 10 },
                     ]}
                     groups={(keys ?? []).map((key) => ({
                         key: key.issuerId,
-                        lead: [{ text: key.keyId, color: theme.text.primary, bold: true }],
+                        lead: [{ text: key.keyId, color: theme.highlight, bold: true }],
                         rows: [
                             {
                                 key: 'key',
-                                cells: [{ text: key.issuerId }, { text: key.created.slice(0, 10) }],
+                                cells: [
+                                    key.teamId
+                                        ? { text: key.teamId }
+                                        : { text: '–', color: theme.text.disabled, value: '' },
+                                    { text: key.issuerId },
+                                    { text: key.created.slice(0, 10) },
+                                ],
                                 removeId: `remove-${key.issuerId}`,
                                 onRemove: () => setDialog({ remove: key }),
                             },
@@ -970,10 +977,7 @@ function IosProfiles({ dir, inert, onModal }) {
                             return {
                                 key: profile.file,
                                 cells: [
-                                    {
-                                        text: DISTRIBUTION_LABELS[profile.distribution],
-                                        color: theme.text.primary,
-                                    },
+                                    { text: DISTRIBUTION_LABELS[profile.distribution] },
                                     { text: profile.expires.slice(0, 10) },
                                     devices
                                         ? { text: String(profile.devices) }

@@ -1,7 +1,8 @@
 // Loaded with --import into a command, it stands for App Store Connect, so that the tests have Apple create
 // certificates without asking it: POST /certificates signs the request with a key of its own, as Apple would, GET
 // lists them and DELETE revokes. The ones it issued are in FAKE_APPLE_STATE, a JSON file, so that they last from one
-// command to the next. FAKE_APPLE_STATUS makes POST /certificates answer that status instead, and FAKE_APPLE_LOG is a
+// command to the next. GET /apps answers that the key is taken, and GET /bundleIds a bundle id of the team, or none
+// with FAKE_APPLE_NO_BUNDLES. FAKE_APPLE_STATUS makes POST /certificates answer that status instead, and FAKE_APPLE_LOG is a
 // file where each call is a line, "<method> <route>". Any other URL goes to the real fetch.
 // node --test also loads this file as a test file; it has no tests, and patches nothing without FAKE_APPLE.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -34,6 +35,12 @@ if (process.env.FAKE_APPLE) {
         if (method === 'DELETE' && route.startsWith('/certificates/')) {
             save(issued().filter((certificate) => certificate.id !== route.split('/').at(-1)))
             return answer(204)
+        }
+        if (method === 'GET' && route === '/apps') return answer(200, { data: [] })
+        if (method === 'GET' && route === '/bundleIds') {
+            return process.env.FAKE_APPLE_NO_BUNDLES
+                ? answer(200, { data: [] })
+                : answer(200, { data: [{ type: 'bundleIds', id: 'B1', attributes: { seedId: TEAM } }] })
         }
         if (method === 'GET' && route === '/certificates') {
             const serial = searchParams.get('filter[serialNumber]')

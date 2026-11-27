@@ -27,6 +27,7 @@ import {
 import { CommandError, emit, fail } from '../../../lib/output.js'
 import { issueIdentity, readCertificate as readDer, readP12 } from '../../publish/ios/identity.mjs'
 import { homePath } from '../../build/native.mjs'
+import { keyWithTeam } from './api-key.mjs'
 
 const PASSWORD_HINT = 'Give it in UNO_CERTIFICATE_PASSWORD, or in a .password file next to the .p12.'
 
@@ -165,7 +166,8 @@ function sameSerial(a = '', b = '') {
 }
 
 // The certificates in Apple of the teams whose key uno keeps, as { certificates: [{ id, serialNumber, team }], teams,
-// failed }, teams being the ids of the teams whose certificates are all there: those of a key Apple answered. A key
+// failed }, teams being the ids of the teams whose certificates are all there: those of a key Apple answered, whose
+// team is the one kept with it, or else the one of its certificates, or of its bundle ids (see api-key.mjs). A key
 // Apple does not answer, or that cannot be reached, is left out, with a warning, unless quiet, and failed is true.
 async function appleCertificates({ quiet = false } = {}) {
     const certificates = []
@@ -179,11 +181,15 @@ async function appleCertificates({ quiet = false } = {}) {
                 'GET',
                 '/certificates?limit=200&fields[certificates]=serialNumber,certificateContent',
             )
+            let own
             for (const certificate of found) {
                 const { team } = readDer(Buffer.from(certificate.attributes.certificateContent, 'base64'))
                 certificates.push({ id: certificate.id, serialNumber: certificate.attributes.serialNumber, team })
                 teams.add(team)
+                own = team
             }
+            const { teamId } = await keyWithTeam(key, { token, found: own })
+            if (teamId) teams.add(teamId)
         } catch (error) {
             if (!(error instanceof CommandError)) throw error
             failed = true

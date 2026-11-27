@@ -30,11 +30,14 @@ const ID = '3c1d2e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f'
 const TEAM = 'ABCDE12345'
 const BUNDLE = 'com.example.game'
 
+// Apple is the one of fake-apple.mjs, so that no test asks the real one.
+const FAKE_APPLE = { FAKE_APPLE: '1', NODE_OPTIONS: `--import=${join(import.meta.dirname, 'fake-apple.mjs')}` }
+
 function uno(args, { cwd = dir, env = {} } = {}) {
     const result = spawnSync(process.execPath, [UNO, 'credentials', '--platform', 'ios', ...args], {
         cwd,
         encoding: 'utf8',
-        env: { ...process.env, HOME: home, ...env },
+        env: { ...process.env, HOME: home, ...FAKE_APPLE, ...env },
     })
     const events = result.stdout
         .split('\n')
@@ -282,7 +285,10 @@ describe('uno credentials of iOS', () => {
         const info = { keyId: 'KEPT000000', issuerId: ISSUER, created: '2026-11-27T00:00:00.000Z' }
         writeFileSync(kept.replace(/\.p8$/, '.json'), JSON.stringify(info))
         assert.equal(importing(p8, '--issuer-id', ISSUER).data.code, 'credentials_exist')
-        assert.deepEqual(uno(['--type', 'api-key', '--action', 'list']).data, { apiKeys: [{ file: kept, ...info }] })
+        // Its team, which it was kept without, is found in Apple.
+        assert.deepEqual(uno(['--type', 'api-key', '--action', 'list']).data, {
+            apiKeys: [{ file: kept, ...info, teamId: TEAM }],
+        })
 
         const removing = (file) => uno(['--type', 'api-key', '--action', 'remove', '--key-path', file])
         assert.equal(removing(p8).data.arg, 'key-path')
@@ -300,10 +306,8 @@ describe('uno credentials of iOS', () => {
         const log = join(dir, 'apple.log')
         const env = {
             HOME: own,
-            FAKE_APPLE: '1',
             FAKE_APPLE_LOG: log,
             FAKE_APPLE_STATE: join(dir, 'apple.json'),
-            NODE_OPTIONS: `--import=${join(import.meta.dirname, 'fake-apple.mjs')}`,
         }
         const creating = (...args) =>
             uno(['--type', 'certificate', '--action', 'create', ...args], { env })
@@ -351,6 +355,9 @@ describe('uno credentials of iOS', () => {
         const [only] = JSON.parse(readFileSync(state, 'utf8'))
         writeFileSync(state, JSON.stringify([{ ...only, id: 'OTHER00001', attributes: { ...only.attributes, serialNumber: '01' } }]))
         assert.deepEqual(listing(), [{ sha1: created.data.sha1, certificateId: 'CERT000001', status: 'revoked' }])
+        // The team of the key is known, so one is revoked also when its team has no certificate left in Apple.
+        writeFileSync(state, '[]')
+        assert.deepEqual(listing(), [{ sha1: created.data.sha1, certificateId: 'CERT000001', status: 'revoked' }])
         // Offline, as it was last asked, without asking Apple.
         writeFileSync(log, '')
         assert.equal(
@@ -396,5 +403,20 @@ describe('uno credentials of iOS', () => {
         writeFileSync(certificates, 'not a folder')
         assert.notEqual(creating('--kind', 'distribution', '--issuer-id', FIRST).code, 0)
         assert.match(readFileSync(log, 'utf8'), /^POST \/certificates\nDELETE \/certificates\/CERT000003\n$/)
+
+        // A key imported gets the team of its bundle ids, and those kept without one got it from their certificates.
+        const THIRD = '7d1f3c2a-1b2c-4d3e-8f9a-0b1c2d3e4f5a'
+        const p8 = join(dir, 'AuthKey_KEYTHREE00.p8')
+        writeFileSync(p8, generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' }))
+        const key = uno(['--type', 'api-key', '--action', 'import', '--file', p8, '--issuer-id', THIRD], { env })
+        assert.equal(key.data.teamId, TEAM, JSON.stringify(key.data))
+        assert.deepEqual(
+            uno(['--type', 'api-key', '--action', 'list'], { env }).data.apiKeys.map(({ keyId, teamId }) => ({ keyId, teamId })),
+            [
+                { keyId: 'KEYONE0000', teamId: TEAM },
+                { keyId: 'KEYTWO0000', teamId: TEAM },
+                { keyId: 'KEYTHREE00', teamId: TEAM },
+            ],
+        )
     })
 })
