@@ -81,7 +81,28 @@ describe('eventLines', () => {
             '  line a',
             '  line b',
             '  The whole log is in xcodebuild.log.',
+            '  code  build_failed',
         ])
+    })
+
+    test('an error says the rest of its fields under it, like the stack of a bug', () => {
+        const lines = eventLines({ type: 'error', code: 'internal', message: 'boom', stack: 'Error: boom\n    at x (a.js:1:2)' })
+        assert.deepEqual(lines.map(text), ['✖ boom', '  code   internal', '  stack', '    Error: boom', '        at x (a.js:1:2)'])
+    })
+
+    test('the errors of Apple, which the message does not say, are all there', () => {
+        const lines = eventLines({
+            type: 'error',
+            code: 'processing_failed',
+            message: 'Apple did not take the build.',
+            errors: [{ code: 'ITMS-90', message: 'Bad icon' }],
+        })
+        assert.deepEqual(lines.map(text), ['✖ Apple did not take the build.', '  Bad icon (ITMS-90)', '  code  processing_failed'])
+    })
+
+    test('the output of a tool says the tool', () => {
+        const [shown] = eventLines({ type: 'output', source: 'xcodebuild', stream: 'stderr', text: 'Build succeeded' })
+        assert.equal(text(shown), 'xcodebuild Build succeeded')
     })
 
     test('a missing argument lists its options', () => {
@@ -106,10 +127,11 @@ describe('eventLines', () => {
 })
 
 describe('resultLines', () => {
-    test('a bundle lists its files with their sizes, from the folder of the project', () => {
+    test('a bundle says each platform it bundled, and under it the whole result, with sizes in KB too', () => {
         const lines = resultLines(
-            'bundle',
+            ['bundle', '--platform', 'web'],
             {
+                platform: 'web',
                 bundles: [
                     {
                         platform: 'web',
@@ -121,24 +143,80 @@ describe('resultLines', () => {
             '/game',
         )
         assert.deepEqual(lines.map(text), [
-            'web  src/main.ts',
-            '  dist/web.js    4.2 KB  2.0 KB gzip',
+            '✔ Bundled web  src/main.ts',
+            '  platform  web',
+            '  bundles',
+            '    - platform  web',
+            '      entry     /game/src/main.ts',
+            '      files',
+            '        - file  /game/dist/web.js',
+            '          size  4300  4.2 KB',
+            '          gzip  2048  2.0 KB',
         ])
     })
 
     test('uno create says the title of what it created, and where', () => {
-        const [shown] = resultLines('create', { title: 'My Game', dir: '/work/my-game', id: 'com.mycompany.mygame' }, '/work')
+        const [shown] = resultLines(['create'], { title: 'My Game', dir: '/work/my-game', id: 'com.mycompany.mygame' }, '/work')
         assert.equal(text(shown), '✔ Created My Game in my-game')
     })
 
     test('a run says how it ended', () => {
-        const [shown] = resultLines('run', { ended: 'timeout', logs: 3, errors: 1 }, '/game')
+        const [shown] = resultLines(['run'], { ended: 'timeout', logs: 3, errors: 1 }, '/game')
         assert.equal(text(shown), 'Timed out · 3 logs, 1 errors')
     })
 
-    test('a command it does not know, or a result of another shape, shows nothing', () => {
-        assert.deepEqual(resultLines('symbolicate', { lines: 2 }, '/game'), [])
-        assert.deepEqual(resultLines('bundle', { other: true }, '/game'), [])
+    test('a list of credentials says how many, and every field of each', () => {
+        const lines = resultLines(
+            ['credentials', '--platform', 'ios', '--type', 'api-key', '--action', 'list'],
+            { apiKeys: [{ file: '/k/A.p8', keyId: 'A', teamId: null, paths: ['/a', '/b'] }, { file: '/k/B.p8', keyId: 'B', teamId: 'T' }] },
+            '/game',
+        )
+        assert.deepEqual(lines.map(text), [
+            '✔ 2 App Store Connect API keys',
+            '  - file    /k/A.p8',
+            '    keyId   A',
+            '    teamId  null',
+            '    paths   /a, /b',
+            '  - file    /k/B.p8',
+            '    keyId   B',
+            '    teamId  T',
+        ])
+        assert.deepEqual(resultLines(['credentials', '--type', 'profile', '--action', 'list'], { profiles: [] }, '/').map(text), [
+            '0 provisioning profiles',
+        ])
+    })
+
+    test('the builds of App Store Connect are all there, with what Apple says of each', () => {
+        const lines = resultLines(
+            ['submit', '--platform', 'ios', '--action', 'list'],
+            { app: { name: 'Game' }, builds: [{ version: '1.0', testflight: { internal: 'IN_BETA_TESTING' }, appStore: null }] },
+            '/game',
+        )
+        assert.deepEqual(lines.map(text), [
+            '✔ 1 build of Game in App Store Connect',
+            '  app',
+            '    name  Game',
+            '  builds',
+            '    - version     1.0',
+            '      testflight',
+            '        internal  IN_BETA_TESTING',
+            '      appStore    null',
+        ])
+    })
+
+    test('devices are a line each, with all they say, and nothing more under them', () => {
+        const lines = resultLines(
+            ['devices'],
+            { devices: [{ platform: 'ios', type: 'iPhone', kind: 'simulator', os: '17.0', booted: true, udid: 'U1', name: 'iPhone 11' }] },
+            '/',
+        )
+        assert.deepEqual(lines.map(text), ['iPhone 11  ios, iPhone, simulator, 17.0, booted  U1'])
+    })
+
+    test('a command it does not know, or a result of another shape, shows the whole result', () => {
+        assert.deepEqual(resultLines(['symbolicate'], { lines: 2 }, '/game').map(text), ['lines  2'])
+        assert.deepEqual(resultLines(['bundle'], { other: true }, '/game').map(text), ['other  true'])
+        assert.deepEqual(resultLines(['run'], null, '/game'), [])
     })
 })
 

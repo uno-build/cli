@@ -111,9 +111,11 @@ export async function listIos({ 'bundle-id': bundleId, 'issuer-id': issuerId }) 
     return step('Asking App Store Connect', async () => {
         let missing
         for (const key of keys) {
-            const { result, error } = await scriptResult(BUILDS, [
-                '--p8', key.file, '--issuer-id', key.issuerId, '--key-id', key.keyId, '--bundle-id', bundleId,
-            ])
+            const { result, error } = await scriptResult(
+                BUILDS,
+                ['--p8', key.file, '--issuer-id', key.issuerId, '--key-id', key.keyId, '--bundle-id', bundleId],
+                { passOn: true },
+            )
             if (!error) return { ...result, issuerId: key.issuerId }
             const { type: _, message, ...details } = error
             if (error.code !== 'app_missing') fail(message, details)

@@ -15,7 +15,8 @@ describe('runUno', () => {
         assert.deepEqual(warnings, [])
         assert.equal(last().status, 'exited')
         assert.equal(last().text, 'uno --version')
-        assert.deepEqual(texts(last().lines), ['$ uno --version'])
+        // Its result, all of it, under it.
+        assert.deepEqual(texts(last().lines), ['$ uno --version', `version  ${data.version}`])
         assert.ok(last().ended >= last().started)
     })
 
@@ -48,11 +49,12 @@ describe('Runner', () => {
         const before = session.commands.length
         const target = await run({ key: 'a', args: ['--version'], before: [['-v']] })
         assert.equal(target.status, 'exited')
-        assert.deepEqual(texts(target.lines), ['$ uno -v', '$ uno --version', 'Exited'])
+        const version = target.commands[0].result.version
+        assert.deepEqual(texts(target.lines), ['$ uno -v', `version  ${version}`, '$ uno --version', `version  ${version}`, 'Exited'])
         const commands = session.commands.slice(before)
         assert.deepEqual(commands.map((command) => command.text), ['uno -v', 'uno --version'])
         // The same lines, not copies.
-        assert.equal(target.lines[1], commands[1].lines[0])
+        assert.equal(target.lines[2], commands[1].lines[0])
     })
 
     test('keeps what else the target is given, and the commands of its last run, in order', async () => {

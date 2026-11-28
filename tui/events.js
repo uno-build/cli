@@ -95,49 +95,68 @@ function whereText({ file, line: line_number, column }) {
     return file ? `${file}:${line_number}:${column}: ` : ""
 }
 
+// The text of an error in the list of an error event: { text } of a tool or a bundle, with where
+// it is, { message, code } of Apple, or a text.
+function errorText(error) {
+    if (typeof error !== "object" || error === null) return String(error)
+    const text = error.text ?? error.message ?? JSON.stringify(error)
+    return `${whereText(error)}${text}${error.code && error.message ? ` (${error.code})` : ""}`
+}
+
+// The fields of an error event that its lines say; the rest go under them, as they are.
+const ERROR_FIELDS = ["type", "message", "errors", "log", "output", "checks", "options", "hint"]
+
 function errorLines(event) {
     const lines = [line("error", { text: `✖ ${event.message}`, bold: true })]
-    // The first error is in the message already.
-    for (const error of (event.errors ?? []).slice(1)) lines.push(line("error", `  ${whereText(error)}${error.text}`))
+    const errors = event.errors ?? []
+    // The first error is in the message already, most of the time.
+    const said = errors.length > 0 && event.message?.includes(errors[0]?.text ?? errors[0]?.message ?? errors[0])
+    for (const error of errors.slice(said ? 1 : 0)) lines.push(line("error", `  ${errorText(error)}`))
     if (event.log) lines.push(...logLines(event.log).slice(1))
     for (const text of String(event.output ?? "").split("\n").filter(Boolean)) lines.push(line("out", muted(`  ${text}`)))
-    for (const check of (event.checks ?? []).filter((check) => !check.passed)) lines.push(line("error", `  ✖ ${check.label}`))
+    for (const check of event.checks ?? []) lines.push(line(check.passed ? "success" : "error", `  ${check.passed ? "✔" : "✖"} ${check.label}`))
     // The message of an invalid one lists them already.
     if (event.options?.length && !/\(options: /.test(event.message)) {
         lines.push(line("note", `  Options: ${event.options.map((option) => option.label ? `${option.value} (${option.label})` : option.value).join(", ")}`))
     }
     if (event.hint) lines.push(line("note", `  ${event.hint}`))
+    lines.push(...restLines(event, ERROR_FIELDS, "  "))
     return lines
 }
 
-// What a command made, in its result, as lines; by the command, the first word of its arguments,
-// with its paths from cwd, the folder it ran in. A result it does not know is left out: the runner
-// says the command exited.
+// The value of a flag in the arguments of a command, like the type of uno credentials.
+function flagOf(args, name) {
+    const index = args.indexOf(`--${name}`)
+    return index === -1 ? undefined : args[index + 1]
+}
+
+const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`
+
+// The credentials of each --type of uno credentials, as its result has them and as people name them.
+const CREDENTIALS = {
+    keystore: { key: "keystores", one: "keystore" },
+    certificate: { key: "certificates", one: "certificate" },
+    profile: { key: "profiles", one: "provisioning profile" },
+    "api-key": { key: "apiKeys", one: "App Store Connect API key" },
+}
+
+// What a command made, in its result, as the lines over it, which say it as people would: by the
+// command, the first word of its arguments, with its paths from cwd, the folder it ran in. Each
+// returns { lines, shown }, shown being the fields of the result that its lines say all of, which
+// the whole result under them leaves out (see resultLines).
 const RESULTS = {
-    create: (data, cwd) => [line("success", `✔ Created ${data.title} in ${shortPath(cwd, data.dir)}`)],
-    // Each bundle, and its files with their sizes, which line up in a column.
-    bundle: (data, cwd) => {
-        const rows = data.bundles.map((bundle) =>
-            [...(bundle.files ?? []), ...(bundle.bytecodeFiles ?? [])].map((file) => ({ ...file, name: shortPath(cwd, file.file) })),
-        )
-        const width = Math.max(0, ...rows.flat().map((file) => file.name.length)) + 2
-        return data.bundles.flatMap((bundle, index) => [
-            line("out", { text: bundle.platform, bold: true }, muted(`  ${shortPath(cwd, bundle.entry)}`)),
-            ...rows[index].map((file) =>
-                line("out", muted(`  ${file.name.padEnd(width)}${formatBytes(file.size).padStart(8)}${file.gzip ? `  ${formatBytes(file.gzip)} gzip` : ""}`)),
-            ),
-        ])
-    },
-    build: (data, cwd) => [
-        line("success", `✔ Built ${shortPath(cwd, data.ipa ?? data.app ?? data.aab ?? data.apk ?? data.dir)}`),
-        ...(data.profile ? [line("note", `  Signed with ${data.profile.name} (${data.profile.type})`)] : []),
-        ...(data.keystore ? [line("note", `  Signed with ${data.keystore}`)] : []),
-    ],
+    create: (data, cwd) => ({ lines: [line("success", `✔ Created ${data.title} in ${shortPath(cwd, data.dir)}`)] }),
+    bundle: (data, cwd) => ({
+        lines: data.bundles.map((bundle) => line("success", `✔ Bundled ${bundle.platform}`, muted(`  ${shortPath(cwd, bundle.entry)}`))),
+    }),
+    build: (data, cwd) => ({
+        lines: [line("success", `✔ Built ${shortPath(cwd, data.ipa ?? data.app ?? data.aab ?? data.apk ?? data.dir)}`)],
+    }),
     // Where the build went, and whether Apple has processed it, with --wait, or still is; or, with
     // --action list, how many builds the store has of the app.
-    submit: (data, cwd) =>
-        data.builds
-            ? [line("success", `✔ ${data.builds.length} build${data.builds.length === 1 ? "" : "s"} of ${data.app.name} in App Store Connect`)]
+    submit: (data, cwd) => ({
+        lines: data.builds
+            ? [line("success", `✔ ${plural(data.builds.length, "build")} of ${data.app.name} in App Store Connect`)]
             : [
                   line("success", `✔ Uploaded ${shortPath(cwd, data.ipa)}`, muted(`  ${data.bundleId} ${data.version} (${data.buildNumber})`)),
                   line(
@@ -147,30 +166,131 @@ const RESULTS = {
                           : `  Apple is processing it, which takes up to half an hour · delivery ${data.deliveryId ?? "unknown"}`,
                   ),
               ],
+    }),
+    // What it did, with the credentials of its --type: how many it lists, or the one it made or removed.
+    credentials: (data, _cwd, args) => {
+        const type = CREDENTIALS[flagOf(args, "type")] ?? CREDENTIALS.keystore
+        const action = flagOf(args, "action")
+        if (action === "list") {
+            const count = data[type.key].length
+            return { lines: [line(count ? "success" : "note", `${count ? "✔ " : ""}${plural(count, type.one)}`)] }
+        }
+        const done = { create: "Created", import: "Imported", remove: "Removed" }[action] ?? "Done:"
+        return { lines: [line("success", `✔ ${done} the ${type.one}`)] }
+    },
     run: (data) => {
         const how = { closed: "The app closed", stopped: "Stopped", timeout: "Timed out", error: "Stopped on an error" }
         const counts = data.logs === undefined ? "" : ` · ${data.logs} logs, ${data.errors} errors`
-        return [line("note", `${how[data.ended] ?? data.ended}${counts}`)]
+        return { lines: [line("note", `${how[data.ended] ?? data.ended}${counts}`)] }
     },
-    doctor: (data) => data.checks.map((check) => line(check.passed ? "success" : "error", `${check.passed ? "✔" : "✖"} ${check.platform}: ${check.label}`)),
-    devices: (data) =>
-        data.devices.map((device) =>
+    doctor: (data) => ({
+        lines: data.checks.map((check) => line(check.passed ? "success" : "error", `${check.passed ? "✔" : "✖"} ${check.platform}: ${check.label}`)),
+        shown: ["checks"],
+    }),
+    devices: (data) => ({
+        lines: data.devices.map((device) =>
             line(
                 "out",
                 plain(device.name),
-                muted(`  ${[device.platform, device.kind, device.os, device.booted && "booted"].filter(Boolean).join(", ")}  ${device.udid}`),
+                muted(`  ${[device.platform, device.type, device.kind, device.os, device.booted && "booted"].filter(Boolean).join(", ")}  ${device.udid}`),
             ),
         ),
+        shown: ["devices"],
+    }),
 }
 
-export function resultLines(command, data, cwd) {
-    if (!data || !RESULTS[command]) return []
-    try {
-        return RESULTS[command](data, cwd)
-    } catch {
-        // A result of another shape than this TUI knows, from another version of uno.
-        return []
+// Keys of sizes in bytes, which show in KB and MB too.
+const BYTE_KEYS = new Set(["size", "gzip", "bytes"])
+// The most a list of values takes on the line of its key, joined by commas.
+const INLINE_LIST = 72
+
+const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value)
+const keysOf = (object) => Object.keys(object).filter((key) => object[key] !== undefined)
+
+// Whether a value goes on the line of its key: a value without lines of its own, an empty list or
+// object, or a short list of values.
+function inline(value) {
+    if (typeof value === "string") return !value.includes("\n")
+    if (Array.isArray(value)) {
+        return value.length === 0 || (value.every((item) => item === null || typeof item !== "object") && value.join(", ").length <= INLINE_LIST)
     }
+    if (isObject(value)) return keysOf(value).length === 0
+    return true
+}
+
+// A value on a line: null and the empty ones in grey, a size with its KB or MB.
+function valuePieces(value, key) {
+    if (value === null) return [muted("null")]
+    if (value === "") return [muted('""')]
+    if (Array.isArray(value)) return value.length === 0 ? [muted("[]")] : [plain(value.map(String).join(", "))]
+    if (isObject(value)) return [muted("{}")]
+    if (typeof value === "number" && BYTE_KEYS.has(key)) return [plain(String(value)), muted(`  ${formatBytes(value)}`)]
+    return [plain(String(value))]
+}
+
+// A field of an object: its key, in grey, in a column as wide as the widest of the object, and its
+// value after it, or under it, one step in, when it has lines of its own. first is what goes before
+// the first line, like "- " for the first field of an item of a list, and rest before the others.
+function fieldLines(key, value, width, first, rest) {
+    if (inline(value)) return [line("out", first, muted(key.padEnd(width)), "  ", ...valuePieces(value, key))]
+    return [line("out", first, muted(key)), ...blockLines(value, `${rest}  `)]
+}
+
+// The lines of a value that has lines of its own, each after indent: a text, by its lines, a list,
+// an item a line, after "- ", and an object, a field a line (see fieldLines).
+function blockLines(value, indent) {
+    if (typeof value === "string") return value.split("\n").map((text) => line("out", indent, plain(text)))
+    if (Array.isArray(value)) return value.flatMap((item) => itemLines(item, indent))
+    if (isObject(value)) return objectLines(value, indent, indent)
+    return [line("out", indent, ...valuePieces(value))]
+}
+
+function objectLines(object, first, rest) {
+    const keys = keysOf(object)
+    const width = Math.max(0, ...keys.map((key) => key.length))
+    return keys.flatMap((key, index) => fieldLines(key, object[key], width, index === 0 ? first : rest, rest))
+}
+
+function itemLines(item, indent) {
+    const rest = `${indent}  `
+    if (isObject(item) && keysOf(item).length > 0) return objectLines(item, `${indent}- `, rest)
+    if (inline(item)) return [line("out", `${indent}- `, ...valuePieces(item))]
+    return [line("out", `${indent}-`), ...blockLines(item, rest)]
+}
+
+// The whole of a value, like the data of a result, as lines, each after indent: the log of the TUI
+// says everything a command gives, for people as much as for an agent.
+export function valueLines(value, indent = "") {
+    if (value === null || value === undefined) return []
+    return inline(value) && !isObject(value) ? [line("out", indent, ...valuePieces(value))] : blockLines(value, indent)
+}
+
+// The fields of an event but those of skip, which its lines say already, each after indent.
+function restLines(event, skip, indent) {
+    const rest = Object.fromEntries(Object.entries(event).filter(([key, value]) => !skip.includes(key) && value !== undefined))
+    return keysOf(rest).length ? objectLines(rest, indent, indent) : []
+}
+
+// The result of a command as lines: those that say what it made, for the commands it knows (see
+// RESULTS), and under them the whole of its data, but the fields they say all of; by its arguments,
+// with its paths from cwd, the folder it ran in. A result of another shape than the lines know,
+// from another version of uno, is the whole of its data alone.
+export function resultLines(args, data, cwd) {
+    if (data === null || data === undefined) return []
+    let said = { lines: [], shown: [] }
+    try {
+        if (RESULTS[args[0]]) said = { shown: [], ...RESULTS[args[0]](data, cwd, args) }
+    } catch {
+        said = { lines: [], shown: [] }
+    }
+    let rest = isObject(data) ? Object.fromEntries(Object.entries(data).filter(([key]) => !said.shown.includes(key))) : data
+    if (isObject(rest) && keysOf(rest).length === 0) return said.lines
+    // A list alone, like the credentials of a list, under the lines that say how many it has.
+    if (said.lines.length && isObject(rest) && keysOf(rest).length === 1 && Array.isArray(rest[keysOf(rest)[0]])) {
+        rest = rest[keysOf(rest)[0]]
+        if (rest.length === 0) return said.lines
+    }
+    return [...said.lines, ...valueLines(rest, said.lines.length ? "  " : "")]
 }
 
 // The lines of any event but a step, whose line the runner keeps to change it, and a result,
@@ -179,12 +299,17 @@ export function eventLines(event) {
     switch (event.type) {
         case "log":
             return logLines(event)
+        // With the tool that printed it before it, in grey.
         case "output":
-            return [line("out", event.text ?? "")]
+            return [line("out", event.source ? muted(`${event.source} `) : null, plain(event.text ?? ""))]
         case "info":
-            return [line("note", event.text ?? "")]
+            return [line("note", event.text ?? ""), ...restLines(event, ["type", "text"], "  ")]
         case "warn":
-            return [line("warn", `! ${event.text}`), ...(event.hint ? [line("note", `  ${event.hint}`)] : [])]
+            return [
+                line("warn", `! ${event.text}`),
+                ...(event.hint ? [line("note", `  ${event.hint}`)] : []),
+                ...restLines(event, ["type", "text", "hint"], "  "),
+            ]
         case "url":
             return [
                 line(

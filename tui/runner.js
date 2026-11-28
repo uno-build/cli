@@ -205,7 +205,7 @@ export class Command extends EventEmitter {
         if (event.type === "result") {
             this.result = event.data
             this.gotResult = true
-            for (const shown of resultLines(this.args[0], event.data, this.cwd)) this.#add(shown)
+            for (const shown of resultLines(this.args, event.data, this.cwd)) this.#add(shown)
             return
         }
         if (event.type === "error") this.error = event
