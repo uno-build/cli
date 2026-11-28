@@ -15,7 +15,7 @@ import { Rule, VerticalRule } from "./Rule.jsx"
 
 // The rows of the bar: a line, and the command.
 export const BAR_ROWS = 2
-// How long a command that ended well keeps its colour in the bar, before it goes grey.
+// How long a command that ended well keeps its colour in the list, before it goes grey.
 const FRESH_FOR = 4000
 const WHEEL_STEP = 3
 
@@ -50,14 +50,15 @@ function statusOf(command) {
     }
 }
 
-// What goes before a command: while it runs, an orange dot, or a spinner with spin, which only the
-// bar has; ✔ once it ended well, in green while fresh, ✖ when it failed, and a grey dot once
-// stopped, like the marks of the steps in a log.
-function Mark({ command, fresh = false, spin = false }) {
-    if (command.running) return spin ? <Spinner color={theme.highlight} /> : <Text color={theme.highlight}>•</Text>
-    if (command.status === "exited") return <Text color={fresh ? theme.status.success : theme.text.tertiary}>✔</Text>
-    if (command.status === "failed") return <Text color={theme.status.danger}>✖</Text>
-    return <Text color={theme.text.disabled}>•</Text>
+// What goes before a command: while it runs, an orange dot; ✔ once it ended well, in green while
+// fresh, ✖ when it failed, and a grey dot once stopped, like the marks of the steps in a log.
+// bar: as the bar has it, with a spinner while it runs, and all in grey, not to draw the eye.
+function Mark({ command, fresh = false, bar = false }) {
+    const color = (own) => (bar ? theme.text.tertiary : own)
+    if (command.running) return bar ? <Spinner color={color()} /> : <Text color={theme.highlight}>•</Text>
+    if (command.status === "exited") return <Text color={color(fresh ? theme.status.success : theme.text.tertiary)}>✔</Text>
+    if (command.status === "failed") return <Text color={color(theme.status.danger)}>✖</Text>
+    return <Text color={color(theme.text.disabled)}>•</Text>
 }
 
 // The bar at the bottom of the TUI, under a line: the command that goes on, as it was run (see
@@ -78,18 +79,11 @@ export function CommandBar({ open, onToggle, inert = false }) {
     const [hovered, setHovered] = useState(false)
     const [, setTick] = useState(0)
 
-    const fresh = shown?.status === "exited" && Date.now() - shown.ended < FRESH_FOR
-    // It counts every second while the command runs, and goes grey once it is no longer fresh.
+    // It counts every second while the command runs.
     useEffect(() => {
-        const rerender = () => setTick((tick) => tick + 1)
-        if (shown?.running) {
-            const timer = setInterval(rerender, 1000)
-            return () => clearInterval(timer)
-        }
-        if (fresh) {
-            const timer = setTimeout(rerender, FRESH_FOR - (Date.now() - shown.ended))
-            return () => clearTimeout(timer)
-        }
+        if (!shown?.running) return
+        const timer = setInterval(() => setTick((tick) => tick + 1), 1000)
+        return () => clearInterval(timer)
     }, [shown, shown?.status])
 
     useInput(
@@ -114,15 +108,15 @@ export function CommandBar({ open, onToggle, inert = false }) {
     })
 
     const status = shown && statusOf(shown)
-    const textColor = !shown ? theme.text.disabled : shown.running ? theme.text.primary : fresh || shown.status === "failed" ? theme.text.secondary : theme.text.tertiary
     return (
         <Box flexDirection="column" flexShrink={0}>
             <Rule marginX={1} />
             <Box ref={ref} height={1} paddingX={2} gap={2} justifyContent="space-between">
                 <Box flexGrow={1} flexShrink={1} flexBasis={0} gap={1} overflow="hidden">
-                    {shown && <Mark command={shown} fresh={fresh} spin />}
+                    {shown && <Mark command={shown} bar />}
                     <Box flexGrow={1} flexShrink={1} flexBasis={0} overflow="hidden">
-                        <Text color={textColor} wrap="truncate-end">
+                        {/* In grey, like its mark, not to draw the eye from the screen above. */}
+                        <Text color={theme.text.tertiary} wrap="truncate-end">
                             {shown ? shown.text : "No commands run yet"}
                         </Text>
                     </Box>

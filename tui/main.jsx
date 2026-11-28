@@ -1188,8 +1188,11 @@ const app = render(
     <MouseContext.Provider value={mouse.events}>
         <App />
     </MouseContext.Provider>,
-    // Ctrl+C quits through the App, which stops what runs first.
-    { alternateScreen: true, stdin: mouse.stdin, exitOnCtrlC: false },
+    // Ctrl+C quits through the App, which stops what runs first. Each frame writes only the lines
+    // that changed: rewriting the whole screen, as Ink does by default, erases it first, and a
+    // terminal without synchronized output, like Terminal.app, shows it blank for a moment, which
+    // with a spinner going, many times a second, flickers.
+    { alternateScreen: true, stdin: mouse.stdin, exitOnCtrlC: false, incrementalRendering: true },
 )
 mouse.enable()
 app.waitUntilExit().finally(mouse.disable)

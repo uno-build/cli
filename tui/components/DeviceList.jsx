@@ -10,7 +10,7 @@ import { Button } from "./Button.jsx"
 // and the action it shows: stop while it runs, start once stopped or exited, and retry once
 // failed. Stopping has none. spin: a spinner in place of the dot, while it runs.
 export const STATUS = {
-    running: { dot: theme.status.success, spin: true, word: "Running", color: theme.status.success, action: "stop", label: "Stop" },
+    running: { dot: theme.highlight, spin: true, word: "Running", color: theme.highlight, action: "stop", label: "Stop" },
     stopping: { dot: theme.highlight, word: "Stopping…", color: theme.highlight },
     stopped: { dot: theme.text.disabled, word: "Stopped", color: theme.text.tertiary, action: "start", label: "Start" },
     exited: { dot: theme.text.disabled, word: "Exited", color: theme.text.tertiary, action: "start", label: "Start" },
@@ -22,7 +22,7 @@ export const STATUS = {
 // action is cancel, while it builds.
 const ENDED = { action: undefined, label: undefined }
 export const BUILD_STATUS = {
-    running: { ...STATUS.running, dot: theme.highlight, word: "Building…", color: theme.highlight, label: "Cancel" },
+    running: { ...STATUS.running, word: "Building…", label: "Cancel" },
     stopping: { ...STATUS.stopping, word: "Cancelling…" },
     stopped: { ...STATUS.stopped, ...ENDED, word: "Cancelled" },
     exited: { ...STATUS.exited, ...ENDED, dot: theme.status.success, word: "Built", color: theme.status.success, timed: true },
@@ -44,14 +44,28 @@ export const BUILD_STATUS = {
 // The detail of a target with a capital, like the device kind of uno devices: simulator → Simulator.
 const capitalized = (text = "") => text.charAt(0).toUpperCase() + text.slice(1)
 
-// An arc that goes round, in place of the dot of what runs. Menlo has these glyphs; Monaco does not,
-// and takes them from a fallback font.
-const SPINNER = ["◜", "◠", "◝", "◞", "◡", "◟"]
+// The dots of a braille cell that go round, in place of the dot of what runs. Menlo has these
+// glyphs; Monaco does not, and takes them from a fallback font.
+// Every spinner turns with one clock, together, so that they all take one frame, not one each.
+const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+const spinners = new Set()
+let spinnerFrame = 0
+let spinnerTimer = null
 export function Spinner({ color }) {
-    const [frame, setFrame] = useState(0)
+    const [frame, setFrame] = useState(spinnerFrame)
     useEffect(() => {
-        const timer = setInterval(() => setFrame((frame) => (frame + 1) % SPINNER.length), 100)
-        return () => clearInterval(timer)
+        spinners.add(setFrame)
+        spinnerTimer ??= setInterval(() => {
+            spinnerFrame = (spinnerFrame + 1) % SPINNER.length
+            for (const set of spinners) set(spinnerFrame)
+        }, 80)
+        return () => {
+            spinners.delete(setFrame)
+            if (spinners.size === 0) {
+                clearInterval(spinnerTimer)
+                spinnerTimer = null
+            }
+        }
     }, [])
     return <Text color={color}>{SPINNER[frame]}</Text>
 }
