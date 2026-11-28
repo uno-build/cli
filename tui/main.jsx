@@ -6,7 +6,7 @@
 //   node --import ./tui/jsx.js tui/main.jsx [project folder]
 //   npm run tui -- <project folder>      (the folder npm runs in, without one)
 import { existsSync, statSync } from 'node:fs'
-import { basename, join, resolve } from 'node:path'
+import { basename, join, relative, resolve } from 'node:path'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
     Box,
@@ -27,6 +27,7 @@ import { ARGS as RUN_ARGS, findDevice, setDevices } from '../commands/run/args.m
 import { Button } from './components/Button.jsx'
 import { CredentialsTab } from './components/CredentialsTab.jsx'
 import { BuildTable } from './components/BuildTable.jsx'
+import { SubmitTable } from './components/SubmitTable.jsx'
 import { DeviceList } from './components/DeviceList.jsx'
 import { Image } from './components/Image.jsx'
 import { LogView } from './components/LogView.jsx'
@@ -42,7 +43,7 @@ import { FocusVisibility } from './focus.js'
 import { MouseContext, createMouseInput } from './mouse.js'
 import { toOptions } from '../lib/args.js'
 import { savedCertificates, savedKeystore, savedProfile } from '../lib/credentials.js'
-import { DISTRIBUTIONS, IDENTITY_KINDS, projectIpa } from '../lib/apple.js'
+import { DISTRIBUTIONS, IDENTITY_KINDS } from '../lib/apple.js'
 import {
     forgetRecent,
     projectConfig,
@@ -63,14 +64,15 @@ const CLOUD_ICON = new URL('./assets/cloud.png', import.meta.url)
 
 const isProject = (dir) => existsSync(join(dir, 'uno.config.json'))
 
-// How many apps and builds, as words: 1 app, 2 apps and 1 build.
-const countText = ({ apps, builds }) =>
-    [
+// How many apps, builds and uploads, as words: 1 app, 2 apps and 1 build, 1 app, 1 build and 1 upload.
+const countText = ({ apps, builds, uploads }) => {
+    const words = [
         apps && `${apps} app${apps === 1 ? '' : 's'}`,
         builds && `${builds} build${builds === 1 ? '' : 's'}`,
-    ]
-        .filter(Boolean)
-        .join(' and ')
+        uploads && `${uploads} upload${uploads === 1 ? '' : 's'}`,
+    ].filter(Boolean)
+    return words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words.join('')
+}
 
 // What the questions of uno run need before they are asked: the devices of the platform, looked up
 // without blocking the TUI, as they take about a second, and each time the dialog opens, so that a
@@ -108,6 +110,8 @@ function runTarget({ platform, device, team }) {
 // before it, also of the same options: it is not run again. type is what it builds, as the table of
 // the builds shows it: for iOS, the distribution, and for Android, the format, not how it is signed,
 // which its command says, nor that it is a release build, which every build of the TUI is, signed.
+// store is the platform of a build that goes to a store, which the tab of Submit has (see
+// SubmitTable): one for the App Store on iOS, and an AAB on Android, which the TUI always signs.
 const PLATFORM_NAMES = { ios: 'iOS', android: 'Android', web: 'Web' }
 const DISTRIBUTION_NAMES = {
     development: 'Development',
@@ -135,7 +139,7 @@ const SECRETS = {
 // them: the keystore of Android, or the provisioning profile of iOS, and the certificate it includes
 // when uno keeps none of its kind. What is imported, and the team key that creates the certificate,
 // are arguments of uno credentials, not of uno build.
-const CREDENTIALS_ONLY = ['profile-file', 'issuer-id', 'upload']
+const CREDENTIALS_ONLY = ['profile-file', 'issuer-id']
 function buildTarget(asked) {
     const { platform, ...given } = asked
     const making = given.signing === 'create' || given.signing === 'import'
@@ -156,12 +160,15 @@ function buildTarget(asked) {
             .map(([name, variable]) => [variable, answers[name]]),
     )
     const type = buildDetail({ platform, ...answers })
-    const detail = `${type}${given.upload ? ', to TestFlight' : ''}`
+    const store =
+        (platform === 'ios' && given.distribution === 'app-store') ||
+        (platform === 'android' && given.format === 'aab')
     return {
-        key: `${platform}:${detail}:${Date.now()}`,
+        key: `${platform}:${type}:${Date.now()}`,
         label: PLATFORM_NAMES[platform],
-        detail,
+        detail: type,
         type,
+        store: store ? platform : undefined,
         args: ['build', '--platform', platform, ...buildFlags(flags)],
         env: Object.keys(env).length > 0 ? env : undefined,
         before:
@@ -172,30 +179,7 @@ function buildTarget(asked) {
                   : given.signing === 'import'
                     ? [[...ANDROID_KEYSTORE, 'import', '--file', resolve(given.keystore)]]
                     : [],
-        // The .ipa, once built, goes to App Store Connect, and the log follows it to TestFlight.
-        after: given.upload
-            ? [['upload', '--platform', 'ios', '--file', projectIpa(), '--wait']]
-            : [],
     }
-}
-
-// Whether to upload an iOS build for the App Store to App Store Connect once built, for TestFlight:
-// asked when uno keeps a team key, which uploads it; No by default, since a build number goes once.
-const UPLOAD_ARG = {
-    badge: 'upload',
-    description: 'Then upload it to App Store Connect?',
-    type: 'boolean',
-    options: [
-        { value: false, label: 'No', hint: '(only build it)' },
-        { value: true, label: 'Yes', hint: '(and wait until Apple has processed it)' },
-    ],
-    default: false,
-    ask: () => apiKeyOptions().length > 0,
-    when: (args) =>
-        args.platform === 'ios' &&
-        args.target === 'device' &&
-        args.distribution === 'app-store' &&
-        Boolean(projectIpa()),
 }
 
 // What uno credentials does before an iOS build of a project without a profile for its
@@ -496,7 +480,6 @@ const BUILD_DIALOG_ARGS = Object.fromEntries(
         signing: SIGNING_ARG,
         'certificate-path': CERTIFICATE_ARG,
         keystore: KEYSTORE_ARG,
-        upload: UPLOAD_ARG,
     }).flatMap(([name, arg]) => [[name, arg], ...(AFTER[name] ?? [])]),
 )
 
@@ -616,7 +599,7 @@ function App() {
 
 // The header of both screens, like that of pine, in rows with a line under each: the project, its
 // name, in white, and the path of its folder, in grey, on the left, and Account on the right, which
-// opens the screen of the account; and then its tabs, run and build. Without a project, the first
+// opens the screen of the account; and then its tabs, run, build and submit. Without a project, the first
 // row says on the left that the folder has no uno.config.json, in a quiet grey; there is no second. The
 // path takes what the rest leaves, losing its start when that is not enough (see PathLabel).
 // path, name: the folder and the name of the project, when one is open.
@@ -685,6 +668,12 @@ function Header({ path, name, note, tab, onTab, onAccount, inert = false }) {
                         label="Build"
                         active={tab === 'build'}
                         onSelect={() => onTab('build')}
+                        inert={inert}
+                    />
+                    <Tab
+                        label="Submit"
+                        active={tab === 'submit'}
+                        onSelect={() => onTab('submit')}
                         inert={inert}
                     />
                     {/* Cloud is hidden until there is something in it: its tab, which shows
@@ -867,21 +856,26 @@ function NoProjectScreen({
     )
 }
 
-// A project, with a tab for what it runs and one for what it builds. Run has a list on the left,
-// with + run under it, and the log of the one selected on the right; build, a table of the builds
-// (see BuildTable), whose logs open in the panel of the session. onLogs(id): opens that panel on a
-// command.
+// A project, with a tab for what it runs, one for what it builds and one for what goes to the stores.
+// Run has a list on the left, with + run under it, and the log of the one selected on the right;
+// build, a table of the builds (see BuildTable), and submit, one of the builds that go to a store,
+// which it uploads (see SubmitTable), whose logs open in the panel of the session. onLogs(id): opens
+// that panel on a command. onAccount: opens the screen of the account, which Submit opens too for a
+// team key.
 function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, onAccount, onModal, onLogs }) {
     const { focus } = useFocusManager()
     const runner = useMemo(() => new Runner(dir), [dir])
     const builder = useMemo(() => new Runner(dir), [dir])
+    const submitter = useMemo(() => new Runner(dir), [dir])
     // That of uno.config.json, or the folder for a project without one, created before.
     const name = useMemo(() => projectName(dir) ?? basename(dir), [dir])
     const targets = useTargets(runner)
     const builds = useTargets(builder)
+    const submits = useTargets(submitter)
     const [tab, setTab] = useState('run')
     const [selected, setSelected] = useState(null)
     const [selectedBuild, setSelectedBuild] = useState(null)
+    const [selectedSubmit, setSelectedSubmit] = useState(null)
     // The dialog open: null, "run" or "build".
     const [dialog, setDialog] = useState(null)
     const inert = dialog !== null || quitting || covered
@@ -890,14 +884,19 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
         onModal?.(dialog !== null)
     }, [dialog])
 
-    const counts = () => ({ apps: runner.active.length, builds: builder.active.length })
+    const counts = () => ({
+        apps: runner.active.length,
+        builds: builder.active.length,
+        uploads: submitter.active.length,
+    })
 
     // The log shows the target selected, or else the last one run, and so for builds.
     const current = targets.find((target) => target.key === selected) ?? targets.at(-1)
     // One build at a time: iOS and Android bundle the same native bundle, in dist/.
     const building = builder.active.length > 0
 
-    // Back from a dialog, and on a tab, the focus goes to + run or + build.
+    // Back from a dialog, and on a tab, the focus goes to + run, + build, or the table of submit
+    // when it has anything.
     useEffect(() => {
         if (!dialog && !covered) focus(tab)
     }, [dialog, covered, tab])
@@ -917,6 +916,23 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
         setSelectedBuild(build.key)
     }
 
+    // A build that goes to a store, uploaded with uno upload: an .ipa to App Store Connect, followed
+    // until it is in TestFlight. One upload of each platform at a time, which the target of the
+    // platform is, with the file it takes and when it was written, so that the table knows it is
+    // the upload of that build (see SubmitTable).
+    const submit = ({ platform, file, mtime }) => {
+        if (submitter.targets.get(platform)?.command) return
+        submitter.start({
+            key: platform,
+            label: PLATFORM_NAMES[platform],
+            detail: 'App Store',
+            args: ['upload', '--platform', platform, '--file', relative(dir, file), '--wait'],
+            file,
+            mtime,
+        })
+        setSelectedSubmit(platform)
+    }
+
     const stoppingCounts = counts()
     return (
         <Box width={columns} height={rows} flexDirection="column" backgroundColor={theme.bg.page}>
@@ -925,7 +941,7 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
                 name={name}
                 note={
                     quitting
-                        ? stoppingCounts.apps + stoppingCounts.builds
+                        ? stoppingCounts.apps + stoppingCounts.builds + stoppingCounts.uploads
                             ? `Stopping ${countText(stoppingCounts)}…`
                             : 'Closing…'
                         : null
@@ -980,7 +996,7 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
                         flexGrow={1}
                     />
                 </Box>
-            ) : (
+            ) : tab === 'build' ? (
                 <BuildTable
                     builds={builds}
                     dir={dir}
@@ -990,6 +1006,19 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
                     onCancel={(key) => builder.stop(key)}
                     onLogs={onLogs}
                     onNew={() => setDialog('build')}
+                    inert={inert}
+                />
+            ) : (
+                <SubmitTable
+                    dir={dir}
+                    builds={builds}
+                    submits={submits}
+                    selected={selectedSubmit}
+                    onSelect={setSelectedSubmit}
+                    onSubmit={submit}
+                    onCancel={(key) => submitter.stop(key)}
+                    onLogs={onLogs}
+                    onAccount={onAccount}
                     inert={inert}
                 />
             )}
