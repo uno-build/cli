@@ -36,7 +36,7 @@ import { QuestionsDialog } from './components/QuestionsDialog.jsx'
 import { RecentList, recentListFits, recentListHeight } from './components/RecentList.jsx'
 import { Rule, VerticalRule } from './components/Rule.jsx'
 import { BAR_ROWS, CommandBar, SessionPanel, panelHeight } from './components/Session.jsx'
-import { Tab } from './components/Tab.jsx'
+import { Tab, Tabs } from './components/Tab.jsx'
 import { FocusVisibility } from './focus.js'
 import { MouseContext, createMouseInput } from './mouse.js'
 import { toOptions } from '../lib/args.js'
@@ -606,7 +606,7 @@ function App() {
 // The header of both screens, like that of pine, in rows with a line under each: the project, its
 // name, in white, and the path of its folder, in grey, on the left, and Account on the right, which
 // opens the screen of the account; and then its tabs, run and build. Without a project, the first
-// row says on the left that the folder has no uno.config.json, in yellow; there is no second. The
+// row says on the left that the folder has no uno.config.json, in a quiet grey; there is no second. The
 // path takes what the rest leaves, losing its start when that is not enough (see PathLabel).
 // path, name: the folder and the name of the project, when one is open.
 // note: what goes on, like Stopping 1 app…, in the place of Account.
@@ -626,7 +626,7 @@ function Header({ path, name, note, tab, onTab, onAccount, inert = false }) {
             <Box height={1} paddingX={2} justifyContent="space-between" gap={2}>
                 <Box ref={leftRef} flexGrow={1} flexShrink={1} flexBasis={0} overflow="hidden">
                     {!onTab && (
-                        <Text color={theme.status.warning} wrap="truncate-end">
+                        <Text color={theme.text.tertiary} wrap="truncate-end">
                             No uno.config.json in this folder
                         </Text>
                     )}
@@ -663,7 +663,7 @@ function Header({ path, name, note, tab, onTab, onAccount, inert = false }) {
             {onTab && (
                 // A column less on the left: the space before the label of each tab keeps run in
                 // line with the name.
-                <Box height={1} paddingLeft={1} paddingRight={2} gap={1}>
+                <Tabs>
                     <Tab
                         label="Run"
                         active={tab === 'run'}
@@ -678,7 +678,7 @@ function Header({ path, name, note, tab, onTab, onAccount, inert = false }) {
                     />
                     {/* Cloud is hidden until there is something in it: its tab, which shows
                         <ComingSoon title="Cloud" icon={CLOUD_ICON} />. */}
-                </Box>
+                </Tabs>
             )}
             {onTab && <Rule marginX={1} />}
         </Box>
@@ -1098,7 +1098,7 @@ function AccountScreen({ dir, width: columns, height: rows, quitting, covered, o
                     )}
                 </Box>
                 <Rule marginX={1} />
-                <Box height={1} paddingLeft={1} paddingRight={2} gap={1}>
+                <Tabs>
                     {ACCOUNT_TABS.map((one) => (
                         <Tab
                             key={one.value}
@@ -1108,7 +1108,7 @@ function AccountScreen({ dir, width: columns, height: rows, quitting, covered, o
                             inert={inert}
                         />
                     ))}
-                </Box>
+                </Tabs>
                 <Rule marginX={1} />
             </Box>
             {tab === 'credentials' ? (

@@ -1,15 +1,37 @@
-import { useId, useRef, useState } from "react"
+import { Children, useId, useRef, useState } from "react"
 import { Box, Text, useFocus, useFocusManager, useInput } from "ink"
 import { useFocusVisible } from "../focus.js"
 import { isInside, useMouse } from "../mouse.js"
 import { palette, theme } from "../theme.js"
 
-// A tab of the header, one row high like the tabs of pine: its label with a space on each side.
-// The active one is the brand fill with a dark label (--brand-solid / --brand-on-solid, never
-// white on #8080FD), the others are grey, and the colours belong to the mouse: it lightens on
-// hover. A row has no room for the dashed box of the focus, so the focus underlines the label
-// instead, once a key is pressed (see focus.js). A click selects it, and so do Enter and Space
-// with focus (Tab). inert: it takes no focus, keys nor clicks.
+// A row of tabs, one row high, with a • between each two, in the grey of what is quiet. The space
+// on the left keeps the label of the first in line with what is over it. Where the row does not
+// fit, the spaces around each • go first, never the • itself.
+export function Tabs({ children, ...box }) {
+    const tabs = Children.toArray(children)
+    return (
+        <Box height={1} flexShrink={0} paddingLeft={1} paddingRight={2} {...box}>
+            {tabs.flatMap((tab, index) =>
+                index === 0
+                    ? [tab]
+                    : [
+                          <Box key={`before-${index}`} width={1} flexShrink={1} />,
+                          <Box key={`between-${index}`} flexShrink={0}>
+                              <Text color={theme.text.disabled}>•</Text>
+                          </Box>,
+                          <Box key={`after-${index}`} width={1} flexShrink={1} />,
+                          tab,
+                      ],
+            )}
+        </Box>
+    )
+}
+
+// A tab, in a row of Tabs: its label with a space on each side, and no background. The active one
+// is bold, in the colour of the brand, the others are grey, and white under the pointer. A row has
+// no room for the dashed box of the focus, so the focus underlines the label instead, once a key
+// is pressed (see focus.js). A click selects it, and so do Enter and Space with focus (Tab).
+// inert: it takes no focus, keys nor clicks.
 // disabled: inert, and in the grey of what cannot be used, for a screen where it means nothing.
 export function Tab({ label, active, onSelect, inert: inertGiven = false, disabled = false }) {
     const inert = inertGiven || disabled
@@ -41,14 +63,18 @@ export function Tab({ label, active, onSelect, inert: inertGiven = false, disabl
         }
     })
 
-    const look = disabled
-        ? { fg: theme.text.disabled }
+    const color = disabled
+        ? theme.text.disabled
         : active
-          ? { bg: hovered ? theme.brand.solidHover : theme.brand.solid, fg: theme.brand.onSolid }
-          : { bg: hovered ? palette.ink[700] : undefined, fg: hovered ? theme.text.primary : theme.text.tertiary }
+          ? hovered
+              ? palette.brand[300]
+              : theme.brand.text
+          : hovered
+            ? theme.text.primary
+            : theme.text.tertiary
     return (
-        <Box ref={ref} flexShrink={0} backgroundColor={look.bg}>
-            <Text color={look.fg} bold={active && !disabled}>
+        <Box ref={ref} flexShrink={0}>
+            <Text color={color} bold={active && !disabled}>
                 {" "}
                 <Text underline={showsFocus}>{label}</Text>{" "}
             </Text>

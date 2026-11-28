@@ -19,7 +19,7 @@ import { PathLabel } from './PathLabel.jsx'
 import { QuestionsDialog } from './QuestionsDialog.jsx'
 import { Rule } from './Rule.jsx'
 import { SelectableText } from './SelectableText.jsx'
-import { Tab } from './Tab.jsx'
+import { Tab, Tabs } from './Tab.jsx'
 import { Table } from './Table.jsx'
 
 const KEYSTORE = ['credentials', '--platform', 'android', '--type', 'keystore']
@@ -207,7 +207,7 @@ export function CredentialsTab({ dir, inert = false, onModal }) {
     const [platform, setPlatform] = useState('ios')
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" overflow="hidden">
-            <Box height={1} flexShrink={0} paddingLeft={1} paddingRight={2} gap={1}>
+            <Tabs>
                 <Tab
                     label="iOS"
                     active={platform === 'ios'}
@@ -220,7 +220,7 @@ export function CredentialsTab({ dir, inert = false, onModal }) {
                     onSelect={() => setPlatform('android')}
                     inert={inert}
                 />
-            </Box>
+            </Tabs>
             <Rule marginX={1} />
             {platform === 'android' ? (
                 <Android dir={dir} inert={inert} onModal={onModal} />
@@ -251,7 +251,7 @@ function Sections({ sections, inert }) {
     }, [copied])
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" overflow="hidden">
-            <Box height={1} flexShrink={0} paddingLeft={1} paddingRight={2} gap={1}>
+            <Tabs>
                 {sections.map((section) => (
                     <Tab
                         key={section.id}
@@ -261,7 +261,7 @@ function Sections({ sections, inert }) {
                         inert={inert}
                     />
                 ))}
-            </Box>
+            </Tabs>
             <Rule marginX={1} />
             <Box
                 flexGrow={1}
