@@ -137,14 +137,15 @@ function rowOf(build, dir) {
 // started and how long it took, or has run; the second, the file it made, relative to the project,
 // as a link that shows it (see PathLink), with its size, or the step it is on, why it failed, in
 // red, or the step it was on when cancelled, and on its right Log, and Cancel while it builds
-// (see actionsOf), which every build shows, and Tab reaches on the chosen one. With less room, it
-// leaves out when they started, and then their version. The chosen one, the newest until another
-// is, has a raised background, which takes the brand tint while the table has the focus and a key
-// was pressed (see focus.js); the one under the pointer lightens. A click chooses one, and so do
-// ↑ ↓ with the focus; the wheel scrolls. A drag over the cells selects them and copies them, as in
-// the tables of credentials (see Table), which the bar at the bottom says (see clipboard.js). With
-// none yet, it says how to make one. It takes no more rows than its builds do, with + Build right
-// under it, and scrolls once they do not fit. + Build waits while one builds.
+// (see actionsOf), which every build shows and takes clicks. With less room, it leaves out when they
+// started, and then their version. The keys choose a build, for Tab to reach its actions: ↑ ↓ with
+// the focus, from the newest, until another is chosen, which has the brand tint while the table or
+// its actions have the focus and a key was pressed (see focus.js). The mouse chooses none, nor
+// lightens the one under it, since every build shows its actions. The wheel scrolls, and a drag
+// over the cells selects them and copies them, as in the tables of credentials (see Table), which
+// the bar at the bottom says (see clipboard.js). With none yet, it says how to make one. It takes
+// no more rows than its builds do, with + Build right under it, and scrolls once they do not fit.
+// + Build waits while one builds.
 // builds: the targets of the builder (see Runner), oldest first, with the type that buildTarget
 // gives them. onCancel(key): cancels a build. onLogs(id): opens the panel of the session on a
 // command. onNew: opens the dialog of + Build. inert: no focus, keys nor clicks.
@@ -219,19 +220,17 @@ function layoutOf(width) {
 // that of the actions of the chosen build, are its own, kept here instead of in each button, like
 // the Stop of DeviceList: Ink goes through what takes focus in the order it showed up, so a button
 // that shows when another build is chosen would come last. With the focus, Enter or Space press the
-// action. The actions of the others take clicks only. With no builds it takes no focus. A drag over the cells selects them, from the one it
-// starts in to the one under the pointer, like a spreadsheet does, and copies them when the button
-// is released, as Table does: a tab between the cells of a row, and a row a line. The second row of
-// a build is one cell under all the columns, which copies the whole path of the file it made.
+// action. The actions of the others take clicks only. With no builds it takes no focus. A drag over
+// the cells selects them, from the one it starts in to the one under the pointer, like a
+// spreadsheet does, and copies them when the button is released, as Table does: a tab between the
+// cells of a row, and a row a line. The second row of a build is one cell under all the columns,
+// which copies the whole path of the file it made.
 function BuildList({ builds, dir, current, width, fits, onSelect, onCancel, onLogs, inert }) {
     const id = useId()
     const { focus } = useFocusManager()
     const { isFocused } = useFocus({ id, isActive: !inert && builds.length > 0 })
     const focusVisible = useFocusVisible()
-    const showsFocus = isFocused && focusVisible
     const viewportRef = useRef(null)
-    const rowRefs = useRef(new Map())
-    const [hovered, setHovered] = useState(null)
     const [offset, setOffset] = useState(0)
     const layout = layoutOf(width)
     const cells = useRef(new Map())
@@ -250,6 +249,8 @@ function BuildList({ builds, dir, current, width, fits, onSelect, onCancel, onLo
         useFocus({ id: `${id}:action:${index}`, isActive: !inert && index < actions.length }),
     )
     const focusedAction = slots.findIndex((slot) => slot.isFocused)
+    // The focus of the keys in the table, on the list or on the actions of the chosen build.
+    const showsFocus = (isFocused || focusedAction >= 0) && focusVisible
 
     // An action that goes away, like Cancel once the build ends, leaves its focus to the list.
     useEffect(() => {
@@ -283,7 +284,6 @@ function BuildList({ builds, dir, current, width, fits, onSelect, onCancel, onLo
         { isActive: focusedAction >= 0 && focusedAction < actions.length && !inert },
     )
 
-    const at = (event) => [...rowRefs.current].find(([, node]) => isInside({ current: node }, event))?.[0] ?? null
 
     // The cell under the pointer, as { row, from, to, value } (see cellRef).
     const cellAt = ({ x, y }) => {
@@ -295,22 +295,11 @@ function BuildList({ builds, dir, current, width, fits, onSelect, onCancel, onLo
     }
 
     useMouse((event) => {
-        if (inert) {
-            if (hovered) setHovered(null)
-            return
-        }
-        if (event.type === "move") {
-            const key = at(event)
-            if (key !== hovered) setHovered(key)
-        } else if (event.type === "down" && event.button === "left") {
+        if (inert) return
+        if (event.type === "down" && event.button === "left") {
             setSelection(null)
             const cell = cellAt(event)
             drag.current = cell && { anchor: cell, head: cell, moved: false }
-            const key = at(event)
-            if (key === null) return
-            onSelect(key)
-            // A click on an action presses it, and leaves the focus where it was.
-            if (focusedAction < 0) focus(id)
         } else if (event.type === "drag" && drag.current) {
             const cell = cellAt(event)
             if (!cell) return
@@ -356,20 +345,12 @@ function BuildList({ builds, dir, current, width, fits, onSelect, onCancel, onLo
                         // Its two rows in the grid of the selection.
                         const first = (top + shown) * 2
                         const second = { row: first + 1, from: 0, to: COLUMNS.length - 1, value: row.second.file ?? row.second.text }
-                        const background = isCurrent
-                            ? showsFocus
-                                ? palette.brand[950]
-                                : theme.bg.overlay
-                            : hovered === build.key
-                              ? theme.bg.raised
-                              : undefined
                         return (
                             <Box
                                 key={build.key}
-                                ref={(node) => (node ? rowRefs.current.set(build.key, node) : rowRefs.current.delete(build.key))}
                                 flexDirection="column"
                                 flexShrink={0}
-                                backgroundColor={background}
+                                backgroundColor={isCurrent && showsFocus ? palette.brand[950] : undefined}
                             >
                                 <Columns
                                     layout={layout}
