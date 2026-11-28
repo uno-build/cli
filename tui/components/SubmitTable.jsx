@@ -18,21 +18,24 @@ import { Tab, Tabs } from "./Tab.jsx"
 // build number, which the store takes once for each version, aligned to its right, like the
 // actions under it, as the time of a build is (see BuildTable). The platform is the tab it is in,
 // which says the store too. The title of the status says which table it is: the build of the
-// session, pending, and the builds that App Store Connect has, under it.
+// session, pending, and the builds that App Store Connect has, under it. The last column, with no
+// title, has the action of a pending build, like Submit, and is in both, empty in the second, so
+// that the version and the build number of both are in line.
 const NUMBERS = [
     { name: "version", title: "VERSION", width: 14 },
     { name: "build", title: "BUILD", width: 9, right: true },
+    { name: "action", title: "", width: 10, right: true },
 ]
 const PENDING_COLUMNS = [{ name: "status", title: "PENDING", width: 15 }, ...NUMBERS]
 const UPLOADED_COLUMNS = [{ name: "status", title: "IN APP STORE CONNECT", width: 22 }, ...NUMBERS]
-// The tabs of the platforms, in their order.
+// The tabs of the platforms, in their order, by their store.
 const PLATFORMS = [
-    { value: "ios", label: "iOS" },
-    { value: "android", label: "Android" },
+    { value: "ios", label: "App Store (iOS)" },
+    { value: "android", label: "Play Store (Android)" },
 ]
-// The actions of one, on the right of its second row, in the order of Tab, after the link of its
-// file, which is on the left of it (see actionsOf).
-const ACTIONS = ["reveal", "submit", "key", "cancel", "log"]
+// The actions of a pending build, in the order of Tab: the one of its column, the link of its file,
+// on the left of its second row, and the rest on the right of it (see actionsOf).
+const ACTIONS = ["action", "reveal", "key", "log"]
 // The actions of a build that App Store Connect has: its version, a link to its page there.
 const UPLOADED_ACTIONS = ["version"]
 
@@ -89,14 +92,9 @@ function blockedBy(build, uploaded) {
             [...APPROVED, ...RELEASED].includes(one.appStore.state) &&
             atLeast(one.appStore.version, data.version),
     )
-    // Short, next to the file: the columns say the version and the build number.
-    if (closed) {
-        const word = RELEASED.includes(closed.appStore.state) ? "released" : "approved"
-        const what = closed.appStore.version === data.version ? word[0].toUpperCase() + word.slice(1) : `${closed.appStore.version} is ${word}`
-        return `${what}: raise version in uno.config.json`
-    }
+    if (closed) return "raise version in uno.config.json"
     if (uploaded.some((one) => one.version === data.version && one.buildNumber === data.buildNumber))
-        return "Uploaded: raise buildNumber in uno.config.json"
+        return "raise buildNumber in uno.config.json"
     return undefined
 }
 
@@ -158,7 +156,7 @@ function rowOf(build, context) {
             case "blocked":
                 return {
                     mark: <Text color={theme.highlight}>•</Text>,
-                    status: "Can't submit",
+                    status: `Can't submit: ${state.reason}`,
                     color: theme.highlight,
                     second: shownFile,
                 }
@@ -175,23 +173,23 @@ function rowOf(build, context) {
             status: shown.status,
             version: data?.version ?? "—",
             build: data?.buildNumber ?? "—",
+            action: "",
         },
         colors: { status: shown.color, version: theme.text.secondary, build: theme.text.secondary },
         second: shown.second,
         note:
-            state.name === "blocked"
-                ? { text: state.reason, color: theme.highlight }
-                : build.store === "android" && state.name === "ready"
-                  ? { text: "Google Play is coming soon", color: theme.text.disabled }
-                  : undefined,
+            build.store === "android" && state.name === "ready"
+                ? { text: "Google Play is coming soon", color: theme.text.disabled }
+                : undefined,
     }
 }
 
-// The actions of a pending build: Submit, a tinted button like + Build, which uploads an .ipa to App
-// Store Connect with a team key that uno keeps, ready, or again after it failed or was cancelled,
-// but not when App Store Connect would not take it, which its row says instead (see rowOf);
-// Import a team key instead, which opens the credentials of the account, when uno keeps none; Cancel
-// while it uploads; and Log, which opens the last command of the build while it builds, and then that
+// The actions of a pending build: in its column on the right of its first row, Submit, a tinted
+// button like + Build, which uploads an .ipa to App Store Connect with a team key that uno keeps,
+// ready, or again after it failed or was cancelled, but not when App Store Connect would not take
+// it, which its status says instead (see rowOf), and Cancel while it uploads; and on the right of
+// its second row Import a team key instead of Submit, which opens the credentials of the account,
+// when uno keeps none, and Log, which opens the last command of the build while it builds, and then that
 // of its upload, in the panel of the session. reveal: the link of its file (see PathLink), once built.
 function actionsOf(build, context) {
     const { hasKey, onSubmit, onCancel, onLogs, onAccount } = context
@@ -201,14 +199,19 @@ function actionsOf(build, context) {
     if (state.name === "building") return { log }
     if (["uploading", "processing", "cancelling"].includes(state.name))
         return {
-            cancel: { label: "Cancel", disabled: state.name === "cancelling", onPress: () => onCancel(build.store) },
+            action: {
+                label: "Cancel",
+                variant: "link",
+                disabled: state.name === "cancelling",
+                onPress: () => onCancel(build.store),
+            },
             log,
         }
     const file = builtFile(build)
     const submits = build.store === "ios" && state.name !== "blocked"
     return {
         reveal: file && canReveal() && { onPress: () => reveal(file) },
-        submit: submits && hasKey && { label: "Submit", variant: "tinted", onPress: () => onSubmit(build) },
+        action: submits && hasKey && { label: "Submit", variant: "tinted", onPress: () => onSubmit(build) },
         key: submits && !hasKey && { label: "Import a team key", onPress: onAccount },
         log,
     }
@@ -261,6 +264,7 @@ function uploadedRow(build) {
             status: state.status,
             version: build.version ?? "—",
             build: build.buildNumber,
+            action: "",
         },
         colors: { status: theme.text.primary, build: theme.text.secondary },
         bold: ["status"],
@@ -271,7 +275,9 @@ function uploadedRow(build) {
 }
 
 // What goes to a store, under a row of tabs of its own with a line under it, one for each platform,
-// iOS and Android, like the credentials of Account, in tables (see JobList) of the status, VERSION and BUILD.
+// App Store (iOS) and Play Store (Android), like the credentials of Account, in tables (see JobList)
+// named by the title of their status, with VERSION and BUILD, two rows apart and with no line under
+// them, so that each reads as one.
 // Pending has the build of the session that goes to the store of the platform (see pendingBuild):
 // on iOS, one for the App Store, which Submit uploads to App Store Connect, for TestFlight, with uno
 // submit, and on Android an AAB, which Google Play will take. Its first row has its mark and its
@@ -341,6 +347,7 @@ export function SubmitTable({
                         items={shown}
                         current={shown[0]}
                         columns={PENDING_COLUMNS}
+                        named
                         rowOf={(item) => rowOf(item, context)}
                         actions={ACTIONS}
                         actionsOf={(item) => actionsOf(item, context)}
@@ -354,7 +361,7 @@ export function SubmitTable({
                 {platform === "ios" && bundleId && (
                     <Box
                         ref={uploadedRef}
-                        marginTop={1}
+                        marginTop={2}
                         flexGrow={1}
                         flexBasis={0}
                         flexDirection="column"
@@ -365,6 +372,7 @@ export function SubmitTable({
                             items={uploadedItems}
                             current={currentUpload}
                             columns={UPLOADED_COLUMNS}
+                            named
                             rowOf={uploadedRow}
                             actions={UPLOADED_ACTIONS}
                             actionsOf={(build) => ({ version: { onPress: () => openBrowser(build.url) } })}

@@ -57,10 +57,14 @@ function layoutOf(columns, drops, width) {
 // rowOf(item): { mark, cells, colors, bold, second }, cells and colors by the name of the column,
 // bold the names of those in bold, and second { file, path, size } or { text, color }.
 // actions: the names of the actions an item may have, in the order of Tab, "reveal" being the link
-// of its file, and the name of a column the cell of that column as a link to a web page, like the
-// version of a build in its store (see Button, url). actionsOf(item): them by name, { label, onPress,
-// disabled, variant }, a link unless variant says another look of Button, like tinted, or
-// { onPress } for reveal and for a cell.
+// of its file, and the name of a column the cell of that column as a button, a link to a web page
+// by default, like the version of a build in its store (see Button, url), or another, like Submit in
+// a column of its own. actionsOf(item): them by name, { label, onPress, disabled, variant }, a link
+// unless variant says another look of Button, like tinted, or { onPress } for reveal; for a cell,
+// its text is the label unless label says another.
+// named: the title of the first column is the name of the table, for a screen with more than one,
+// and the table has no line under its items, so that what parts it from the next is the room
+// between them, not a grid of lines.
 // id: of its focus, for the screen to give it. inert: no focus, keys nor clicks.
 export function JobList({
     id: givenId,
@@ -75,6 +79,7 @@ export function JobList({
     width,
     fits,
     onSelect,
+    named = false,
     inert,
 }) {
     const ownId = useId()
@@ -315,7 +320,7 @@ export function JobList({
                     </Box>
                 </Box>
             )}
-            <Rule dashed={showsFocus} />
+            {!named && <Rule dashed={showsFocus} />}
         </Box>
     )
 }
@@ -402,10 +407,11 @@ function Columns({
         >
             {links[name] ? (
                 <Button
-                    label={cells[name]}
-                    variant="url"
+                    label={links[name].label ?? cells[name]}
+                    variant={links[name].variant ?? "url"}
                     focusable={false}
                     focused={focusedOn(links[name])}
+                    disabled={links[name].disabled}
                     inert={inert}
                     onPress={links[name].onPress}
                 />
@@ -422,7 +428,9 @@ function Columns({
             <Box width={MARK} flexShrink={0}>
                 {mark}
             </Box>
-            <Box width={status.width} flexShrink={0} paddingRight={2}>
+            {/* As wide as its column, or as its text, which goes into the room in the middle when
+                it is longer, like why a build cannot be submitted, and loses its end without it. */}
+            <Box minWidth={status.width} flexShrink={1} paddingRight={2} overflow="hidden">
                 {text(status.name)}
             </Box>
             <Box flexGrow={1} />
