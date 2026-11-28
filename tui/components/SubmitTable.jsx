@@ -9,7 +9,7 @@ import { runUno } from "../runner.js"
 import { theme } from "../theme.js"
 import { builtFile, commandOf, shownPath, sizeOf } from "./BuildTable.jsx"
 import { Spinner } from "./DeviceList.jsx"
-import { JobList, LIST_CHROME } from "./JobList.jsx"
+import { JobList, LIST_CHROME, ROWS } from "./JobList.jsx"
 import { Rule } from "./Rule.jsx"
 import { Tab, Tabs } from "./Tab.jsx"
 
@@ -18,21 +18,13 @@ import { Tab, Tabs } from "./Tab.jsx"
 // build number, which the store takes once for each version, aligned to its right, like the
 // actions under it, as the time of a build is (see BuildTable). The platform is the tab it is in,
 // which says the store too. The title of the status says which table it is: the build of the
-// session, pending, and the builds that App Store Connect has, under it, which also have when each
-// was uploaded and until when TestFlight has it, before the version, so that the version and the
-// build number of both tables are in line. With less room, those leave, the expiry first.
+// session, pending, and the builds that App Store Connect has, under it.
 const NUMBERS = [
     { name: "version", title: "VERSION", width: 14 },
     { name: "build", title: "BUILD", width: 9, right: true },
 ]
 const PENDING_COLUMNS = [{ name: "status", title: "PENDING", width: 15 }, ...NUMBERS]
-const UPLOADED_COLUMNS = [
-    { name: "status", title: "IN APP STORE CONNECT", width: 22 },
-    { name: "uploaded", title: "UPLOADED", width: 15 },
-    { name: "expires", title: "EXPIRES", width: 14 },
-    ...NUMBERS,
-]
-const UPLOADED_DROPS = ["expires", "uploaded"]
+const UPLOADED_COLUMNS = [{ name: "status", title: "IN APP STORE CONNECT", width: 22 }, ...NUMBERS]
 // The tabs of the platforms, in their order.
 const PLATFORMS = [
     { value: "ios", label: "iOS" },
@@ -231,10 +223,10 @@ function dateText(iso, { time = true } = {}) {
     return time ? `${day}, ${pad(date.getHours())}:${pad(date.getMinutes())}` : day
 }
 
-// Where a build that App Store Connect has is, as the status of its row, its mark and its colour:
+// Where a build that App Store Connect has is, as the status of its row and the colour of its mark:
 // processed by Apple, or not taken; for the App Store, in review, approved, released or rejected;
-// else expired, waiting for its export compliance, or in TestFlight. App Store Connect says the rest,
-// which the version links to.
+// else expired, waiting for its export compliance, or in TestFlight. reason: why it went wrong, for
+// the ones that did, which App Store Connect, which the version links to, says more of.
 const IN_REVIEW = ["WAITING_FOR_REVIEW", "IN_REVIEW", "READY_FOR_REVIEW", "WAITING_FOR_EXPORT_COMPLIANCE"]
 const APPROVED = ["ACCEPTED", "PENDING_APPLE_RELEASE", "PENDING_DEVELOPER_RELEASE", "PROCESSING_FOR_DISTRIBUTION"]
 const RELEASED = ["READY_FOR_DISTRIBUTION", "READY_FOR_SALE"]
@@ -244,39 +236,37 @@ function uploadedState(build) {
     const done = <Text color={theme.status.success}>✔</Text>
     const store = build.appStore?.state
     const failed = <Text color={theme.status.danger}>✖</Text>
-    if (build.processing === "PROCESSING") return { mark: dot(theme.highlight), status: "Processing", color: theme.highlight }
+    if (build.processing === "PROCESSING") return { mark: dot(theme.highlight), status: "Processing" }
     if (build.processing === "FAILED" || build.processing === "INVALID")
-        return { mark: failed, status: "Invalid", color: theme.status.danger }
-    if (RELEASED.includes(store)) return { mark: done, status: "Released", color: theme.text.secondary }
-    if (APPROVED.includes(store)) return { mark: done, status: "Approved", color: theme.text.secondary }
-    if (IN_REVIEW.includes(store)) return { mark: dot(theme.highlight), status: "In review", color: theme.highlight }
-    if (REJECTED.includes(store)) return { mark: failed, status: "Rejected", color: theme.status.danger }
-    if (build.expired) return { mark: dot(theme.text.disabled), status: "Expired", color: theme.text.tertiary }
+        return { mark: failed, status: "Invalid", reason: "Apple did not take it: App Store Connect says why" }
+    if (RELEASED.includes(store)) return { mark: done, status: "Released" }
+    if (APPROVED.includes(store)) return { mark: done, status: "Approved" }
+    if (IN_REVIEW.includes(store)) return { mark: dot(theme.highlight), status: "In review" }
+    if (REJECTED.includes(store))
+        return { mark: failed, status: "Rejected", reason: "Rejected in review: App Store Connect says why" }
+    if (build.expired) return { mark: dot(theme.text.disabled), status: "Expired" }
     if (build.testflight?.internal === "MISSING_EXPORT_COMPLIANCE")
-        return { mark: dot(theme.highlight), status: "No compliance", color: theme.highlight }
-    return { mark: done, status: "In TestFlight", color: theme.text.secondary }
+        return { mark: dot(theme.highlight), status: "No compliance", reason: "TestFlight waits for its export compliance" }
+    return { mark: done, status: "In TestFlight" }
 }
 
-// What the row of a build that App Store Connect has shows, its only one: its status, when it was
-// uploaded, until when TestFlight has it, empty once it expired, which its status says, its version,
-// which is a link to it there (see UPLOADED_ACTIONS), and its build number.
+// What the rows of a build that App Store Connect has show: its status, in bold, its version, which
+// is a link to it there (see UPLOADED_ACTIONS), and its build number; and under them why it went
+// wrong, for one that did, or else when it was uploaded.
 function uploadedRow(build) {
     const state = uploadedState(build)
     return {
         mark: state.mark,
         cells: {
             status: state.status,
-            uploaded: build.uploaded ? dateText(build.uploaded) : "—",
-            expires: build.expires && !build.expired ? dateText(build.expires, { time: false }) : "",
             version: build.version ?? "—",
             build: build.buildNumber,
         },
-        colors: {
-            status: state.color,
-            uploaded: theme.text.secondary,
-            expires: theme.text.secondary,
-            build: theme.text.secondary,
-        },
+        colors: { status: theme.text.primary, build: theme.text.secondary },
+        bold: ["status"],
+        second: state.reason
+            ? { text: state.reason, color: theme.highlight }
+            : { text: build.uploaded ? `Uploaded ${dateText(build.uploaded)}` : "", color: theme.text.tertiary },
     }
 }
 
@@ -290,9 +280,8 @@ function uploadedRow(build) {
 // failed, in red, and on its right its actions (see actionsOf). Once uploaded, it is no longer
 // pending, and In App Store Connect has it. With none, it says what goes there.
 // Under it, on iOS, In App Store Connect has the builds that App Store Connect has of the app, the
-// newest first, a row each, with where each one is, when it was uploaded and until when TestFlight
-// has it, and its version, a link to it there, which uno submit --action list gives with a team key
-// (see useUploaded).
+// newest first, with where each one is, and when it was uploaded or why it went wrong, and its
+// version, a link to it there, which uno submit --action list gives with a team key (see useUploaded).
 // builds: the targets of the builder, with store, the platform of the build that goes to a store,
 // for those that make one. submits: the targets of the uploads, by platform, each with the key of
 // the build it uploads. onSubmit(build): uploads one. onCancel(key): cancels an upload. onLogs(id):
@@ -376,14 +365,12 @@ export function SubmitTable({
                             items={uploadedItems}
                             current={currentUpload}
                             columns={UPLOADED_COLUMNS}
-                            drops={UPLOADED_DROPS}
-                            compact
                             rowOf={uploadedRow}
                             actions={UPLOADED_ACTIONS}
                             actionsOf={(build) => ({ version: { onPress: () => openBrowser(build.url) } })}
                             empty={<NothingUploaded store={store} hasKey={hasKey} />}
                             width={Math.max(0, width - 4)}
-                            fits={Math.max(1, uploadedHeight - LIST_CHROME)}
+                            fits={Math.max(1, Math.floor((uploadedHeight - LIST_CHROME + 1) / ROWS))}
                             onSelect={setSelectedUpload}
                             inert={inert}
                         />

@@ -10,7 +10,7 @@ import { Rule } from "./Rule.jsx"
 
 // What the mark before the status takes.
 const MARK = 2
-// Each item takes two rows, and a blank one before the next; a compact one, its row alone.
+// Each item takes two rows, and a blank one before the next.
 export const ROWS = 3
 // What the list takes besides its items: its titles, the lines over and under them, with a blank row
 // inside each.
@@ -61,8 +61,6 @@ function layoutOf(columns, drops, width) {
 // version of a build in its store (see Button, url). actionsOf(item): them by name, { label, onPress,
 // disabled, variant }, a link unless variant says another look of Button, like tinted, or
 // { onPress } for reveal and for a cell.
-// compact: each item is its first row alone, with no blank one between them, for a table that says
-// all it has in its columns, whose actions are its cells.
 // id: of its focus, for the screen to give it. inert: no focus, keys nor clicks.
 export function JobList({
     id: givenId,
@@ -77,7 +75,6 @@ export function JobList({
     width,
     fits,
     onSelect,
-    compact = false,
     inert,
 }) {
     const ownId = useId()
@@ -220,14 +217,14 @@ export function JobList({
                 empty
             ) : (
                 <Box ref={viewportRef} flexShrink={1} flexDirection="row" overflow="hidden">
-                    <Box flexGrow={1} flexShrink={1} flexDirection="column" overflow="hidden" paddingY={1} gap={compact ? 0 : 1}>
+                    <Box flexGrow={1} flexShrink={1} flexDirection="column" overflow="hidden" paddingY={1} gap={1}>
                         {items.slice(top, top + fits).map((item, shown) => {
                             const row = rowOf(item)
                             const isCurrent = item === current
                             const own = isCurrent ? byName : actionsOf(item)
                             // Its two rows in the grid of the selection.
                             const first = (top + shown) * 2
-                            const second = !compact && { row: first + 1, from: 0, to: columns.length - 1, value: row.second.file ?? row.second.text }
+                            const second = { row: first + 1, from: 0, to: columns.length - 1, value: row.second.file ?? row.second.text }
                             return (
                                 <Box
                                     key={item.key}
@@ -258,59 +255,57 @@ export function JobList({
                                                 within(selection, { row: first, from: index_of[name], to: index_of[name] }),
                                         }}
                                     />
-                                    {!compact && (
-                                        <Box height={1} paddingLeft={1 + MARK} paddingRight={1} overflow="hidden">
-                                            <Box
-                                                ref={cellRef(`${item.key}:second`, second)}
-                                                flexShrink={1}
-                                                minWidth={0}
-                                                overflow="hidden"
-                                                gap={2}
-                                                backgroundColor={within(selection, second) ? SELECTION : undefined}
-                                            >
-                                                {row.second.path !== undefined ? (
-                                                    <>
-                                                        <PathLink
-                                                            label={row.second.path}
-                                                            file={row.second.file}
-                                                            focused={focusedOn(own.reveal)}
-                                                            inert={inert}
-                                                        />
-                                                        {row.second.size && (
-                                                            <Box flexShrink={0}>
-                                                                <Text color={theme.text.tertiary}>{row.second.size}</Text>
-                                                            </Box>
-                                                        )}
-                                                    </>
-                                                ) : (
-                                                    <Text color={row.second.color} wrap="truncate-end">
-                                                        {row.second.text}
-                                                    </Text>
-                                                )}
-                                            </Box>
-                                            <Box flexGrow={1} minWidth={2} />
-                                            <Box flexShrink={0} gap={2}>
-                                                {row.note && <Text color={row.note.color}>{row.note.text}</Text>}
-                                                {actionNames
-                                                    .filter((name) => name !== "reveal" && !(name in index_of))
-                                                    .map(
-                                                        (name) =>
-                                                            own[name] && (
-                                                                <Button
-                                                                    key={name}
-                                                                    label={own[name].label}
-                                                                    variant={own[name].variant ?? "link"}
-                                                                    focusable={false}
-                                                                    focused={focusedOn(own[name])}
-                                                                    disabled={own[name].disabled}
-                                                                    inert={inert}
-                                                                    onPress={own[name].onPress}
-                                                                />
-                                                            ),
+                                    <Box height={1} paddingLeft={1 + MARK} paddingRight={1} overflow="hidden">
+                                        <Box
+                                            ref={cellRef(`${item.key}:second`, second)}
+                                            flexShrink={1}
+                                            minWidth={0}
+                                            overflow="hidden"
+                                            gap={2}
+                                            backgroundColor={within(selection, second) ? SELECTION : undefined}
+                                        >
+                                            {row.second.path !== undefined ? (
+                                                <>
+                                                    <PathLink
+                                                        label={row.second.path}
+                                                        file={row.second.file}
+                                                        focused={focusedOn(own.reveal)}
+                                                        inert={inert}
+                                                    />
+                                                    {row.second.size && (
+                                                        <Box flexShrink={0}>
+                                                            <Text color={theme.text.tertiary}>{row.second.size}</Text>
+                                                        </Box>
                                                     )}
-                                            </Box>
+                                                </>
+                                            ) : (
+                                                <Text color={row.second.color} wrap="truncate-end">
+                                                    {row.second.text}
+                                                </Text>
+                                            )}
                                         </Box>
-                                    )}
+                                        <Box flexGrow={1} minWidth={2} />
+                                        <Box flexShrink={0} gap={2}>
+                                            {row.note && <Text color={row.note.color}>{row.note.text}</Text>}
+                                            {actionNames
+                                                .filter((name) => name !== "reveal" && !(name in index_of))
+                                                .map(
+                                                    (name) =>
+                                                        own[name] && (
+                                                            <Button
+                                                                key={name}
+                                                                label={own[name].label}
+                                                                variant={own[name].variant ?? "link"}
+                                                                focusable={false}
+                                                                focused={focusedOn(own[name])}
+                                                                disabled={own[name].disabled}
+                                                                inert={inert}
+                                                                onPress={own[name].onPress}
+                                                            />
+                                                        ),
+                                                )}
+                                        </Box>
+                                    </Box>
                                 </Box>
                             )
                         })}
