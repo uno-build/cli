@@ -6,11 +6,12 @@
 // versionCode, which app/build.gradle reads; --build-number gives another build number, which Gradle gets as
 // -Puno.buildNumber. Google Play takes each versionCode once for an app (see lib/build-number.js).
 //
-// With --release, the build is a release one instead, not debuggable: an APK, <project>-release.apk, or with
-// --format aab the bundle that Google Play takes, <project>-release.aab. sign.mjs signs it after Gradle, with the key of
-// --keystore or the upload key kept for the project, which uno credentials makes; without either, it fails before the
-// build. With --unsigned, it stays
-// unsigned, as Gradle makes it: <project>-release-unsigned.apk, which installs nowhere until it is signed.
+// With --release, the build is a release one instead, not debuggable: an APK, <project>.apk, or with --format aab the
+// bundle that Google Play takes, <project>.aab. sign.mjs signs it after Gradle, with the key of --keystore or the upload
+// key kept for the project, which uno credentials makes; without either, it fails before the build. With --unsigned, it
+// stays unsigned, as Gradle makes it: <project>-unsigned.apk or <project>-unsigned.aab, which installs nowhere until it
+// is signed. The debug one is <project>-debug.apk. So the name only says what is not the signed release, the one that
+// ships, and each kind of build has its own: one replaces the earlier build of its kind only.
 //
 // With --abi, for uno run, the APK goes into <dist>/run/android instead, with the native libraries of that ABI only, the
 // one of the device where it runs: half the size, and quicker to install. So the one of <dist>/build/android is always
@@ -217,21 +218,20 @@ async function main() {
         ),
     )
 
-    // The build goes out of the folder of Gradle, which names it after the project. It replaces the
-    // one of an earlier build, signed or not, and its .idsig; any other file of the folder stays as it
-    // is, like one renamed to keep it.
+    // The build goes out of the folder of Gradle, which names it after the project and the variant,
+    // as <project>-release-unsigned.apk, or <project>-release.aab even unsigned. Its name here is the
+    // project, and -debug or -unsigned when it is one (see above). It replaces the one of an earlier
+    // build of its kind, and its .idsig; any other file of the folder stays as it is, like the build
+    // of another kind, or one renamed to keep it.
     const outputs_dir = aab
         ? path.join(PROJECT_DIR, 'app/build/outputs/bundle', variant)
         : path.join(PROJECT_DIR, 'app/build/outputs/apk', variant)
     const built = readdirSync(outputs_dir).find((file) => file.endsWith(`.${options.format}`))
-    for (const file of new Set([built, built.replace(/-unsigned(?=\.\w+$)/, '')])) {
-        for (const name of [file, `${file}.idsig`])
-            await rm(path.join(build_dir, name), { force: true })
-    }
-    let output_path = path.join(build_dir, built)
+    const project = built.replace(new RegExp(`-${variant}(-unsigned)?\\.${options.format}$`), '')
+    const suffix = !options.release ? '-debug' : key ? '' : '-unsigned'
+    const output_path = path.join(build_dir, `${project}${suffix}.${options.format}`)
+    for (const file of [output_path, `${output_path}.idsig`]) await rm(file, { force: true })
     if (key) {
-        // The signed one loses the -unsigned of its name.
-        output_path = path.join(build_dir, built.replace(/-unsigned(?=\.\w+$)/, ''))
         const sign = aab
             ? () => signAab(path.join(outputs_dir, built), output_path, key)
             : () => signApk(sdk, path.join(outputs_dir, built), output_path, key)

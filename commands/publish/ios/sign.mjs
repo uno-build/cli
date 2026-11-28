@@ -122,8 +122,15 @@ async function main() {
     const ipa_path = path.resolve(options.output)
     const work_dir = await mkdtemp(path.join(tmpdir(), 'uno-ios-sign-'))
     try {
-        // The .ipa is a zip of Payload/<App>.app.
-        const app_path = path.join(work_dir, 'Payload', path.basename(path.resolve(options.app)))
+        // The .ipa is a zip of Payload/<App>.app, with the name of its executable, as Xcode names
+        // it: the app given may have another, like the <App>-unsigned.app of uno build.
+        const executable = await exec('plutil', [
+            '-extract',
+            'CFBundleExecutable',
+            'raw',
+            path.join(path.resolve(options.app), 'Info.plist'),
+        ])
+        const app_path = path.join(work_dir, 'Payload', `${executable}.app`)
         await mkdir(path.dirname(app_path))
         await cp(path.resolve(options.app), app_path, { recursive: true, verbatimSymlinks: true })
 

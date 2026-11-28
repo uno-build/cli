@@ -13,11 +13,11 @@ export const ARGS = defineArgs({
         description: 'Which platform?',
         options: [{ value: 'ios', label: 'iOS', hint: '(an .ipa to App Store Connect, for TestFlight)' }],
     },
-    // The .ipa, by default the one uno build makes of the project for a device.
+    // The .ipa, by default the one uno build makes of the project for the App Store.
     file: {
         badge: 'file',
-        description: 'Which .ipa? By default the one uno build makes for a device',
-        placeholder: 'dist/build/ios/device/App.ipa',
+        description: 'Which .ipa? By default the one uno build makes for the App Store',
+        placeholder: 'dist/build/ios/App.ipa',
         path: true,
         required: true,
         default: () => projectIpa() ?? '',

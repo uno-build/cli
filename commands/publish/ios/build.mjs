@@ -1,5 +1,5 @@
 // Builds the app of a project for publishing: for a device, unsigned, with build/ios/build.mjs and
-// --unsigned, into <dist>/build/ios/device of the project. sign.mjs signs it after, once
+// --unsigned, into <dist>/build/ios of the project, as <App>-unsigned.app. sign.mjs signs it after, once
 // for each upload, with the build number of that upload.
 //
 // It prints NDJSON (see lib/output.js), as the other scripts of publish/ios do: the steps of the
