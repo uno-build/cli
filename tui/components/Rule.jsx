@@ -19,8 +19,9 @@ export function Rule({ dashed = false, ...box }) {
     )
 }
 
-// A line down its parent, │, which parts two columns.
-export function VerticalRule(box) {
+// A line down its parent, │, which parts two columns. background: that of what it is on, which its
+// border does not take from it.
+export function VerticalRule({ background = theme.bg.page, ...box }) {
     return (
         <Box
             width={1}
@@ -30,7 +31,7 @@ export function VerticalRule(box) {
             borderRight={false}
             borderBottom={false}
             borderColor={theme.border.default}
-            borderBackgroundColor={theme.bg.page}
+            borderBackgroundColor={background}
             {...box}
         />
     )

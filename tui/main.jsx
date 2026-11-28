@@ -533,14 +533,15 @@ function App() {
         if (isProject(dir)) rememberProject(dir, { opened: true })
     }, [dir])
 
+    // The bar at the bottom takes the margin under it (see BAR_ROWS).
     const width = Math.max(0, columns - SCREEN_MARGIN * 2)
-    const height = Math.max(0, rows - SCREEN_MARGIN * 2)
+    const height = Math.max(0, rows - SCREEN_MARGIN)
     // The screens take what the bar leaves.
     const screenHeight = Math.max(0, height - BAR_ROWS)
     const logsHeight = panelHeight(height, screenHeight)
 
     return (
-        <Box width={columns} height={rows} padding={SCREEN_MARGIN} backgroundColor={theme.bg.page}>
+        <Box width={columns} height={rows} padding={SCREEN_MARGIN} paddingBottom={0} backgroundColor={theme.bg.page}>
             <Box width={width} height={height} flexDirection="column" overflow="hidden">
                 <FocusVisibility />
                 <Box width={width} height={screenHeight} flexShrink={0} flexDirection="column">

@@ -13,8 +13,9 @@ import { Spinner } from "./DeviceList.jsx"
 import { LogView } from "./LogView.jsx"
 import { Rule, VerticalRule } from "./Rule.jsx"
 
-// The rows of the bar: a line, and the command.
-export const BAR_ROWS = 2
+// The rows of the bar: the command between two lines, the last of which takes the margin of the
+// screen, at the bottom of the window.
+export const BAR_ROWS = 3
 // How long a command that ended well keeps its colour in the list, before it goes grey.
 const FRESH_FOR = 4000
 const WHEEL_STEP = 3
@@ -61,11 +62,12 @@ function Mark({ command, fresh = false, bar = false }) {
     return <Text color={color(theme.text.disabled)}>•</Text>
 }
 
-// The bar at the bottom of the TUI, under a line: the command that goes on, as it was run (see
+// The bar at the bottom of the TUI, between two lines: the command that goes on, as it was run (see
 // shownCommand), with its mark, cut at the end where it does not fit, and on the right how many
-// others run, how long it has run or how it ended, and Logs, which opens the panel, or Close, which
-// closes it, once open. A click anywhere on it opens or closes it, and so do Enter and Space with
-// the focus, which it takes with Tab, underlining Logs once a key is pressed (see focus.js).
+// others run, how long it has run or how it ended, and ↑ Logs, which opens the panel, or ↓ Close,
+// which closes it, once open. Its background is raised, like that of the panel. A click anywhere
+// on it opens or closes it, and so do Enter and Space with the focus, which it takes with Tab,
+// underlining Logs once a key is pressed (see focus.js).
 // onToggle: with the id of the command it shows, for the panel to open on it.
 // inert: it takes no focus, keys nor clicks, like while a dialog is open; it still shows what runs.
 export function CommandBar({ open, onToggle, inert = false }) {
@@ -109,9 +111,9 @@ export function CommandBar({ open, onToggle, inert = false }) {
 
     const status = shown && statusOf(shown)
     return (
-        <Box flexDirection="column" flexShrink={0}>
+        <Box ref={ref} flexDirection="column" flexShrink={0} backgroundColor={theme.bg.raised}>
             <Rule marginX={1} />
-            <Box ref={ref} height={1} paddingX={2} gap={2} justifyContent="space-between">
+            <Box height={1} paddingX={2} gap={2} justifyContent="space-between">
                 <Box flexGrow={1} flexShrink={1} flexBasis={0} gap={1} overflow="hidden">
                     {shown && <Mark command={shown} bar />}
                     <Box flexGrow={1} flexShrink={1} flexBasis={0} overflow="hidden">
@@ -128,10 +130,11 @@ export function CommandBar({ open, onToggle, inert = false }) {
                         color={inert ? theme.text.disabled : hovered ? palette.brand[200] : theme.brand.text}
                         underline={isFocused && focusVisible}
                     >
-                        {open ? "Close" : "Logs"}
+                        {open ? "↓ Close" : "↑ Logs"}
                     </Text>
                 </Box>
             </Box>
+            <Rule marginX={1} />
         </Box>
     )
 }
@@ -139,8 +142,9 @@ export function CommandBar({ open, onToggle, inert = false }) {
 // The panel of the session, over the screen and over the bar, which closes it: every command run,
 // on the left, and the log of the one chosen on the right, which is that of the bar when it
 // opens, with how it went and when it started over its log, and Stop while it runs, which stops it
-// like Ctrl+C, also when it is a target of the screen, which then says it stopped. Esc closes it,
-// and so does a click on the screen above it.
+// like Ctrl+C, also when it is a target of the screen, which then says it stopped. Its background
+// is raised, a step lighter than the screen, which it goes over. Esc closes it, and so does a click
+// on the screen above it.
 // top, width, height: where it goes, over the screen. initial: the id of the command chosen first.
 export function SessionPanel({ top, width, height, initial, onClose }) {
     const commands = useSession()
@@ -176,12 +180,12 @@ export function SessionPanel({ top, width, height, initial, onClose }) {
             width={width}
             height={height}
             flexDirection="column"
-            backgroundColor={theme.bg.page}
+            backgroundColor={theme.bg.raised}
         >
             <Rule marginX={1} />
-            <Box flexGrow={1} flexBasis={0} flexDirection="row" paddingX={2} paddingY={1} overflow="hidden">
+            <Box flexGrow={1} flexBasis={0} flexDirection="row" paddingX={2} paddingBottom={1} overflow="hidden">
                 <CommandList commands={commands} selected={current?.id} onSelect={setSelected} width={listWidth} />
-                <VerticalRule marginX={2} />
+                <VerticalRule marginX={2} background={theme.bg.raised} />
                 <LogView
                     id="session-log"
                     source={current?.id}
@@ -210,8 +214,8 @@ export function SessionPanel({ top, width, height, initial, onClose }) {
 
 // The commands of the session, a row each, the last one at the bottom, like the history of a shell:
 // its mark, when it started, and its summary, with its command in white (see summaryOf). The chosen
-// one has a raised background, which takes the brand tint while the list has the focus and a key
-// was pressed (see focus.js), and the one under the pointer lightens. A click chooses one, and so
+// one has a lighter background than the panel, which takes the brand tint while the list has the
+// focus and a key was pressed (see focus.js), and the one under the pointer lightens less. A click chooses one, and so
 // do ↑ ↓ with the focus. The wheel scrolls it; it follows the end unless scrolled up.
 function CommandList({ commands, selected, onSelect, width }) {
     const { isFocused } = useFocus({ id: "session-list", isActive: commands.length > 0 })
@@ -269,12 +273,9 @@ function CommandList({ commands, selected, onSelect, width }) {
 
     return (
         <Box width={width} flexShrink={0} flexDirection="column">
-            <Box height={1} flexShrink={0} gap={1} overflow="hidden">
+            <Box height={1} flexShrink={0} overflow="hidden">
                 <Text color={theme.text.primary} bold>
                     Commands
-                </Text>
-                <Text color={theme.text.tertiary} wrap="truncate-end">
-                    · this session
                 </Text>
             </Box>
             <Rule dashed={showsFocus} />
@@ -283,10 +284,10 @@ function CommandList({ commands, selected, onSelect, width }) {
                     const isSelected = command.id === selected
                     const background = isSelected
                         ? showsFocus
-                            ? palette.brand[950]
-                            : theme.bg.overlay
+                            ? palette.brand[900]
+                            : palette.ink[600]
                         : hovered === command.id
-                          ? theme.bg.raised
+                          ? theme.bg.overlay
                           : undefined
                     const fresh = command.status === "exited" && Date.now() - command.ended < FRESH_FOR
                     return (
@@ -317,12 +318,16 @@ function CommandList({ commands, selected, onSelect, width }) {
     )
 }
 
-// The log before any command ran.
+// The log before any command ran. Its lines are short, since centred text that does not fit is cut
+// at both sides, not wrapped.
 function NothingRan() {
     return (
         <Box flexDirection="column" flexGrow={1} alignItems="center" justifyContent="center" gap={1}>
             <Text color={theme.text.secondary}>Nothing has run yet</Text>
-            <Text color={theme.text.tertiary}>Each command of uno the TUI runs shows here, with its log</Text>
+            <Box flexDirection="column" alignItems="center">
+                <Text color={theme.text.tertiary}>Each command of uno the TUI runs</Text>
+                <Text color={theme.text.tertiary}>shows here, with its log</Text>
+            </Box>
         </Box>
     )
 }
