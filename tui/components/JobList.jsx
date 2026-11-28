@@ -56,8 +56,10 @@ function layoutOf(columns, drops, width) {
 // rowOf(item): { mark, cells, colors, bold, second }, cells and colors by the name of the column,
 // bold the names of those in bold, and second { file, path, size } or { text, color }.
 // actions: the names of the actions an item may have, in the order of Tab, "reveal" being the link
-// of its file. actionsOf(item): them by name, { label, onPress, disabled, variant }, a link unless
-// variant says another look of Button, like tinted, or { onPress } for reveal.
+// of its file, and the name of a column the cell of that column as a link to a web page, like the
+// version of a build in its store (see Button, url). actionsOf(item): them by name, { label, onPress,
+// disabled, variant }, a link unless variant says another look of Button, like tinted, or
+// { onPress } for reveal and for a cell.
 // id: of its focus, for the screen to give it. inert: no focus, keys nor clicks.
 export function JobList({
     id: givenId,
@@ -207,6 +209,11 @@ export function JobList({
                                     cells={row.cells}
                                     colors={row.colors}
                                     bold={row.bold}
+                                    links={Object.fromEntries(
+                                        columns.filter((column) => own[column.name]).map((column) => [column.name, own[column.name]]),
+                                    )}
+                                    focusedOn={focusedOn}
+                                    inert={inert}
                                     select={{
                                         ref: (name, value) =>
                                             cellRef(`${item.key}:${name}`, {
@@ -252,7 +259,7 @@ export function JobList({
                                     <Box flexShrink={0} gap={2}>
                                         {row.note && <Text color={row.note.color}>{row.note.text}</Text>}
                                         {actionNames
-                                            .filter((name) => name !== "reveal")
+                                            .filter((name) => name !== "reveal" && !(name in index_of))
                                             .map(
                                                 (name) =>
                                                     own[name] && (
@@ -314,11 +321,23 @@ function selectedText(cells, selection) {
 
 // A row of the columns that fit (see layoutOf), for the titles and for the first row of each item:
 // the status on the left, and the rest on the right. The one without a width takes up to its max,
-// and loses its end with less room. bold: the names of the cells in bold. select: for the rows of
+// and loses its end with less room. bold: the names of the cells in bold. links: the actions of the
+// cells that are links to a web page, by their name, focused when focusedOn(action) says so. select: for the rows of
 // items, ref(name, value), the ref of the text of a cell, which the selection knows it by, and
 // within(name), whether it is selected, which gives it the background of the selection, as wide as
 // its text.
-function Columns({ layout, mark = null, cells, colors = {}, color, bold = [], select = null }) {
+function Columns({
+    layout,
+    mark = null,
+    cells,
+    colors = {},
+    color,
+    bold = [],
+    links = {},
+    focusedOn = () => false,
+    inert = false,
+    select = null,
+}) {
     const text = (name) => (
         <Box
             ref={select?.ref(name, cells[name] === "—" ? null : cells[name])}
@@ -327,9 +346,20 @@ function Columns({ layout, mark = null, cells, colors = {}, color, bold = [], se
             overflow="hidden"
             backgroundColor={select?.within(name) ? SELECTION : undefined}
         >
-            <Text color={colors[name] ?? color} bold={bold.includes(name)} wrap="truncate-end">
-                {cells[name]}
-            </Text>
+            {links[name] ? (
+                <Button
+                    label={cells[name]}
+                    variant="url"
+                    focusable={false}
+                    focused={focusedOn(links[name])}
+                    inert={inert}
+                    onPress={links[name].onPress}
+                />
+            ) : (
+                <Text color={colors[name] ?? color} bold={bold.includes(name)} wrap="truncate-end">
+                    {cells[name]}
+                </Text>
+            )}
         </Box>
     )
     const [status, ...rest] = layout.columns

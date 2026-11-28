@@ -17,32 +17,27 @@ import { Rule } from "./Rule.jsx"
 import { Tab, Tabs } from "./Tab.jsx"
 
 // The columns of what goes to a store, on its first row, each with its width, which takes 2 for the
-// space between it and the next: the status on the left, and the rest on the right; the platform is
-// the tab it is in. With less room, the table leaves out the version.
+// space between it and the next: the status on the left, and the version on the right. The platform
+// is the tab it is in, which says the store too.
 const COLUMNS = [
     { name: "status", title: "STATUS", width: 15 },
-    { name: "store", title: "STORE", min: 12, max: 20 },
-    { name: "version", title: "VERSION", width: 12 },
+    { name: "version", title: "VERSION", width: 16 },
 ]
 // The tabs of the platforms, in their order.
 const PLATFORMS = [
     { value: "ios", label: "iOS" },
     { value: "android", label: "Android" },
 ]
-const DROPS = ["version"]
 // The actions of one, on the right of its second row, in the order of Tab, after the link of its
 // file, which is on the left of it (see actionsOf).
 const ACTIONS = ["reveal", "submit", "key", "cancel", "log"]
-// The actions of a build that App Store Connect has: the link to its page there.
-const UPLOADED_ACTIONS = ["open"]
+// The actions of a build that App Store Connect has: its version, a link to its page there.
+const UPLOADED_ACTIONS = ["version"]
 
 // The builds that go to a store, by their platform: the .ipa for the App Store, to App Store
 // Connect, and the signed .aab, to Google Play, each the one of its kind that uno build leaves in
 // the project, which the next build of its kind replaces (see lib/apple.js and lib/android.js).
-const STORES = {
-    ios: { label: "iOS", store: "App Store", file: projectIpa },
-    android: { label: "Android", store: "Google Play", file: projectAab },
-}
+const STORES = { ios: projectIpa, android: projectAab }
 
 // The step of uno upload that waits for Apple to process the build (see commands/upload/ios.mjs).
 const PROCESSING = "Processing by Apple"
@@ -61,10 +56,10 @@ const UPLOADED = new Map()
 const UPLOADED_FOR = 60_000
 
 // The builds that go to a store, as the project has them: one for each platform whose file is there,
-// or that builds it now, with { key, platform, label, store, file, mtime, size }, mtime and size
+// or that builds it now, with { key, platform, file, mtime, size }, mtime and size
 // being null for one that is not there yet.
 function storeBuilds(dir, builds) {
-    return Object.entries(STORES).flatMap(([platform, { label, store, file: fileOf }]) => {
+    return Object.entries(STORES).flatMap(([platform, fileOf]) => {
         const file = fileOf(dir)
         if (!file) return []
         let stat = null
@@ -80,8 +75,6 @@ function storeBuilds(dir, builds) {
             {
                 key: platform,
                 platform,
-                label,
-                store,
                 file,
                 mtime: stat?.mtimeMs ?? null,
                 size: stat ? formatBytes(stat.size) : null,
@@ -137,7 +130,7 @@ function stateOf(item, { builds, submits, uploaded }) {
 }
 
 // What a row shows of a build that goes to a store: its mark, its status and its colour, its
-// platform, its store and its version, and its second row, which is its file,
+// version, and its second row, which is its file,
 // with its size, the step of what it is doing, or why the upload failed.
 function rowOf(item, context) {
     const { dir, builds } = context
@@ -194,15 +187,9 @@ function rowOf(item, context) {
         mark: shown.mark,
         cells: {
             status: shown.status,
-            store: item.store,
             version: version === undefined ? "…" : (version ?? "—"),
         },
-        colors: {
-            status: shown.color,
-            store: theme.text.primary,
-            version: theme.text.secondary,
-        },
-        bold: ["store"],
+        colors: { status: shown.color, version: theme.text.secondary },
         second: shown.second ?? { text: "" },
         note:
             item.platform === "android" && state.name === "ready"
@@ -283,7 +270,8 @@ function uploadedState(build) {
 }
 
 // What a row shows of a build that App Store Connect has, like those of the project: its status,
-// its version, and on its second row when it was uploaded, until when TestFlight has it, and where it is.
+// its version, which is a link to it there (see UPLOADED_ACTIONS), and on its second row when it was
+// uploaded, until when TestFlight has it, and where it is.
 function uploadedRow(build) {
     const state = uploadedState(build)
     const dates = [
@@ -294,32 +282,26 @@ function uploadedRow(build) {
         mark: state.mark,
         cells: {
             status: state.status,
-            store: "App Store",
             version: build.version ? `${build.version} (${build.buildNumber})` : build.buildNumber,
         },
-        colors: {
-            status: state.color,
-            store: theme.text.primary,
-            version: theme.text.secondary,
-        },
-        bold: ["store"],
+        colors: { status: state.color },
         second: { text: [...dates, state.note].filter(Boolean).join(" · "), color: theme.text.tertiary },
     }
 }
 
 // The builds of the project that go to a store, under a row of tabs of their own with a line under
 // it, one for each platform, iOS and Android, like the credentials of Account: in a table (see
-// JobList), STATUS, STORE and VERSION, the one of the platform. They are the files of the project, not
+// JobList), STATUS and VERSION, the one of the platform. They are the files of the project, not
 // the builds of the session, so that a build of another day, or of uno build in a terminal, is
 // there too: on iOS, the .ipa for the App Store, which Submit uploads to App Store Connect, for
 // TestFlight, with uno upload, and on Android the signed .aab, which Google Play will take. Each
 // build replaces the one of its kind, so there is one, which shows Building… while a build replaces
-// it. Its first row has its mark and its status on the left, and on the right its store and its version, which an .ipa says; the second, its file, relative to
+// it. Its first row has its mark and its status on the left, and on the right its version, which an .ipa says; the second, its file, relative to
 // the project, as a link that shows it (see PathLink), with its size, or what its upload is doing,
 // or why it failed, in red, and on its right its actions (see actionsOf). An upload is of the file
 // it took: once a build replaces it, the new one is Ready. With none yet, it says what goes there.
 // Under it, on iOS, a table of the same columns has the builds that App Store Connect
-// has of the app, the newest first, with where each one is and a link to it there, which uno upload
+// has of the app, the newest first, with where each one is, its version a link to it there, which uno upload
 // --action list gives with a team key (see useUploaded); an .ipa among them is Uploaded, without
 // Submit, since a build number goes once.
 // builds: the targets of the builder, with store, the platform of the build that goes to a store,
@@ -411,7 +393,6 @@ export function SubmitTable({
                         items={shown}
                         current={shown.includes(current) ? current : shown[0]}
                         columns={COLUMNS}
-                        drops={DROPS}
                         rowOf={(item) => rowOf(item, context)}
                         actions={ACTIONS}
                         actionsOf={(item) => actionsOf(item, context)}
@@ -431,12 +412,9 @@ export function SubmitTable({
                                 items={uploadedItems}
                                 current={currentUpload}
                                 columns={COLUMNS}
-                                drops={DROPS}
                                 rowOf={uploadedRow}
                                 actions={UPLOADED_ACTIONS}
-                                actionsOf={(build) => ({
-                                    open: { label: "App Store Connect", onPress: () => openBrowser(build.url) },
-                                })}
+                                actionsOf={(build) => ({ version: { onPress: () => openBrowser(build.url) } })}
                                 empty={<NothingUploaded store={store} hasKey={hasKey} />}
                                 width={Math.max(0, width - 4)}
                                 fits={Math.max(1, Math.floor((uploadedHeight - LIST_CHROME + 1) / ROWS))}
@@ -478,18 +456,15 @@ function useUploaded(dir, bundleId, hasKey, ended) {
 }
 
 // The title of the builds that App Store Connect has, with what it says on its right: that it is
-// asked, how many there are, of which app, or why it could not say.
+// asked, or why it could not say, over what it said before.
 function UploadedTitle({ store, hasKey }) {
-    const count = store?.data?.builds.length
     const note = !hasKey
         ? null
         : store?.loading
           ? { text: "Asking App Store Connect…", color: theme.highlight }
           : store?.error && store?.data
             ? { text: store.error.message, color: theme.status.danger }
-            : store?.data
-              ? { text: `${count} ${count === 1 ? "build" : "builds"} of ${store.data.app.name}`, color: theme.text.tertiary }
-              : null
+            : null
     return (
         <Box flexShrink={0} marginTop={1} paddingX={1} justifyContent="space-between" gap={2}>
             <Text color={theme.text.secondary} bold>
