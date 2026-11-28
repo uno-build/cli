@@ -55,6 +55,17 @@ describe('Runner', () => {
         assert.equal(target.lines[1], commands[1].lines[0])
     })
 
+    test('keeps what else the target is given, and the commands of its last run, in order', async () => {
+        const target = await run({ key: 'd', type: 'Site', answers: { platform: 'web' }, args: ['--version'], before: [['-v']] })
+        assert.equal(target.type, 'Site')
+        assert.deepEqual(target.answers, { platform: 'web' })
+        assert.deepEqual(
+            target.commands.map((command) => command.text),
+            ['uno -v', 'uno --version'],
+        )
+        assert.equal(target.commands.at(-1).step, null)
+    })
+
     test('stops at a command that fails, without running the rest', async () => {
         const before = session.commands.length
         const target = await run({ key: 'b', args: ['--version'], before: [['devices', '--platform', 'web']] })

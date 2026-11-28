@@ -2,7 +2,6 @@ import { useEffect, useId, useRef, useState } from "react"
 import { Box, Text, useFocus, useFocusManager, useInput } from "ink"
 import { useFocusVisible } from "../focus.js"
 import { isInside, useMouse } from "../mouse.js"
-import { durationText } from "../events.js"
 import { palette, theme } from "../theme.js"
 import { Button } from "./Button.jsx"
 
@@ -17,18 +16,6 @@ export const STATUS = {
     failed: { dot: theme.status.danger, word: "Failed", color: theme.status.danger, action: "start", label: "Retry" },
 }
 
-// The same for a build, which ends on its own: building, then built or failed, with how long it
-// took, and cancelled when it was stopped. Each build is one of its own, not run again: its only
-// action is cancel, while it builds.
-const ENDED = { action: undefined, label: undefined }
-export const BUILD_STATUS = {
-    running: { ...STATUS.running, word: "Building…", label: "Cancel" },
-    stopping: { ...STATUS.stopping, word: "Cancelling…" },
-    stopped: { ...STATUS.stopped, ...ENDED, word: "Cancelled" },
-    exited: { ...STATUS.exited, ...ENDED, dot: theme.status.success, word: "Built", color: theme.status.success, timed: true },
-    failed: { ...STATUS.failed, ...ENDED, timed: true },
-}
-
 // The targets that were run, like the conversations of pine: two rows each, with a row between
 // them. The first has the dot of its status, its name, and its action on the right (stop, start
 // or retry, see STATUS); the second, its kind and its status, in grey. The selected one, whose log
@@ -40,7 +27,6 @@ export const BUILD_STATUS = {
 // Ink goes through what takes focus in the order it showed up, so a button that shows when a
 // target starts would come last, after the log. With it, Enter or Space press it, and a click on
 // any of them presses its own. inert: no focus, keys nor clicks.
-// statuses: STATUS, or BUILD_STATUS for builds, which also say how long they took once they end.
 // The detail of a target with a capital, like the device kind of uno devices: simulator → Simulator.
 const capitalized = (text = "") => text.charAt(0).toUpperCase() + text.slice(1)
 
@@ -70,8 +56,7 @@ export function Spinner({ color }) {
     return <Text color={color}>{SPINNER[frame]}</Text>
 }
 
-export function DeviceList({ targets, selected, onSelect, onStop, onStart, statuses = STATUS, inert = false }) {
-    const STATUS = statuses
+export function DeviceList({ targets, selected, onSelect, onStop, onStart, inert = false }) {
     const id = useId()
     const { isFocused } = useFocus({ id, isActive: !inert && targets.length > 0 })
     const index = targets.findIndex((target) => target.key === selected)
@@ -169,7 +154,6 @@ export function DeviceList({ targets, selected, onSelect, onStop, onStart, statu
                         <Box paddingLeft={2}>
                             <Text color={theme.text.tertiary} wrap="truncate-end">
                                 {capitalized(target.detail)} · {status.word}
-                                {status.timed && target.ended ? ` in ${durationText(target.ended - target.started)}` : ""}
                             </Text>
                         </Box>
                     </Box>

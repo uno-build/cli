@@ -53,7 +53,8 @@ function keepLast(lines) {
 // stopped (by stop), exited (by itself, with code 0) or failed; started and ended are when, in ms
 // since the epoch. result is the data of its result event, once gotResult; error its error event,
 // and warnings its warn events; failure, how it failed without an error event, like Ended by
-// SIGTERM. lines are { pieces, plain, kind } (see events.js).
+// SIGTERM. step is the title of the last step it started, like what it is doing, or what it was
+// doing when it stopped. lines are { pieces, plain, kind } (see events.js).
 // Emits "line" with each line added, "change" on anything, a line or a step that ends, "status"
 // when it starts, stops or ends, and "close" once it ended, after its last line.
 // env: variables for it on top of those of the TUI, like a password, which stays out of the
@@ -86,6 +87,7 @@ export class Command extends EventEmitter {
         this.error = null
         this.failure = null
         this.warnings = []
+        this.step = null
         this.#env = env
         this.#detached = detached
     }
@@ -196,6 +198,7 @@ export class Command extends EventEmitter {
                 Object.assign(shown, styled(stepLine({ ...event, ms: Date.now() - shown.started })))
             } else {
                 this.#steps.set(event.id, Object.assign(this.#add(stepLine(event)), { started: Date.now() }))
+                this.step = event.title
             }
             return
         }
@@ -253,11 +256,12 @@ export async function findDevices(platform) {
     return (await runUno(["devices", "--platform", platform])).data.devices
 }
 
-// A target is { key, label, detail, args, status, code, lines, started, ended, command }: started
-// and ended are when it last started and closed, in ms since the epoch. status is running,
+// A target is { key, label, detail, args, status, code, lines, started, ended, command, commands }:
+// started and ended are when it last started and closed, in ms since the epoch. status is running,
 // stopping, stopped (by stop), exited (by itself, with code 0) or failed; lines are those of its
 // commands (see Command), one after the other, and how each run of it ended. command is the one
-// running, if any. Emits "change" whenever something changes.
+// running, if any, and commands those of its last run, in order, the last being the one running
+// or the one it ended on. Emits "change" whenever something changes.
 export class Runner extends EventEmitter {
     // Every runner made, so that what they run dies with the TUI (see killAll).
     static all = new Set()
@@ -278,9 +282,10 @@ export class Runner extends EventEmitter {
     // command line and of the log. before: the arguments of commands of uno to run first, in the
     // same log, each when the one before it ends well, like making the keystore a build signs with.
     // after: the ones to run next, the same way, like uploading the build; they run again with it.
-    start({ key, label, detail, args, env, before = [], after = [] }) {
+    // more: anything else the screen keeps with the target, like what was asked to build it.
+    start({ key, label, detail, args, env, before = [], after = [], ...more }) {
         const target = this.targets.get(key) ?? { key, lines: [] }
-        Object.assign(target, { label, detail, args, env, before, after })
+        Object.assign(target, more, { label, detail, args, env, before, after })
         this.targets.set(key, target)
         if (target.command) {
             target.restart = true
@@ -294,6 +299,7 @@ export class Runner extends EventEmitter {
         target.stopping = false
         target.started = Date.now()
         target.ended = null
+        target.commands = []
         target.queue = [...before, args, ...after]
         this.#spawn(target, target.queue.shift())
     }
@@ -304,6 +310,7 @@ export class Runner extends EventEmitter {
         if (args === target.args) target.before = []
         const command = new Command({ args, cwd: this.cwd, env: target.env, detached: true })
         target.command = command
+        target.commands.push(command)
         command.on("line", (shown) => this.#add(target, shown))
         command.on("change", () => this.#changed())
         // Stopped by stop, or from the panel of the session, which stops the command itself.

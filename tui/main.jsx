@@ -26,7 +26,8 @@ import { apiKeyOptions, profileCertificateOptions } from '../commands/credential
 import { ARGS as RUN_ARGS, findDevice, setDevices } from '../commands/run/args.mjs'
 import { Button } from './components/Button.jsx'
 import { CredentialsTab } from './components/CredentialsTab.jsx'
-import { BUILD_STATUS, DeviceList } from './components/DeviceList.jsx'
+import { BuildTable } from './components/BuildTable.jsx'
+import { DeviceList } from './components/DeviceList.jsx'
 import { Image } from './components/Image.jsx'
 import { LogView } from './components/LogView.jsx'
 import { PathLabel } from './components/PathLabel.jsx'
@@ -104,7 +105,8 @@ function runTarget({ platform, device, team }) {
 
 // What to build for the answers of the build dialog, as a target of the runner: "uno build" with
 // every answer as a flag, so it asks nothing. Each build has a row of its own, apart from the ones
-// before it, also of the same options: it is not run again.
+// before it, also of the same options: it is not run again. type is what it builds, as the table of
+// the builds shows it, and answers those of the dialog, for Build again.
 const PLATFORM_NAMES = { ios: 'iOS', android: 'Android', web: 'Web' }
 const SIGNING_NAMES = { managed: 'uno', team: 'Xcode team', keychain: 'keychain', p12: '.p12' }
 const DISTRIBUTION_NAMES = {
@@ -137,7 +139,8 @@ const SECRETS = {
 // when uno keeps none of its kind. What is imported, and the team key that creates the certificate,
 // are arguments of uno credentials, not of uno build.
 const CREDENTIALS_ONLY = ['profile-file', 'issuer-id', 'upload']
-function buildTarget({ platform, ...given }) {
+function buildTarget(asked) {
+    const { platform, ...given } = asked
     const making = given.signing === 'create' || given.signing === 'import'
     const answers = making
         ? { ...given, signing: platform === 'ios' ? 'managed' : 'project' }
@@ -155,11 +158,13 @@ function buildTarget({ platform, ...given }) {
             .filter(([name]) => answers[name] !== undefined)
             .map(([name, variable]) => [variable, answers[name]]),
     )
-    const detail = `${buildDetail({ platform, ...answers })}${given.upload ? ', to TestFlight' : ''}`
+    const type = buildDetail({ platform, ...answers })
+    const detail = `${type}${given.upload ? ', to TestFlight' : ''}`
     return {
         key: `${platform}:${detail}:${Date.now()}`,
         label: PLATFORM_NAMES[platform],
         detail,
+        type,
         args: ['build', '--platform', platform, ...buildFlags(flags)],
         env: Object.keys(env).length > 0 ? env : undefined,
         before:
@@ -555,6 +560,7 @@ function App() {
                             covered={account || Boolean(logs)}
                             onAccount={() => setAccount(true)}
                             onModal={setScreenModal}
+                            onLogs={(initial) => setLogs({ initial })}
                         />
                     ) : (
                         <NoProjectScreen
@@ -856,9 +862,11 @@ function NoProjectScreen({
     )
 }
 
-// A project, with a tab for what it runs and one for what it builds. Each has a list on the left,
-// with + run or + build under it, and the log of the one selected on the right.
-function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, onAccount, onModal }) {
+// A project, with a tab for what it runs and one for what it builds. Run has a list on the left,
+// with + run under it, and the log of the one selected on the right; build, a table of the builds
+// (see BuildTable), whose logs open in the panel of the session. onLogs(id): opens that panel on a
+// command.
+function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, onAccount, onModal, onLogs }) {
     const { focus } = useFocusManager()
     const runner = useMemo(() => new Runner(dir), [dir])
     const builder = useMemo(() => new Runner(dir), [dir])
@@ -881,7 +889,6 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
 
     // The log shows the target selected, or else the last one run, and so for builds.
     const current = targets.find((target) => target.key === selected) ?? targets.at(-1)
-    const currentBuild = builds.find((build) => build.key === selectedBuild) ?? builds.at(-1)
     // One build at a time: iOS and Android bundle the same native bundle, in dist/.
     const building = builder.active.length > 0
 
@@ -898,10 +905,11 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
     }
 
     const startBuild = (answers) => {
-        const build = buildTarget(answers)
-        if (!building) builder.start(build)
-        setSelectedBuild(build.key)
         setDialog(null)
+        if (building) return
+        const build = buildTarget(answers)
+        builder.start(build)
+        setSelectedBuild(build.key)
     }
 
     const stoppingCounts = counts()
@@ -968,49 +976,17 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
                     />
                 </Box>
             ) : (
-                <Box
-                    flexGrow={1}
-                    flexBasis={0}
-                    flexDirection="row"
-                    paddingX={2}
-                    paddingY={1}
-                    overflow="hidden"
-                >
-                    {/* The builds, as the targets of run, with how long each took, each one of
-                        its own. While one builds, + Build waits for it. */}
-                    <Box width={SIDE_COLUMN} flexShrink={0} flexDirection="column" gap={1}>
-                        <DeviceList
-                            targets={builds}
-                            selected={currentBuild?.key}
-                            onSelect={setSelectedBuild}
-                            onStop={(key) => builder.stop(key)}
-                            statuses={BUILD_STATUS}
-                            inert={inert}
-                        />
-                        <Box>
-                            <Button
-                                id="build"
-                                label="+ Build"
-                                variant="tinted"
-                                disabled={building}
-                                inert={inert}
-                                onPress={() => setDialog('build')}
-                            />
-                        </Box>
-                    </Box>
-
-                    <VerticalRule marginX={2} />
-
-                    <LogView
-                        source={currentBuild?.key}
-                        title={currentBuild ? currentBuild.label : 'Logs'}
-                        note={currentBuild?.detail}
-                        lines={currentBuild?.lines ?? []}
-                        empty={<NothingBuilt />}
-                        inert={inert}
-                        flexGrow={1}
-                    />
-                </Box>
+                <BuildTable
+                    builds={builds}
+                    dir={dir}
+                    selected={selectedBuild}
+                    onSelect={setSelectedBuild}
+                    building={building}
+                    onCancel={(key) => builder.stop(key)}
+                    onLogs={onLogs}
+                    onNew={() => setDialog('build')}
+                    inert={inert}
+                />
             )}
 
             {dialog === 'run' && (
@@ -1133,25 +1109,6 @@ function NothingRunning() {
             <Text color={theme.text.secondary}>Nothing is running</Text>
             <Text color={theme.text.tertiary}>
                 <Text color={theme.brand.text}>+ Run</Text> starts the app
-            </Text>
-        </Box>
-    )
-}
-
-// The log before anything is built.
-function NothingBuilt() {
-    return (
-        <Box
-            flexDirection="column"
-            flexGrow={1}
-            alignItems="center"
-            justifyContent="center"
-            gap={1}
-        >
-            <Text color={theme.text.secondary}>Nothing is built</Text>
-            <Text color={theme.text.tertiary}>
-                <Text color={theme.brand.text}>+ Build</Text> builds the app for iOS, Android or the
-                web
             </Text>
         </Box>
     )
