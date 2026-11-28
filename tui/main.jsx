@@ -106,25 +106,22 @@ function runTarget({ platform, device, team }) {
 // What to build for the answers of the build dialog, as a target of the runner: "uno build" with
 // every answer as a flag, so it asks nothing. Each build has a row of its own, apart from the ones
 // before it, also of the same options: it is not run again. type is what it builds, as the table of
-// the builds shows it, and answers those of the dialog, for Build again.
+// the builds shows it: for iOS, the distribution, and for Android, the format, not how it is signed,
+// which its command says, nor that it is a release build, which every build of the TUI is.
 const PLATFORM_NAMES = { ios: 'iOS', android: 'Android', web: 'Web' }
-const SIGNING_NAMES = { managed: 'uno', team: 'Xcode team', keychain: 'keychain', p12: '.p12' }
 const DISTRIBUTION_NAMES = {
     development: 'Development',
     'ad-hoc': 'Ad hoc',
     'app-store': 'App Store',
     enterprise: 'Enterprise',
 }
-function buildDetail({ platform, target, configuration, distribution, signing, release, format }) {
+function buildDetail({ platform, target, configuration, distribution, signing, format }) {
     if (platform === 'ios') {
         const debug = configuration === 'debug' ? ', debug' : ''
         if (target === 'simulator') return `Simulator${debug}`
-        return `${DISTRIBUTION_NAMES[distribution]}, ${SIGNING_NAMES[signing]}${debug}`
+        return `${DISTRIBUTION_NAMES[distribution]}${debug}`
     }
-    if (platform === 'android') {
-        if (!release) return 'Debug APK'
-        return `Release ${format.toUpperCase()}${signing === 'unsigned' ? ', unsigned' : ''}`
-    }
+    if (platform === 'android') return `${format.toUpperCase()}${signing === 'unsigned' ? ', unsigned' : ''}`
     return 'Site'
 }
 
