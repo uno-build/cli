@@ -8,6 +8,7 @@ import { isInside, useMouse } from "../mouse.js"
 import { palette, theme } from "../theme.js"
 import { Button } from "./Button.jsx"
 import { Spinner } from "./DeviceList.jsx"
+import { PathLink } from "./PathLink.jsx"
 import { copyToClipboard } from "../clipboard.js"
 import { tildePath } from "../paths.js"
 import { canReveal, reveal } from "../reveal.js"
@@ -396,7 +397,7 @@ function BuildList({ builds, dir, current, width, fits, onSelect, onCancel, onLo
                                         {row.second.path !== undefined ? (
                                             <>
                                                 <PathLink
-                                                    path={row.second.path}
+                                                    label={row.second.path}
                                                     file={row.second.file}
                                                     focused={focusedOn(own.reveal)}
                                                     inert={inert}
@@ -471,50 +472,6 @@ function selectedText(cells, selection) {
                 .join("\t"),
         )
         .join("\n")
-}
-
-// The file a build made, as its path, which is a link that shows it in the file manager of the
-// system, selected in its folder (see reveal.js): underlined, in the cyan of the links of the web
-// (see the url Button), which lightens to mist under the pointer, and bold with the focus once a key
-// was pressed (see focus.js). A click on it shows it, once released over it, like a Button; not a
-// drag, which selects (see BuildList). Where there is no desktop to show it on, like over SSH, it
-// is only its path, in grey. focused: whether it has the focus, which BuildList keeps.
-function PathLink({ path, file, focused, inert }) {
-    const ref = useRef(null)
-    const pressed = useRef(false)
-    const [hovered, setHovered] = useState(false)
-    const focusVisible = useFocusVisible()
-    const link = canReveal()
-
-    useMouse((event) => {
-        if (inert || !link) {
-            if (hovered) setHovered(false)
-            return
-        }
-        const inside = isInside(ref, event)
-        if (event.type === "move" || event.type === "drag") {
-            if (event.type === "drag") pressed.current = false
-            if (inside !== hovered) setHovered(inside)
-        } else if (event.type === "down" && event.button === "left" && inside) {
-            pressed.current = true
-        } else if (event.type === "up" && pressed.current) {
-            pressed.current = false
-            if (inside) reveal(file)
-        }
-    })
-
-    return (
-        <Box ref={ref} flexShrink={1} overflow="hidden">
-            <Text
-                color={link ? (hovered ? palette.mist : palette.cyan) : theme.text.tertiary}
-                underline={link}
-                bold={link && focused && focusVisible}
-                wrap="truncate-start"
-            >
-                {path}
-            </Text>
-        </Box>
-    )
 }
 
 // A row of the columns of the table that fit (see layoutOf), for its titles and for the first row

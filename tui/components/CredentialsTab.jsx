@@ -16,6 +16,7 @@ import { runUno } from '../runner.js'
 import { theme } from '../theme.js'
 import { Button } from './Button.jsx'
 import { PathLabel } from './PathLabel.jsx'
+import { PathLink } from './PathLink.jsx'
 import { QuestionsDialog } from './QuestionsDialog.jsx'
 import { Rule } from './Rule.jsx'
 import { SelectableText } from './SelectableText.jsx'
@@ -472,8 +473,8 @@ function NoId() {
     )
 }
 
-// The projects and their upload keys, in a table (see Table): a project, and its keystore, by when
-// it expires and its SHA-256; or that it has none, with + create and + import under it, or no id. Remove asks first, and
+// The projects and their upload keys, in a table (see Table): a project, and its keystore, Upload
+// key, a link that shows its .jks (see fileCell), by when it expires and its SHA-256; or that it has none, with + create and + import under it, or no id. Remove asks first, and
 // + import asks the keystore and its password. What uno credentials says goes under them: an error
 // in red, or the warning of a key made, to keep a copy.
 function AndroidKeys({ dir, inert, onModal }) {
@@ -515,7 +516,7 @@ function AndroidKeys({ dir, inert, onModal }) {
                                   {
                                       key: 'keystore',
                                       cells: [
-                                          { text: 'Upload key' },
+                                          fileCell('Upload key', row.key.file, quiet),
                                           { text: row.key.expires.slice(0, 10) },
                                           { text: row.key.sha256 },
                                       ],
@@ -603,7 +604,8 @@ function AndroidKeys({ dir, inert, onModal }) {
 // The certificates of the account that uno keeps, which sign the apps of every project, the ones
 // that expire last first, in a table (see Table): a team, by its name and its id, or its id alone
 // when it has no distribution certificate to name it, and its certificates, by their kind, when they
-// expire, their id in Apple, or Revoked, and their SHA-1 (see certificateIdCell).
+// expire, their id in Apple, or Revoked (see certificateIdCell), and their SHA-1, a link that shows
+// their .p12 (see fileCell).
 // + create, under them, asks the kind and the team whose key has Apple make it, or says to import a
 // key first; + import asks the .p12 and its password, and remove asks first.
 function Certificates({ inert, onModal }) {
@@ -698,7 +700,7 @@ function Certificates({ inert, onModal }) {
                                     { id: certificate.certificateId, status: certificate.status },
                                     quiet,
                                 ),
-                                { text: certificate.sha1 },
+                                fileCell(certificate.sha1, certificate.file, quiet),
                             ],
                             removeId: `remove-${certificate.sha1}`,
                             onRemove: () => setDialog({ remove: certificate }),
@@ -771,7 +773,7 @@ function Certificates({ inert, onModal }) {
 
 // The team keys of App Store Connect, one for each team, like the certificates (see Certificates),
 // in a table (see Table): each by its key id, its team, as uno found it in Apple, or a dash, the issuer
-// id of its team and when it was added. + import, under them, asks the .p8 and the issuer id, and its key id only when the name of the .p8
+// id of its team, a link that shows its .p8 (see fileCell), and when it was added. + import, under them, asks the .p8 and the issuer id, and its key id only when the name of the .p8
 // does not have it, or when App Store Connect did not take it; remove asks first.
 function ApiKeys({ inert, onModal }) {
     const {
@@ -831,7 +833,7 @@ function ApiKeys({ inert, onModal }) {
                                     key.teamId
                                         ? { text: key.teamId }
                                         : { text: '–', color: theme.text.disabled, value: '' },
-                                    { text: key.issuerId },
+                                    fileCell(key.issuerId, key.file, quiet),
                                     { text: key.created.slice(0, 10) },
                                 ],
                                 removeId: `remove-${key.issuerId}`,
@@ -951,6 +953,26 @@ function certificateIdCell({ id, status, imported = true }, inert) {
     }
 }
 
+// The cell of a credential that its file is named after, like the SHA-1 of a certificate, whose .p12
+// is <SHA-1>.p12: a link that shows the file in the file manager of the system, selected in its
+// folder, or its text alone where there is no desktop, like over SSH (see PathLink); a drag copies
+// its text, like any cell. inert: the link takes no clicks.
+function fileCell(text, file, inert) {
+    if (!file) return { text }
+    return {
+        value: text,
+        node: (
+            <PathLink
+                label={text}
+                file={file}
+                inert={inert}
+                wrap="truncate-end"
+                color={theme.text.secondary}
+            />
+        ),
+    }
+}
+
 // The cell of the id of a provisioning profile in Apple, { id, status }: a link to its page in
 // developer.apple.com, like certificateIdCell; Invalid in red when Apple has it but it no longer
 // signs, as when its certificate was revoked, Deleted when Apple no longer has it, and without an id,
@@ -976,7 +998,7 @@ function profileIdCell({ id, status }, inert) {
 }
 
 // The projects and their provisioning profiles, in a table (see Table): a project, and its profiles,
-// by their distribution, when they expire, their devices, their team, their id in Apple (see
+// by their distribution, a link that shows their .mobileprovision (see fileCell), when they expire, their devices, their team, their id in Apple (see
 // profileIdCell), and the id in Apple of the
 // certificate that signs with them, the one uno keeps, or else another they include, with No .p12,
 // or Revoked (see certificateIdCell);
@@ -1050,7 +1072,11 @@ function IosProfiles({ dir, inert, onModal }) {
                             return {
                                 key: profile.file,
                                 cells: [
-                                    { text: DISTRIBUTION_LABELS[profile.distribution] },
+                                    fileCell(
+                                        DISTRIBUTION_LABELS[profile.distribution],
+                                        profile.file,
+                                        quiet,
+                                    ),
                                     { text: profile.expires.slice(0, 10) },
                                     devices
                                         ? { text: String(profile.devices) }
