@@ -1,18 +1,19 @@
 // Builds the app for the iOS simulator or a device with xcodebuild, from the Xcode project of
 // platforms/ios, App.xcodeproj, into <dist>/build/ios, in the configuration of
 // --configuration, Release by default or Debug. "uno build --platform ios" and "uno run --platform ios" run it. Its result
-// is { platform, target, configuration, distribution, app, ipa, profile, dsyms, log }.
+// is { platform, target, configuration, distribution, ipa | app, profile, dsyms, log }.
 //
 // Each kind of build has a name of its own there, the one of the app, <App>, as Xcode names it after the project, and
 // what it is when it is not the one of the App Store: -ad-hoc, -development or -enterprise, its distribution, -unsigned,
-// or -simulator, and -debug for the Debug configuration. Like <App>.ipa, <App>-ad-hoc.ipa or <App>-unsigned.app. Its
-// app, its .ipa and its dSYMs have that name, <name>.app, <name>.ipa, <name>.app.dSYM and <name>.uno.dSYM, the one of
-// the framework, and one replaces the earlier build of its kind only. In the .ipa, the app keeps the name Xcode gives
-// it, Payload/<App>.app.
+// or -simulator, and -debug for the Debug configuration. Like <App>.ipa, <App>-ad-hoc.ipa or <App>-unsigned.app. A
+// device build to install or upload is its .ipa, <name>.ipa, without the app next to it, which the .ipa has, as
+// Payload/<App>.app, with the name Xcode gives it; an unsigned one, or one for the simulator, is its app, <name>.app.
+// Its dSYMs have that name too, <name>.app.dSYM and <name>.uno.dSYM, the one of the framework, and one replaces the
+// earlier build of its kind only.
 //
-// With --device, for uno run on a device, the app goes into <dist>/run/ios/device instead: Xcode
-// builds it for that device only, with the images of its model, which the App Store does not take.
-// So the ones of <dist>/build/ios are always ones to publish.
+// With --device, for uno run, the app goes into <dist>/run/ios/device, or <dist>/run/ios/simulator, instead: Xcode
+// builds it for that device or simulator only, a device build with the images of its model, which the App Store does
+// not take. So the ones of <dist>/build/ios are always the ones uno build made.
 //
 // The project runs the steps that are uno's own as build phases (see xcode.mjs). This script
 // runs the first, prepare, itself, so that the steps of the bundle and of the runtime are its own,
@@ -25,7 +26,7 @@
 // these ways:
 //   --team       Xcode signs, with the account of the team in Xcode → Settings → Accounts, which
 //                may be a free one for development. It creates what it needs, and registers the
-//                device of --device. A development build is built as it is; one for another
+//                device of --device, a development build's only. A development build is built as it is; one for another
 //                distribution, which takes a paid team, is archived and exported for it, as
 //                Organizer does, which signs it with a distribution certificate and profile.
 //   --identity   Xcode builds unsigned, and sign.mjs signs with the identity of the keychain, or
@@ -42,6 +43,7 @@
 //                                    [--team <id> [--device <udid>]
 //                                     | --identity <name> | --identity-p12 <file> | --managed [--certificate-path <kept .p12>] | --unsigned]
 //                                    [--profile <file>]
+//                                    [--device <udid>, with --target simulator]
 //                                    [--build-number <n>]
 //                                    [--config <file>]
 //
@@ -67,7 +69,7 @@ import { exec as execIn, prepare, writeXcodeEnv } from './xcode.mjs'
 
 const cwd = process.cwd()
 const USAGE =
-    'Usage: node commands/build/ios/build.mjs [--target device|simulator] [--configuration release|debug] [--distribution development|ad-hoc|app-store|enterprise] [--team <id> [--device <udid>] | --identity <name> | --identity-p12 <file> | --managed [--certificate-path <kept .p12>] | --unsigned] [--profile <file>] [--build-number <n>] [--config <file>]'
+    'Usage: node commands/build/ios/build.mjs [--target device|simulator] [--configuration release|debug] [--distribution development|ad-hoc|app-store|enterprise] [--team <id> [--device <udid>] | --identity <name> | --identity-p12 <file> | --managed [--certificate-path <kept .p12>] | --unsigned] [--profile <file>] [--device <udid>, with --target simulator] [--build-number <n>] [--config <file>]'
 // Tools run in the project root.
 const exec = (command, args) => execIn(command, args, { cwd })
 const SOURCES_DIR = path.join(cwd, 'platforms/ios')
@@ -206,10 +208,18 @@ function builtApp(products_dir) {
     return apps.sort((a, b) => modified(b) - modified(a))[0]
 }
 
-// Where the app goes: <dist>/run/ios/device for the device of --device, or else
-// <dist>/build/ios.
-function buildDir(uno_config, { device }) {
-    return path.join(cwd, uno_config.dist, device ? 'run/ios/device' : 'build/ios')
+// Where the app goes: <dist>/run/ios/device or <dist>/run/ios/simulator for the device or the
+// simulator of --device, of uno run, or else <dist>/build/ios.
+function buildDir(uno_config, { device, target }) {
+    return path.join(cwd, uno_config.dist, device ? `run/ios/${target}` : 'build/ios')
+}
+
+// The version and the build number of an app, as its Info.plist has them.
+async function appVersion(app_path) {
+    return {
+        version: await infoPlist(app_path, 'CFBundleShortVersionString'),
+        buildNumber: await infoPlist(app_path, 'CFBundleVersion'),
+    }
 }
 
 // The name of a build, without extension: the one of the app Xcode built, and what it is when it
@@ -254,8 +264,9 @@ function bundleId() {
     )
 }
 
-// Resolves to { app, ipa, dsyms, log }: the paths of the app, of its .ipa, of its dSYMs and of the
-// log of xcodebuild. signing is the { signer, profile } of credentials.mjs, when sign.mjs signs.
+// Resolves to { ipa | app, version, buildNumber, dsyms, log }: the path of the .ipa, or of the app
+// when there is none, the version and the build number of the app, and the paths of its dSYMs and
+// of the log of xcodebuild. signing is the { signer, profile } of credentials.mjs, when sign.mjs signs.
 async function buildApp(uno_config, options, build_dir, signing) {
     const target_options = TARGETS[options.target]
     const configuration = CONFIGURATIONS[options.configuration]
@@ -345,13 +356,15 @@ async function buildApp(uno_config, options, build_dir, signing) {
         copied.push(path.join(build_dir, file))
     }
 
+    const ipa_path = path.join(build_dir, `${name}.ipa`)
     if (exports(options)) {
-        // Xcode signs the archive for development, and the export again for its distribution: the
-        // app is the one of the .ipa it exports.
+        // Xcode signs the archive for development, and the export again for its distribution,
+        // which keeps the version and the build number of the archive.
         const ipa = await step(`Exporting for ${options.distribution} with Xcode`, () =>
-            exportArchive(archive_path, archive_dir, options, app_path, app),
+            exportArchive(archive_path, archive_dir, options, ipa_path),
         )
-        return { app: app_path, ipa, dsyms: copied, log: log_path }
+        const version = await appVersion(path.join(products_dir, app))
+        return { ipa, ...version, dsyms: copied, log: log_path }
     }
     await cp(path.join(products_dir, app), app_path, { recursive: true })
 
@@ -360,23 +373,25 @@ async function buildApp(uno_config, options, build_dir, signing) {
             signApp(app_path, signing.signer, signing.profile),
         )
     }
-    // A device build to install or upload has its .ipa; the one of uno run, or an unsigned one, not.
-    const ipa =
-        options.target === 'device' && !options.unsigned && !options.device
-            ? await step('Packing the .ipa', () => packIpa(app_path, app))
-            : undefined
-    return { app: app_path, ...(ipa ? { ipa } : {}), dsyms: copied, log: log_path }
+    const version = await appVersion(app_path)
+    // A device build to install or upload is its .ipa, which has the app: it does not stay next to
+    // it. The one of uno run, or an unsigned one, is its app.
+    if (options.target !== 'device' || options.unsigned || options.device) {
+        return { app: app_path, ...version, dsyms: copied, log: log_path }
+    }
+    const ipa = await step('Packing the .ipa', () => packIpa(app_path, app))
+    await rm(app_path, { recursive: true, force: true })
+    return { ipa, ...version, dsyms: copied, log: log_path }
 }
 
 // Exports the archive for the distribution of options, signed by Xcode with the team, which creates
-// the certificate and the profile it needs. The app, which Xcode names app, goes to app_path, and
-// the .ipa next to it with its name; resolves to the path of the .ipa. Its log goes next to that of
-// the archive.
-async function exportArchive(archive_path, archive_dir, options, app_path, app) {
+// the certificate and the profile it needs. The .ipa goes to ipa_path, and its log next to it;
+// resolves to the path of the .ipa.
+async function exportArchive(archive_path, archive_dir, options, ipa_path) {
     const export_dir = path.join(archive_dir, 'export')
     const plist_path = path.join(archive_dir, 'ExportOptions.plist')
     await writeFile(plist_path, exportOptions(options))
-    const log_path = path.join(path.dirname(app_path), 'xcodebuild-export.log')
+    const log_path = path.join(path.dirname(ipa_path), 'xcodebuild-export.log')
     try {
         await xcodebuild(
             [
@@ -398,19 +413,7 @@ async function exportArchive(archive_path, archive_dir, options, app_path, app) 
     if (!exported) {
         fail(`Xcode exported no .ipa in ${path.relative(cwd, export_dir)}.`, { code: 'build_failed' })
     }
-    const ipa_path = app_path.replace(/\.app$/, '.ipa')
     await cp(path.join(export_dir, exported), ipa_path)
-    // The app signed for the distribution, out of the .ipa.
-    const unzip_dir = await mkdtemp(path.join(tmpdir(), 'uno-export-'))
-    try {
-        await exec('ditto', ['-x', '-k', ipa_path, unzip_dir])
-        await cp(path.join(unzip_dir, 'Payload', app), app_path, {
-            recursive: true,
-            verbatimSymlinks: true,
-        })
-    } finally {
-        await rm(unzip_dir, { recursive: true, force: true })
-    }
     return ipa_path
 }
 
@@ -496,7 +499,7 @@ function parseOptions() {
         (name) => options[name],
     )
     if (options.target === 'simulator') {
-        const device_only = [...signers, 'device', 'profile', 'distribution', 'certificate-path'].filter(
+        const device_only = [...signers, 'profile', 'distribution', 'certificate-path'].filter(
             (name) => options[name],
         )
         if (device_only.length > 0) {
@@ -572,13 +575,18 @@ async function main() {
             hint: 'Add "buildNumber": 1 to uno.config.json, and make it greater for each upload, or pass --build-number.',
         })
     }
-    const built = await buildApp(uno_config, options, build_dir, signing)
+    const { version, buildNumber, ...built } = await buildApp(
+        uno_config,
+        options,
+        build_dir,
+        signing,
+    )
     return {
         platform: 'ios',
         target: options.target,
         configuration: options.configuration,
-        version: await infoPlist(built.app, 'CFBundleShortVersionString'),
-        buildNumber: await infoPlist(built.app, 'CFBundleVersion'),
+        version,
+        buildNumber,
         ...(options.target === 'device' && !options.unsigned
             ? { distribution: options.distribution }
             : {}),

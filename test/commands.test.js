@@ -206,6 +206,11 @@ describe('the iOS builder', () => {
         }
     })
 
+    test('a simulator build takes --device, the simulator of uno run', () => {
+        const { last } = builder(['--target', 'simulator', '--device', 'D'])
+        assert.notEqual(last.code, 'usage')
+    })
+
     test('an unknown target is an invalid_arg error with the targets', () => {
         const { code, last } = builder(['--target', 'tv'])
         assert.equal(code, 2)

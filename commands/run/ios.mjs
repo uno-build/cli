@@ -314,15 +314,15 @@ async function main() {
         })
     }
 
-    // The build has its own steps, and its result is the app. For a device, it gets the device
-    // too, which Xcode registers in the team.
+    // The build has its own steps, and its result is the app. It gets the device or the simulator
+    // too, which it builds for only, into run/ios, and a device Xcode registers in the team.
     const { device: _device, timeout, 'exit-on-error': exitOnError, ...build_options } = options
-    if (device.kind === 'device') build_options.device = device.udid
+    build_options.device = device.udid
     const build_args = Object.entries(build_options)
         .filter(([, value]) => value !== undefined && value !== '')
         .flatMap(([name, value]) => [`--${name}`, value])
-    // The app the build made, which its result names: a device build goes apart, into
-    // run/ios/device, with only what that device needs (see build/ios/build.mjs). Its bundle id is
+    // The app the build made, which its result names: it goes apart, into run/ios/device or
+    // run/ios/simulator, with only what that device needs (see build/ios/build.mjs). Its bundle id is
     // the one Xcode wrote into its Info.plist, from the project.
     const built = await forward(BUILDER, build_args, { cwd, failure: 'The iOS build failed.' })
     const app_path = built?.app
