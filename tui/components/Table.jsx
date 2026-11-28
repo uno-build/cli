@@ -22,10 +22,10 @@ import { Rule } from "./Rule.jsx"
 //
 // Mouse: a drag over the cells selects them, from the one it starts in to the one under the pointer,
 // like a spreadsheet does, and copies them when the button is released, whole even when they show
-// cut, a tab between the cells of a row and a row a line; then onCopied is called, to say so. The
-// terminal cannot select while the TUI takes the mouse. A click lets the selection go.
+// cut, a tab between the cells of a row and a row a line, which the bar at the bottom says (see
+// clipboard.js). The terminal cannot select while the TUI takes the mouse. A click lets the selection go.
 // inert: the buttons take no clicks, and nothing is selected.
-export function Table({ columns, groups, footer, inert, onCopied }) {
+export function Table({ columns, groups, footer, inert }) {
     const [lead, ...rest] = columns
     const cells = useRef(new Map())
     const [selection, setSelection] = useState(null)
@@ -58,7 +58,6 @@ export function Table({ columns, groups, footer, inert, onCopied }) {
             const text = selectedText(cells.current, { anchor, head })
             if (!text) return
             copyToClipboard(text)
-            onCopied?.(text)
         }
     })
 

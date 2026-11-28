@@ -6,13 +6,13 @@ import { palette } from "../theme.js"
 
 // Lines of text that the mouse selects as a terminal would, which it cannot while the TUI takes the
 // mouse: a drag selects from the character it starts at to the one under the pointer, on the brand
-// colour, and copies them when the button is released, with the line breaks between lines; then
-// onCopied is called, to say so. A click lets the selection go.
+// colour, and copies them when the button is released, with the line breaks between lines, which the
+// bar at the bottom says (see clipboard.js). A click lets the selection go.
 //
 // lines: [{ text, color }]. Each one wraps at the width of the box, between words, or inside a word
 // longer than a row; what is copied is the text itself, with the spaces where it wraps.
 // inert: nothing is selected.
-export function SelectableText({ lines, inert = false, onCopied }) {
+export function SelectableText({ lines, inert = false }) {
     const ref = useRef(null)
     const { width } = useBoxMetrics(ref)
     const [selection, setSelection] = useState(null)
@@ -51,7 +51,6 @@ export function SelectableText({ lines, inert = false, onCopied }) {
             const copied = text.slice(from, to)
             if (!copied.trim()) return
             copyToClipboard(copied)
-            onCopied?.(copied)
         }
     })
 

@@ -3,6 +3,7 @@
 // session on the left and the log of the one chosen on the right.
 import { useEffect, useRef, useState } from "react"
 import { Box, Text, useBoxMetrics, useFocus, useFocusManager, useInput } from "ink"
+import { copies } from "../clipboard.js"
 import { durationText, timeText } from "../events.js"
 import { useFocusVisible } from "../focus.js"
 import { boxOf, isInside, useMouse } from "../mouse.js"
@@ -18,6 +19,8 @@ import { Rule, VerticalRule } from "./Rule.jsx"
 export const BAR_ROWS = 3
 // How long a command that ended well keeps its colour in the list, before it goes grey.
 const FRESH_FOR = 4000
+// How long the bar says what was copied.
+const COPIED_FOR = 2000
 const WHEEL_STEP = 3
 
 // The rows of the panel, over the bar, of the rows of the screen above it: two thirds of the whole,
@@ -63,9 +66,10 @@ function Mark({ command, fresh = false, bar = false }) {
 }
 
 // The bar at the bottom of the TUI, between two lines: the command that goes on, as it was run (see
-// shownCommand), with its mark, cut at the end where it does not fit, and on the right how many
-// others run, how long it has run or how it ended, and ↑ Logs, which opens the panel, or ↓ Close,
-// which closes it, once open. Its background is raised, like that of the panel. A click anywhere
+// shownCommand), with its mark, cut at the end where it does not fit, and on the right Copied, in
+// green, for a moment, when anything in the TUI copies (see clipboard.js), how many others run, how
+// long it has run or how it ended, and ↑ Logs, which opens the panel, or ↓ Close, which closes it,
+// once open. Its background is raised, like that of the panel. A click anywhere
 // on it opens or closes it, and so do Enter and Space with the focus, which it takes with Tab,
 // underlining Logs once a key is pressed (see focus.js).
 // onToggle: with the id of the command it shows, for the panel to open on it.
@@ -80,6 +84,19 @@ export function CommandBar({ open, onToggle, inert = false }) {
     const pressedRef = useRef(false)
     const [hovered, setHovered] = useState(false)
     const [, setTick] = useState(0)
+    const [copied, setCopied] = useState(null)
+
+    useEffect(() => {
+        const hear = (said) => setCopied({ said })
+        copies.on("copy", hear)
+        return () => copies.off("copy", hear)
+    }, [])
+
+    useEffect(() => {
+        if (!copied) return
+        const timer = setTimeout(() => setCopied(null), COPIED_FOR)
+        return () => clearTimeout(timer)
+    }, [copied])
 
     // It counts every second while the command runs.
     useEffect(() => {
@@ -124,6 +141,7 @@ export function CommandBar({ open, onToggle, inert = false }) {
                     </Box>
                 </Box>
                 <Box flexShrink={0} gap={2}>
+                    {copied && <Text color={theme.status.success}>{copied.said}</Text>}
                     {others > 0 && <Text color={theme.highlight}>+{others} running</Text>}
                     {status && <Text color={status.color}>{status.text}</Text>}
                     <Text

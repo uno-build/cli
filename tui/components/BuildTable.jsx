@@ -43,8 +43,6 @@ const ROWS = 3
 // builds, with a blank row inside each, and + Build, with a blank row over it.
 const CHROME = 2 + 1 + 2 + 2 + 2
 const WHEEL_STEP = 1
-// How long Copied shows, once a drag copied what it selected.
-const COPIED_FOR = 1500
 // The background of the cells selected, as in Table.
 const SELECTION = palette.brand[700]
 
@@ -144,9 +142,9 @@ function rowOf(build, dir) {
 // is, has a raised background, which takes the brand tint while the table has the focus and a key
 // was pressed (see focus.js); the one under the pointer lightens. A click chooses one, and so do
 // ↑ ↓ with the focus; the wheel scrolls. A drag over the cells selects them and copies them, as in
-// the tables of credentials (see Table), and Copied shows next to + Build for a moment. With none
-// yet, it says how to make one. It takes no more rows than its builds do, with + Build right under
-// it, and scrolls once they do not fit. + Build waits while one builds.
+// the tables of credentials (see Table), which the bar at the bottom says (see clipboard.js). With
+// none yet, it says how to make one. It takes no more rows than its builds do, with + Build right
+// under it, and scrolls once they do not fit. + Build waits while one builds.
 // builds: the targets of the builder (see Runner), oldest first, with the type that buildTarget
 // gives them. onCancel(key): cancels a build. onLogs(id): opens the panel of the session on a
 // command. onNew: opens the dialog of + Build. inert: no focus, keys nor clicks.
@@ -157,14 +155,6 @@ export function BuildTable({ builds, dir, selected, onSelect, building, onCancel
     const current = newest.find((build) => build.key === selected) ?? newest[0]
     const running = builds.some((build) => build.command)
     const [, setTick] = useState(0)
-    const [copied, setCopied] = useState(null)
-
-    useEffect(() => {
-        if (!copied) return
-        const timer = setTimeout(() => setCopied(null), COPIED_FOR)
-        return () => clearTimeout(timer)
-    }, [copied])
-
     // The time of what builds goes on every second.
     useEffect(() => {
         if (!running) return
@@ -184,15 +174,11 @@ export function BuildTable({ builds, dir, selected, onSelect, building, onCancel
                 onSelect={onSelect}
                 onCancel={onCancel}
                 onLogs={onLogs}
-                onCopied={() => setCopied({})}
                 inert={inert}
             />
             {/* After the list, so that it comes after it and its actions with Tab. */}
             <Box flexShrink={0} marginTop={1} justifyContent="space-between" gap={2}>
-                <Box gap={2}>
-                    <Button id="build" label="+ Build" variant="tinted" disabled={building} inert={inert} onPress={onNew} />
-                    {copied && <Text color={theme.status.success}>Copied</Text>}
-                </Box>
+                <Button id="build" label="+ Build" variant="tinted" disabled={building} inert={inert} onPress={onNew} />
                 {builds.length > 0 && <Text color={theme.text.tertiary}>{count}</Text>}
             </Box>
         </Box>
@@ -237,8 +223,7 @@ function layoutOf(width) {
 // starts in to the one under the pointer, like a spreadsheet does, and copies them when the button
 // is released, as Table does: a tab between the cells of a row, and a row a line. The second row of
 // a build is one cell under all the columns, which copies the whole path of the file it made.
-// onCopied: called once it copied.
-function BuildList({ builds, dir, current, width, fits, onSelect, onCancel, onLogs, onCopied, inert }) {
+function BuildList({ builds, dir, current, width, fits, onSelect, onCancel, onLogs, inert }) {
     const id = useId()
     const { focus } = useFocusManager()
     const { isFocused } = useFocus({ id, isActive: !inert && builds.length > 0 })
@@ -338,7 +323,6 @@ function BuildList({ builds, dir, current, width, fits, onSelect, onCancel, onLo
             const text = selectedText(cells.current, { anchor, head })
             if (!text) return
             copyToClipboard(text)
-            onCopied()
         } else if (isInside(viewportRef, event)) {
             if (event.type === "wheelUp") setOffset(Math.max(0, top - WHEEL_STEP))
             else if (event.type === "wheelDown") setOffset(Math.min(maxOffset, top + WHEEL_STEP))

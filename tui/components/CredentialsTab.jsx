@@ -1,6 +1,6 @@
 import { existsSync, statSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Box, Text } from 'ink'
 import { keystoreOpens, keystorePassword } from '../../commands/build/android/sign.mjs'
 import {
@@ -231,24 +231,11 @@ export function CredentialsTab({ dir, inert = false, onModal }) {
     )
 }
 
-// What a table calls when it copies what is selected, to show Copied (see Sections).
-const CopiedContext = createContext(() => {})
-
-// How long Copied shows.
-const COPIED_FOR = 1500
-
-// A row of tabs with a line under it, and the one chosen under them, with Copied in green at the
-// bottom left for a moment when one of its tables copies what is selected. sections: [{ id, label,
+// A row of tabs with a line under it, and the one chosen under them. sections: [{ id, label,
 // render }].
 function Sections({ sections, inert }) {
     const [chosen, setChosen] = useState(sections[0].id)
     const section = sections.find((section) => section.id === chosen)
-    const [copied, setCopied] = useState(null)
-    useEffect(() => {
-        if (!copied) return
-        const timer = setTimeout(() => setCopied(null), COPIED_FOR)
-        return () => clearTimeout(timer)
-    }, [copied])
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" overflow="hidden">
             <Tabs>
@@ -271,15 +258,8 @@ function Sections({ sections, inert }) {
                 paddingY={1}
                 overflow="hidden"
             >
-                <CopiedContext.Provider value={(text) => setCopied({ text })}>
-                    {section.render()}
-                </CopiedContext.Provider>
+                {section.render()}
             </Box>
-            {copied && (
-                <Box position="absolute" bottom={1} left={2}>
-                    <Text color={theme.status.success}>Copied</Text>
-                </Box>
-            )}
         </Box>
     )
 }
@@ -413,7 +393,6 @@ function staleNote(warnings) {
 // running, and what uno credentials said, an error in red or a warning,
 // with its hint, which a drag selects and copies (see SelectableText). inert: it is not selected.
 function Status({ busy, message, note, inert }) {
-    const copied = useContext(CopiedContext)
     const said = message?.error ?? message?.warn
     return (
         <>
@@ -422,7 +401,6 @@ function Status({ busy, message, note, inert }) {
             {said && (
                 <SelectableText
                     inert={inert}
-                    onCopied={copied}
                     lines={[
                         { text: said, color: message.error ? theme.status.danger : theme.status.warning },
                         message.hint && { text: message.hint, color: theme.text.tertiary },
@@ -499,7 +477,6 @@ function NoId() {
 // + import asks the keystore and its password. What uno credentials says goes under them: an error
 // in red, or the warning of a key made, to keep a copy.
 function AndroidKeys({ dir, inert, onModal }) {
-    const copied = useContext(CopiedContext)
     const {
         data: keys,
         busy,
@@ -524,7 +501,6 @@ function AndroidKeys({ dir, inert, onModal }) {
             ) : (
                 <Table
                     inert={quiet}
-                    onCopied={copied}
                     columns={[
                         PROJECT_COLUMN,
                         { title: 'Keystore', width: 12 },
@@ -631,7 +607,6 @@ function AndroidKeys({ dir, inert, onModal }) {
 // + create, under them, asks the kind and the team whose key has Apple make it, or says to import a
 // key first; + import asks the .p12 and its password, and remove asks first.
 function Certificates({ inert, onModal }) {
-    const copied = useContext(CopiedContext)
     const {
         data: certificates,
         note,
@@ -698,7 +673,6 @@ function Certificates({ inert, onModal }) {
             ) : (
                 <Table
                     inert={quiet}
-                    onCopied={copied}
                     footer={buttons}
                     columns={[
                         { title: 'Team', width: 30 },
@@ -800,7 +774,6 @@ function Certificates({ inert, onModal }) {
 // id of its team and when it was added. + import, under them, asks the .p8 and the issuer id, and its key id only when the name of the .p8
 // does not have it, or when App Store Connect did not take it; remove asks first.
 function ApiKeys({ inert, onModal }) {
-    const copied = useContext(CopiedContext)
     const {
         data: keys,
         busy,
@@ -841,7 +814,6 @@ function ApiKeys({ inert, onModal }) {
             ) : (
                 <Table
                     inert={quiet}
-                    onCopied={copied}
                     footer={importButton}
                     columns={[
                         { title: 'Key id', width: 10 },
@@ -1011,7 +983,6 @@ function profileIdCell({ id, status }, inert) {
 // or that it has none, or no id. + import, under them, asks a profile, whose distribution it says,
 // and remove asks first.
 function IosProfiles({ dir, inert, onModal }) {
-    const copied = useContext(CopiedContext)
     // The certificates of the profiles as last asked to Apple first, at once, and then as Apple says now.
     const read = (offline) =>
         runUno([...PROFILE, '--action', 'list', '--all', ...(offline ? ['--offline'] : [])]).then(
@@ -1060,7 +1031,6 @@ function IosProfiles({ dir, inert, onModal }) {
             ) : (
                 <Table
                     inert={quiet}
-                    onCopied={copied}
                     columns={[
                         PROJECT_COLUMN,
                         { title: 'Profile', width: 11 },

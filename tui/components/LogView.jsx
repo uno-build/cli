@@ -30,8 +30,9 @@ const KIND_COLORS = {
 // It takes the focus, with Tab or a click, which dashes the line under the title once a key is
 // pressed (see focus.js): with it, ↑ ↓ scroll a line at a time.
 // Mouse: the wheel over it, a click or a drag on the scrollbar, and a drag over the lines, which
-// selects them and copies them when the button is released: the terminal cannot select while
-// the TUI takes the mouse. Esc or a click lets the selection go.
+// selects them and copies them when the button is released, which the bar at the bottom says (see
+// clipboard.js): the terminal cannot select while the TUI takes the mouse. Esc or a click lets the
+// selection go.
 // When there are no lines, `empty` shows instead. inert: it takes no focus, keys nor clicks.
 // source: what it shows, like the key of a target; another one starts again at its end.
 // id: to give it the focus from outside, and to tell it from another log on screen.
@@ -52,7 +53,6 @@ export function LogView({ id = "logs", lines, empty, title, note, right, source,
         selectionRef.current = next
         setSelectionState(next)
     }
-    const [copied, setCopied] = useState(null)
     const viewport = useBoxMetrics(viewportRef)
 
     const height = viewport.height
@@ -67,13 +67,6 @@ export function LogView({ id = "logs", lines, empty, title, note, right, source,
         setOffset(0)
         setSelection(null)
     }, [source])
-
-    // "Copied" shows in the place of the note for a moment.
-    useEffect(() => {
-        if (!copied) return
-        const timer = setTimeout(() => setCopied(null), 2000)
-        return () => clearTimeout(timer)
-    }, [copied])
 
     const scrollTo = (next) => {
         const clamped = Math.max(0, Math.min(maxOffset, Math.round(next)))
@@ -118,9 +111,8 @@ export function LogView({ id = "logs", lines, empty, title, note, right, source,
                 selectingRef.current = false
                 const text = selectionRef.current && selectedText(lines, selectionRef.current)
                 if (text) {
-                    copyToClipboard(text)
                     const count = text.split("\n").length
-                    setCopied(`Copied ${count} line${count === 1 ? "" : "s"}`)
+                    copyToClipboard(text, `Copied ${count} line${count === 1 ? "" : "s"}`)
                 } else setSelection(null)
             }
             return
@@ -150,7 +142,6 @@ export function LogView({ id = "logs", lines, empty, title, note, right, source,
         else if (event.type === "wheelDown") scrollTo(y + WHEEL_STEP)
     })
 
-    const shownRight = copied ?? right
     return (
         <Box flexDirection="column" {...box}>
             <Box height={1} flexShrink={0} justifyContent="space-between" gap={2}>
@@ -162,13 +153,9 @@ export function LogView({ id = "logs", lines, empty, title, note, right, source,
                         {note && <Text color={theme.text.tertiary}> · {note}</Text>}
                     </Text>
                 </Box>
-                {shownRight && (
+                {right && (
                     <Box flexShrink={0}>
-                        {typeof shownRight === "string" ? (
-                            <Text color={copied ? theme.status.success : theme.text.tertiary}>{shownRight}</Text>
-                        ) : (
-                            shownRight
-                        )}
+                        {typeof right === "string" ? <Text color={theme.text.tertiary}>{right}</Text> : right}
                     </Box>
                 )}
             </Box>
