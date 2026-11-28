@@ -876,6 +876,8 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
     const [selected, setSelected] = useState(null)
     const [selectedBuild, setSelectedBuild] = useState(null)
     const [selectedSubmit, setSelectedSubmit] = useState(null)
+    // The platform of the tab of submit, iOS or Android.
+    const [submitPlatform, setSubmitPlatform] = useState('ios')
     // The dialog open: null, "run" or "build".
     const [dialog, setDialog] = useState(null)
     const inert = dialog !== null || quitting || covered
@@ -926,7 +928,16 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
             key: platform,
             label: PLATFORM_NAMES[platform],
             detail: 'App Store',
-            args: ['upload', '--platform', platform, '--file', relative(dir, file), '--wait'],
+            args: [
+                'upload',
+                '--platform',
+                platform,
+                '--action',
+                'upload',
+                '--file',
+                relative(dir, file),
+                '--wait',
+            ],
             file,
             mtime,
         })
@@ -1013,6 +1024,8 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
                     dir={dir}
                     builds={builds}
                     submits={submits}
+                    platform={submitPlatform}
+                    onPlatform={setSubmitPlatform}
                     selected={selectedSubmit}
                     onSelect={setSelectedSubmit}
                     onSubmit={submit}

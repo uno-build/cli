@@ -1,6 +1,7 @@
 // uno upload of iOS, run as a command with a home of its own and the Apple of fake-apple.mjs, and an xcrun of its
 // own in place of altool, which says where it was called: an .ipa made here, signed with a profile made here, is
-// checked, uploaded with the key of its team, and followed until Apple has processed it.
+// checked, uploaded with the key of its team, and followed until Apple has processed it; and the builds of the app
+// are listed with --action list.
 import { after, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -52,6 +53,20 @@ function upload(args, env = {}) {
     return { code: result.status, events, data: last.type === 'result' ? last.data : last }
 }
 
+// The team key of the team, kept as uno credentials keeps it.
+function keepKey() {
+    const keys = join(dir, 'home/.uno/credentials/apple/api-keys')
+    mkdirSync(keys, { recursive: true })
+    writeFileSync(
+        join(keys, `${ISSUER}.p8`),
+        generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' }),
+    )
+    writeFileSync(
+        join(keys, `${ISSUER}.json`),
+        JSON.stringify({ keyId: 'KEYONE0000', issuerId: ISSUER, created: '2026-11-27', teamId: TEAM }),
+    )
+}
+
 // An .ipa of the distribution given: an app with its Info.plist and a profile of the team, signed as Apple's are.
 function ipa(name, distribution) {
     const keys = forge.pki.rsa.generateKeyPair(1024)
@@ -95,16 +110,7 @@ describe('uno upload of iOS', { skip: process.platform !== 'darwin' }, () => {
         const store = ipa('store', 'app-store')
         assert.equal(upload(['--file', store]).data.code, 'no_api_key')
 
-        const keys = join(dir, 'home/.uno/credentials/apple/api-keys')
-        mkdirSync(keys, { recursive: true })
-        writeFileSync(
-            join(keys, `${ISSUER}.p8`),
-            generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' }),
-        )
-        writeFileSync(
-            join(keys, `${ISSUER}.json`),
-            JSON.stringify({ keyId: 'KEYONE0000', issuerId: ISSUER, created: '2026-11-27', teamId: TEAM }),
-        )
+        keepKey()
 
         assert.equal(upload(['--file', ipa('adhoc', 'ad-hoc')]).data.code, 'invalid_ipa')
         assert.equal(upload(['--file', store], { FAKE_APPLE_NO_APP: '1' }).data.code, 'app_missing')
@@ -122,5 +128,41 @@ describe('uno upload of iOS', { skip: process.platform !== 'darwin' }, () => {
         assert.equal(waited.code, 0, JSON.stringify(waited.data))
         assert.equal(waited.data.state, 'VALID')
         assert.ok(waited.events.some((event) => event.type === 'info' && event.text === 'Apple: VALID'))
+    })
+})
+
+describe('uno upload --action list of iOS', () => {
+    test('lists the builds of the app, the newest first, with where each one is', () => {
+        const list = (args, env) => upload(['--action', 'list', '--bundle-id', 'com.example.game', ...args], env)
+        rmSync(join(dir, 'home/.uno/credentials/apple/api-keys'), { recursive: true, force: true })
+        assert.equal(list([]).data.code, 'no_api_key')
+
+        keepKey()
+        assert.equal(list([], { FAKE_APPLE_NO_APP: '1' }).data.code, 'app_missing')
+        assert.deepEqual(list([], { FAKE_APPLE_NO_BUILDS: '1' }).data.builds, [])
+
+        const listed = list([])
+        assert.equal(listed.code, 0, JSON.stringify(listed.data))
+        assert.deepEqual(listed.data.app, { id: 'APP1', name: 'Game', bundleId: 'com.example.game' })
+        assert.equal(listed.data.issuerId, ISSUER)
+        const [processing, tested] = listed.data.builds
+        assert.deepEqual(
+            [processing.version, processing.buildNumber, processing.processing, processing.appStore],
+            ['1.0.0', '8', 'PROCESSING', null],
+        )
+        assert.deepEqual(tested, {
+            id: 'BUILD7',
+            version: '1.0.0',
+            buildNumber: '7',
+            uploaded: '2026-11-27T10:00:00.000Z',
+            expires: '2027-02-25T10:00:00.000Z',
+            expired: false,
+            processing: 'VALID',
+            testflight: { internal: 'IN_BETA_TESTING', external: 'READY_FOR_BETA_SUBMISSION' },
+            appStore: { version: '1.0.0', state: 'WAITING_FOR_REVIEW' },
+            url: 'https://appstoreconnect.apple.com/apps/APP1/testflight/ios/BUILD7',
+        })
+        // --file and --wait are of an upload.
+        assert.equal(list(['--wait']).data.code, 'arg_not_applicable')
     })
 })

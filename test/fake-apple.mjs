@@ -1,7 +1,9 @@
 // Loaded with --import into a command, it stands for App Store Connect, so that the tests never ask the real one:
 //
 //   GET /apps                   an app, of the bundle id of filter[bundleId], or none with FAKE_APPLE_NO_APP
-//   GET /builds                 none, or one with FAKE_APPLE_BUILD_TAKEN, as for a build number taken
+//   GET /builds                 none, or one with FAKE_APPLE_BUILD_TAKEN, as for a build number taken; with include, as
+//                               builds.mjs lists them, two builds of 1.0.0, 8 processing and 7 in TestFlight and in
+//                               review for the App Store, or none with FAKE_APPLE_NO_BUILDS
 //   GET /bundleIds              a bundle id of the team, with the identifier of filter[identifier], or none with
 //                               FAKE_APPLE_NO_BUNDLES; its id is B:<identifier>
 //   GET /devices                an enabled iPhone, or none with FAKE_APPLE_NO_DEVICES
@@ -120,6 +122,41 @@ ${devices}
     }
 }
 
+// The builds of the app, as GET /builds gives them with the resources they refer to.
+const one = (type, id) => ({ data: { type, id } })
+const BUILD_LIST = {
+    data: [
+        {
+            type: 'builds',
+            id: 'BUILD8',
+            attributes: { version: '8', uploadedDate: '2026-11-28T10:00:00.000Z', expired: false, processingState: 'PROCESSING' },
+            relationships: { preReleaseVersion: one('preReleaseVersions', 'PRE1'), buildBetaDetail: one('buildBetaDetails', 'BETA8') },
+        },
+        {
+            type: 'builds',
+            id: 'BUILD7',
+            attributes: {
+                version: '7',
+                uploadedDate: '2026-11-27T10:00:00.000Z',
+                expirationDate: '2027-02-25T10:00:00.000Z',
+                expired: false,
+                processingState: 'VALID',
+            },
+            relationships: {
+                preReleaseVersion: one('preReleaseVersions', 'PRE1'),
+                buildBetaDetail: one('buildBetaDetails', 'BETA7'),
+                appStoreVersion: one('appStoreVersions', 'VERSION1'),
+            },
+        },
+    ],
+    included: [
+        { type: 'preReleaseVersions', id: 'PRE1', attributes: { version: '1.0.0' } },
+        { type: 'buildBetaDetails', id: 'BETA8', attributes: { internalBuildState: 'PROCESSING', externalBuildState: 'PROCESSING' } },
+        { type: 'buildBetaDetails', id: 'BETA7', attributes: { internalBuildState: 'IN_BETA_TESTING', externalBuildState: 'READY_FOR_BETA_SUBMISSION' } },
+        { type: 'appStoreVersions', id: 'VERSION1', attributes: { versionString: '1.0.0', appVersionState: 'WAITING_FOR_REVIEW' } },
+    ],
+}
+
 const ROUTES = {
     'GET /apps': (params) =>
         answer(200, {
@@ -128,10 +165,12 @@ const ROUTES = {
                     ? []
                     : [{ type: 'apps', id: 'APP1', attributes: { name: 'Game', bundleId: params.get('filter[bundleId]') } }],
         }),
-    'GET /builds': () =>
-        answer(200, {
+    'GET /builds': (params) => {
+        if (params.get('include')) return answer(200, process.env.FAKE_APPLE_NO_BUILDS ? { data: [] } : BUILD_LIST)
+        return answer(200, {
             data: process.env.FAKE_APPLE_BUILD_TAKEN ? [{ type: 'builds', id: 'BUILD1', attributes: { version: '1' } }] : [],
-        }),
+        })
+    },
     'GET /bundleIds': (params) => {
         if (process.env.FAKE_APPLE_NO_BUNDLES) return answer(200, { data: [] })
         const identifier = params.get('filter[identifier]') ?? 'com.example.game'

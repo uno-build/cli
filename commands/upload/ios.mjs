@@ -1,6 +1,6 @@
 // Uploads an .ipa to App Store Connect with the scripts of publish/ios, which take every path, so that a server
 // runs them as they are: upload.mjs, with the team key that uno keeps for the team of the .ipa, and, with wait,
-// status.mjs, again and again, until Apple has processed the build.
+// status.mjs, again and again, until Apple has processed the build. Lists the builds of an app with builds.mjs.
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import process from 'node:process'
@@ -11,6 +11,7 @@ import { ipaInfo } from '../publish/ios/ipa.mjs'
 
 const UPLOAD = fileURLToPath(new URL('../publish/ios/upload.mjs', import.meta.url))
 const STATUS = fileURLToPath(new URL('../publish/ios/status.mjs', import.meta.url))
+const BUILDS = fileURLToPath(new URL('../publish/ios/builds.mjs', import.meta.url))
 // How often status.mjs asks, in seconds, and for how long: Apple takes from minutes to half an hour, and does not know
 // an upload for a while after it. UNO_UPLOAD_POLL_SECONDS changes how often, as the tests do.
 const POLL_SECONDS = Number(process.env.UNO_UPLOAD_POLL_SECONDS) || 30
@@ -94,4 +95,33 @@ export async function uploadIos({ file, 'issuer-id': issuerId, wait }) {
         state: processed.state,
         message: 'Apple has processed the build: it is in TestFlight.',
     }
+}
+
+// The builds that App Store Connect has of the app of a bundle id, the newest first, as builds.mjs gives them, with
+// the issuer id of the key that listed them: with the key of issuerId, or else with the first that uno keeps whose
+// team has the app.
+export async function listIos({ 'bundle-id': bundleId, 'issuer-id': issuerId }) {
+    const keys = savedApiKeys().filter((key) => !issuerId || key.issuerId === issuerId)
+    if (keys.length === 0) {
+        fail('uno keeps no App Store Connect API key, which lists the builds of the app.', {
+            code: 'no_api_key',
+            hint: 'Import the team key of the team of the app with uno credentials --platform ios --type api-key --action import.',
+        })
+    }
+    return step('Asking App Store Connect', async () => {
+        let missing
+        for (const key of keys) {
+            const { result, error } = await scriptResult(BUILDS, [
+                '--p8', key.file, '--issuer-id', key.issuerId, '--key-id', key.keyId, '--bundle-id', bundleId,
+            ])
+            if (!error) return { ...result, issuerId: key.issuerId }
+            const { type: _, message, ...details } = error
+            if (error.code !== 'app_missing') fail(message, details)
+            missing = error
+        }
+        fail(keys.length > 1 ? `No team of the keys that uno keeps has the app ${bundleId}.` : missing.message, {
+            code: 'app_missing',
+            hint: missing.hint,
+        })
+    })
 }

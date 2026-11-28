@@ -1,9 +1,10 @@
-// The questions of uno upload: the platform, the file to upload and whether to wait for the store to process it.
-// commands/upload.js reads them as flags, and the TUI passes them from the tab of Submit (see tui/components/SubmitTable.jsx).
+// The questions of uno upload: the platform, whether to upload or to list what is uploaded, the file to upload and
+// whether to wait for the store to process it, or the app whose builds to list. commands/upload.js reads them as flags,
+// and the TUI passes them from the tab of Submit (see tui/components/SubmitTable.jsx).
 import { existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineArgs } from '../../lib/args.js'
-import { projectIpa } from '../../lib/apple.js'
+import { projectBundleId, projectIpa } from '../../lib/apple.js'
 import { savedApiKeys } from '../../lib/credentials.js'
 
 export const ARGS = defineArgs({
@@ -12,6 +13,16 @@ export const ARGS = defineArgs({
         badge: 'platform',
         description: 'Which platform?',
         options: [{ value: 'ios', label: 'iOS', hint: '(an .ipa to App Store Connect, for TestFlight)' }],
+    },
+    // Upload a build, or list the builds that the store has of the app, the newest first.
+    action: {
+        badge: 'do',
+        description: 'What should we do?',
+        options: [
+            { value: 'upload', label: 'Upload', hint: '(a build to the store)' },
+            { value: 'list', label: 'List', hint: '(the builds the store has)' },
+        ],
+        default: 'upload',
     },
     // The .ipa, by default the one uno build makes of the project for the App Store.
     file: {
@@ -25,11 +36,22 @@ export const ARGS = defineArgs({
             if (!existsSync(resolve(file)) || !statSync(resolve(file)).isFile()) return `File not found: ${file}`
             return file.endsWith('.ipa') || `Not an .ipa file: ${file}`
         },
+        when: (args) => args.action === 'upload',
     },
-    // The team key that uploads it, by the issuer id of its team: by default the one of the team of the .ipa.
+    // The app whose builds to list, by its bundle id, by default the one of the Xcode project of the folder.
+    'bundle-id': {
+        badge: 'app',
+        description: 'Of which app? Its bundle id, by default the one of the project',
+        placeholder: 'com.example.game',
+        required: true,
+        default: () => projectBundleId() ?? '',
+        when: (args) => args.action === 'list',
+    },
+    // The team key that uploads it, by the issuer id of its team: by default the one of the team of the .ipa; or that
+    // lists the builds, by default the first one whose team has the app.
     'issuer-id': {
         badge: 'team',
-        description: 'With the key of which team? By default the one of the team of the .ipa',
+        description: 'With the key of which team? By default the one of the team of the .ipa, or of the app',
         default: '',
         ask: false,
         validate: (value) =>
@@ -43,5 +65,6 @@ export const ARGS = defineArgs({
         type: 'boolean',
         default: false,
         ask: false,
+        when: (args) => args.action === 'upload',
     },
 })

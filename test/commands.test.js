@@ -318,6 +318,7 @@ describe('the scripts of publish/ios', () => {
     // Each one with the flags it needs, all of them missing.
     const SCRIPTS = {
         build: ['config'],
+        builds: ['p8', 'issuer-id', 'key-id', 'bundle-id'],
         certificate: ['p8', 'issuer-id', 'key-id', 'output'],
         profile: ['p8', 'issuer-id', 'key-id', 'bundle-id', 'p12', 'password', 'output'],
         sign: ['app', 'p12', 'password', 'profile', 'output'],
