@@ -41,7 +41,8 @@ function optionsOf(arg, answers) {
 // question with options is a select; one without is a text, with its default in grey. Esc goes
 // back a question, or closes the dialog from the first one. onSubmit gets the answers.
 // title and note name the dialog and the command, like Run and uno run, in its first row: the
-// dialog is a box over the screen, like the menus of pine, with nothing in its line.
+// dialog is a box over the screen, like the menus of pine, with nothing in its line, raised over
+// it in the background of the panel of the logs (see Session.jsx), line and all.
 // prepare: what a question needs before it is asked, by its name, as { text, run }: run, async,
 // is called with the answers above it each time the dialog reaches it, with text and three dots
 // meanwhile.
@@ -116,7 +117,12 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
             left={Math.max(0, Math.floor((columns - width) / 2))}
             top={Math.max(0, Math.floor((rows - (height || 14)) / 2))}
         >
-            <Frame borderColor={theme.border.strong} backgroundColor={theme.bg.page} flexGrow={1}>
+            <Frame
+                borderColor={theme.border.strong}
+                backgroundColor={theme.bg.raised}
+                lineBackground={theme.bg.raised}
+                flexGrow={1}
+            >
                 <Box flexDirection="column" paddingX={2} paddingY={1} gap={1}>
                     <Box justifyContent="space-between" gap={2}>
                         <Text color={theme.text.primary} bold>
