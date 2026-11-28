@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react"
-import { Box, Text, measureElement, useFocus, useFocusManager, useInput } from "ink"
+import { Box, Text, measureElement, useBoxMetrics, useFocus, useFocusManager, useInput } from "ink"
 import { copyToClipboard } from "../clipboard.js"
 import { useFocusVisible } from "../focus.js"
-import { isInside, useMouse } from "../mouse.js"
+import { boxOf, isInside, useMouse } from "../mouse.js"
 import { palette, theme } from "../theme.js"
 import { Button } from "./Button.jsx"
 import { PathLink } from "./PathLink.jsx"
@@ -46,7 +46,8 @@ function layoutOf(columns, drops, width) {
 // instead of in each button, like the Stop of DeviceList: Ink goes through what takes focus in the
 // order it showed up, so a button that shows when another item is chosen would come last. With the
 // focus, Enter or Space press the action. The actions of the others take clicks only. With no items
-// it takes no focus. The wheel scrolls, and a drag over the cells selects them and copies them when
+// it takes no focus. The wheel scrolls, and so do a click and a drag on the scrollbar on its right,
+// like that of a log (see LogView), which shows once they do not fit; a drag over the cells selects them and copies them when
 // the button is released, as Table does: a tab between the cells of a row, and a row a line, which
 // the bar at the bottom says (see clipboard.js). The second row of an item is one cell under all the
 // columns, which copies the whole path of the file it made.
@@ -82,6 +83,10 @@ export function JobList({
     const { isFocused } = useFocus({ id, isActive: !inert && items.length > 0 })
     const focusVisible = useFocusVisible()
     const viewportRef = useRef(null)
+    const scrollbarRef = useRef(null)
+    const { height: scrollbarHeight } = useBoxMetrics(scrollbarRef)
+    // Whether the scrollbar is dragged, which lightens its thumb.
+    const [scrolling, setScrolling] = useState(false)
     const [offset, setOffset] = useState(0)
     const layout = layoutOf(columns, drops, width)
     const index_of = Object.fromEntries(columns.map((column, index) => [column.name, index]))
@@ -145,9 +150,26 @@ export function JobList({
         return null
     }
 
+    // Moves the items so that the thumb is under the pointer.
+    const scrollToPointer = (pointerY) => {
+        const bar = boxOf(scrollbarRef)
+        if (!bar || bar.height < 2) return
+        const ratio = Math.max(0, Math.min(1, (pointerY - bar.y) / (bar.height - 1)))
+        setOffset(Math.round(ratio * maxOffset))
+    }
+
     useMouse((event) => {
         if (inert) return
-        if (event.type === "down" && event.button === "left") {
+        if (scrolling) {
+            if (event.type === "drag") scrollToPointer(event.y)
+            else if (event.type === "up") setScrolling(false)
+            return
+        }
+        if (event.type === "down" && event.button === "left" && maxOffset > 0 && isInside(scrollbarRef, event)) {
+            setSelection(null)
+            setScrolling(true)
+            scrollToPointer(event.y)
+        } else if (event.type === "down" && event.button === "left") {
             setSelection(null)
             const cell = cellAt(event)
             drag.current = cell && { anchor: cell, head: cell, moved: false }
@@ -179,111 +201,143 @@ export function JobList({
 
     return (
         <Box flexShrink={1} flexDirection="column" overflow="hidden">
-            <Columns
-                layout={layout}
-                color={theme.text.tertiary}
-                cells={Object.fromEntries(columns.map((column) => [column.name, column.title]))}
-            />
+            {/* With the column of the scrollbar on its right, as the rows of the items have it. */}
+            <Box flexShrink={0}>
+                <Box flexGrow={1} flexDirection="column">
+                    <Columns
+                        layout={layout}
+                        color={theme.text.tertiary}
+                        cells={Object.fromEntries(columns.map((column) => [column.name, column.title]))}
+                    />
+                </Box>
+                <Box width={1} flexShrink={0} />
+            </Box>
             <Rule dashed={showsFocus} />
             {items.length === 0 ? (
                 empty
             ) : (
-                <Box ref={viewportRef} flexShrink={1} flexDirection="column" overflow="hidden" paddingY={1} gap={1}>
-                    {items.slice(top, top + fits).map((item, shown) => {
-                        const row = rowOf(item)
-                        const isCurrent = item === current
-                        const own = isCurrent ? byName : actionsOf(item)
-                        // Its two rows in the grid of the selection.
-                        const first = (top + shown) * 2
-                        const second = { row: first + 1, from: 0, to: columns.length - 1, value: row.second.file ?? row.second.text }
-                        return (
-                            <Box
-                                key={item.key}
-                                flexDirection="column"
-                                flexShrink={0}
-                                backgroundColor={isCurrent && showsFocus ? palette.brand[950] : undefined}
-                            >
-                                <Columns
-                                    layout={layout}
-                                    mark={row.mark}
-                                    cells={row.cells}
-                                    colors={row.colors}
-                                    bold={row.bold}
-                                    links={Object.fromEntries(
-                                        columns.filter((column) => own[column.name]).map((column) => [column.name, own[column.name]]),
-                                    )}
-                                    focusedOn={focusedOn}
-                                    inert={inert}
-                                    select={{
-                                        ref: (name, value) =>
-                                            cellRef(`${item.key}:${name}`, {
-                                                row: first,
-                                                from: index_of[name],
-                                                to: index_of[name],
-                                                value,
-                                            }),
-                                        within: (name) =>
-                                            within(selection, { row: first, from: index_of[name], to: index_of[name] }),
-                                    }}
-                                />
-                                <Box height={1} paddingLeft={1 + MARK} paddingRight={1} overflow="hidden">
-                                    <Box
-                                        ref={cellRef(`${item.key}:second`, second)}
-                                        flexShrink={1}
-                                        minWidth={0}
-                                        overflow="hidden"
-                                        gap={2}
-                                        backgroundColor={within(selection, second) ? SELECTION : undefined}
-                                    >
-                                        {row.second.path !== undefined ? (
-                                            <>
-                                                <PathLink
-                                                    label={row.second.path}
-                                                    file={row.second.file}
-                                                    focused={focusedOn(own.reveal)}
-                                                    inert={inert}
-                                                />
-                                                {row.second.size && (
-                                                    <Box flexShrink={0}>
-                                                        <Text color={theme.text.tertiary}>{row.second.size}</Text>
-                                                    </Box>
-                                                )}
-                                            </>
-                                        ) : (
-                                            <Text color={row.second.color} wrap="truncate-end">
-                                                {row.second.text}
-                                            </Text>
+                <Box ref={viewportRef} flexShrink={1} flexDirection="row" overflow="hidden">
+                    <Box flexGrow={1} flexShrink={1} flexDirection="column" overflow="hidden" paddingY={1} gap={1}>
+                        {items.slice(top, top + fits).map((item, shown) => {
+                            const row = rowOf(item)
+                            const isCurrent = item === current
+                            const own = isCurrent ? byName : actionsOf(item)
+                            // Its two rows in the grid of the selection.
+                            const first = (top + shown) * 2
+                            const second = { row: first + 1, from: 0, to: columns.length - 1, value: row.second.file ?? row.second.text }
+                            return (
+                                <Box
+                                    key={item.key}
+                                    flexDirection="column"
+                                    flexShrink={0}
+                                    backgroundColor={isCurrent && showsFocus ? palette.brand[950] : undefined}
+                                >
+                                    <Columns
+                                        layout={layout}
+                                        mark={row.mark}
+                                        cells={row.cells}
+                                        colors={row.colors}
+                                        bold={row.bold}
+                                        links={Object.fromEntries(
+                                            columns.filter((column) => own[column.name]).map((column) => [column.name, own[column.name]]),
                                         )}
-                                    </Box>
-                                    <Box flexGrow={1} minWidth={2} />
-                                    <Box flexShrink={0} gap={2}>
-                                        {row.note && <Text color={row.note.color}>{row.note.text}</Text>}
-                                        {actionNames
-                                            .filter((name) => name !== "reveal" && !(name in index_of))
-                                            .map(
-                                                (name) =>
-                                                    own[name] && (
-                                                        <Button
-                                                            key={name}
-                                                            label={own[name].label}
-                                                            variant={own[name].variant ?? "link"}
-                                                            focusable={false}
-                                                            focused={focusedOn(own[name])}
-                                                            disabled={own[name].disabled}
-                                                            inert={inert}
-                                                            onPress={own[name].onPress}
-                                                        />
-                                                    ),
+                                        focusedOn={focusedOn}
+                                        inert={inert}
+                                        select={{
+                                            ref: (name, value) =>
+                                                cellRef(`${item.key}:${name}`, {
+                                                    row: first,
+                                                    from: index_of[name],
+                                                    to: index_of[name],
+                                                    value,
+                                                }),
+                                            within: (name) =>
+                                                within(selection, { row: first, from: index_of[name], to: index_of[name] }),
+                                        }}
+                                    />
+                                    <Box height={1} paddingLeft={1 + MARK} paddingRight={1} overflow="hidden">
+                                        <Box
+                                            ref={cellRef(`${item.key}:second`, second)}
+                                            flexShrink={1}
+                                            minWidth={0}
+                                            overflow="hidden"
+                                            gap={2}
+                                            backgroundColor={within(selection, second) ? SELECTION : undefined}
+                                        >
+                                            {row.second.path !== undefined ? (
+                                                <>
+                                                    <PathLink
+                                                        label={row.second.path}
+                                                        file={row.second.file}
+                                                        focused={focusedOn(own.reveal)}
+                                                        inert={inert}
+                                                    />
+                                                    {row.second.size && (
+                                                        <Box flexShrink={0}>
+                                                            <Text color={theme.text.tertiary}>{row.second.size}</Text>
+                                                        </Box>
+                                                    )}
+                                                </>
+                                            ) : (
+                                                <Text color={row.second.color} wrap="truncate-end">
+                                                    {row.second.text}
+                                                </Text>
                                             )}
+                                        </Box>
+                                        <Box flexGrow={1} minWidth={2} />
+                                        <Box flexShrink={0} gap={2}>
+                                            {row.note && <Text color={row.note.color}>{row.note.text}</Text>}
+                                            {actionNames
+                                                .filter((name) => name !== "reveal" && !(name in index_of))
+                                                .map(
+                                                    (name) =>
+                                                        own[name] && (
+                                                            <Button
+                                                                key={name}
+                                                                label={own[name].label}
+                                                                variant={own[name].variant ?? "link"}
+                                                                focusable={false}
+                                                                focused={focusedOn(own[name])}
+                                                                disabled={own[name].disabled}
+                                                                inert={inert}
+                                                                onPress={own[name].onPress}
+                                                            />
+                                                        ),
+                                                )}
+                                        </Box>
                                     </Box>
                                 </Box>
-                            </Box>
-                        )
-                    })}
+                            )
+                        })}
+                    </Box>
+                    <Box ref={scrollbarRef} width={1} flexShrink={0} flexDirection="column">
+                        <Scrollbar height={scrollbarHeight} top={top} fits={fits} total={items.length} active={scrolling} />
+                    </Box>
                 </Box>
             )}
             <Rule dashed={showsFocus} />
         </Box>
+    )
+}
+
+// The scrollbar of the items, as tall as height, once total of them do not fit, fits at a time from
+// top: a line, with a thumb as long as the share of them in view, as that of a log (see LogView).
+// The thumb is a cell painted with its background, not a glyph: heavy lines such as ┃ are missing
+// from fonts like Monaco, which the terminal then takes from a font that does not line up.
+function Scrollbar({ height, top, fits, total, active }) {
+    if (!height || total <= fits) return null
+    const thumbSize = Math.max(1, Math.round((height * fits) / total))
+    const thumbStart = Math.round((top / (total - fits)) * (height - thumbSize))
+    return Array.from({ length: height }, (_, i) =>
+        i >= thumbStart && i < thumbStart + thumbSize ? (
+            <Text key={i} backgroundColor={active ? theme.text.secondary : theme.text.tertiary}>
+                {" "}
+            </Text>
+        ) : (
+            <Text key={i} color={theme.border.strong}>
+                │
+            </Text>
+        ),
     )
 }
 

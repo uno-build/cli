@@ -26,7 +26,7 @@ import { apiKeyOptions, profileCertificateOptions } from '../commands/credential
 import { ARGS as RUN_ARGS, findDevice, setDevices } from '../commands/run/args.mjs'
 import { Button } from './components/Button.jsx'
 import { CredentialsTab } from './components/CredentialsTab.jsx'
-import { BuildTable } from './components/BuildTable.jsx'
+import { BuildTable, builtFile } from './components/BuildTable.jsx'
 import { SubmitTable } from './components/SubmitTable.jsx'
 import { DeviceList } from './components/DeviceList.jsx'
 import { Image } from './components/Image.jsx'
@@ -875,7 +875,6 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
     const [tab, setTab] = useState('run')
     const [selected, setSelected] = useState(null)
     const [selectedBuild, setSelectedBuild] = useState(null)
-    const [selectedSubmit, setSelectedSubmit] = useState(null)
     // The platform of the tab of submit, iOS or Android.
     const [submitPlatform, setSubmitPlatform] = useState('ios')
     // The dialog open: null, "run" or "build".
@@ -918,12 +917,14 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
         setSelectedBuild(build.key)
     }
 
-    // A build that goes to a store, uploaded with uno upload: an .ipa to App Store Connect, followed
-    // until it is in TestFlight. One upload of each platform at a time, which the target of the
-    // platform is, with the file it takes and when it was written, so that the table knows it is
-    // the upload of that build (see SubmitTable).
-    const submit = ({ platform, file, mtime }) => {
-        if (submitter.targets.get(platform)?.command) return
+    // A build of the session that goes to a store, uploaded with uno upload: an .ipa to App Store
+    // Connect, followed until it is in TestFlight. One upload of each platform at a time, which the
+    // target of the platform is, with the key of the build, so that the table knows it is the upload
+    // of that build (see SubmitTable).
+    const submit = (build) => {
+        const platform = build.store
+        const file = builtFile(build)
+        if (!file || submitter.targets.get(platform)?.command) return
         submitter.start({
             key: platform,
             label: PLATFORM_NAMES[platform],
@@ -938,10 +939,8 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
                 relative(dir, file),
                 '--wait',
             ],
-            file,
-            mtime,
+            build: build.key,
         })
-        setSelectedSubmit(platform)
     }
 
     const stoppingCounts = counts()
@@ -1026,8 +1025,6 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
                     submits={submits}
                     platform={submitPlatform}
                     onPlatform={setSubmitPlatform}
-                    selected={selectedSubmit}
-                    onSelect={setSelectedSubmit}
                     onSubmit={submit}
                     onCancel={(key) => submitter.stop(key)}
                     onLogs={onLogs}
