@@ -1,4 +1,4 @@
-// uno upload of iOS, run as a command with a home of its own and the Apple of fake-apple.mjs, and an xcrun of its
+// uno submit of iOS, run as a command with a home of its own and the Apple of fake-apple.mjs, and an xcrun of its
 // own in place of altool, which says where it was called: an .ipa made here, signed with a profile made here, is
 // checked, uploaded with the key of its team, and followed until Apple has processed it; and the builds of the app
 // are listed with --action list.
@@ -34,8 +34,8 @@ esac
 )
 chmodSync(join(bin, 'xcrun'), 0o755)
 
-function upload(args, env = {}) {
-    const result = spawnSync(process.execPath, [UNO, 'upload', '--platform', 'ios', ...args], {
+function submit(args, env = {}) {
+    const result = spawnSync(process.execPath, [UNO, 'submit', '--platform', 'ios', ...args], {
         cwd: dir,
         encoding: 'utf8',
         env: {
@@ -44,7 +44,7 @@ function upload(args, env = {}) {
             PATH: `${bin}:${process.env.PATH}`,
             FAKE_APPLE: '1',
             NODE_OPTIONS: `--import=${join(import.meta.dirname, 'fake-apple.mjs')}`,
-            UNO_UPLOAD_POLL_SECONDS: '0.01',
+            UNO_SUBMIT_POLL_SECONDS: '0.01',
             ...env,
         },
     })
@@ -105,18 +105,18 @@ function ipa(name, distribution) {
     return join(dir, `${name}.ipa`)
 }
 
-describe('uno upload of iOS', { skip: process.platform !== 'darwin' }, () => {
+describe('uno submit of iOS', { skip: process.platform !== 'darwin' }, () => {
     test('an .ipa is checked, uploaded with the key of its team and followed until Apple has processed it', () => {
         const store = ipa('store', 'app-store')
-        assert.equal(upload(['--file', store]).data.code, 'no_api_key')
+        assert.equal(submit(['--file', store]).data.code, 'no_api_key')
 
         keepKey()
 
-        assert.equal(upload(['--file', ipa('adhoc', 'ad-hoc')]).data.code, 'invalid_ipa')
-        assert.equal(upload(['--file', store], { FAKE_APPLE_NO_APP: '1' }).data.code, 'app_missing')
-        assert.equal(upload(['--file', store], { FAKE_APPLE_BUILD_TAKEN: '1' }).data.code, 'build_number_taken')
+        assert.equal(submit(['--file', ipa('adhoc', 'ad-hoc')]).data.code, 'invalid_ipa')
+        assert.equal(submit(['--file', store], { FAKE_APPLE_NO_APP: '1' }).data.code, 'app_missing')
+        assert.equal(submit(['--file', store], { FAKE_APPLE_BUILD_TAKEN: '1' }).data.code, 'build_number_taken')
 
-        const uploaded = upload(['--file', store])
+        const uploaded = submit(['--file', store])
         assert.equal(uploaded.code, 0, JSON.stringify(uploaded.data))
         assert.deepEqual(
             [uploaded.data.bundleId, uploaded.data.version, uploaded.data.buildNumber, uploaded.data.deliveryId],
@@ -124,16 +124,16 @@ describe('uno upload of iOS', { skip: process.platform !== 'darwin' }, () => {
         )
         assert.match(readFileSync(join(dir, 'altool.log'), 'utf8'), /--upload-package .*store\.ipa --api-key KEYONE0000 --api-issuer 57246542/)
 
-        const waited = upload(['--file', store, '--wait'])
+        const waited = submit(['--file', store, '--wait'])
         assert.equal(waited.code, 0, JSON.stringify(waited.data))
         assert.equal(waited.data.state, 'VALID')
         assert.ok(waited.events.some((event) => event.type === 'info' && event.text === 'Apple: VALID'))
     })
 })
 
-describe('uno upload --action list of iOS', () => {
+describe('uno submit --action list of iOS', () => {
     test('lists the builds of the app, the newest first, with where each one is', () => {
-        const list = (args, env) => upload(['--action', 'list', '--bundle-id', 'com.example.game', ...args], env)
+        const list = (args, env) => submit(['--action', 'list', '--bundle-id', 'com.example.game', ...args], env)
         rmSync(join(dir, 'home/.uno/credentials/apple/api-keys'), { recursive: true, force: true })
         assert.equal(list([]).data.code, 'no_api_key')
 

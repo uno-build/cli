@@ -1,5 +1,5 @@
-// The questions of uno upload: the platform, whether to upload or to list what is uploaded, the file to upload and
-// whether to wait for the store to process it, or the app whose builds to list. commands/upload.js reads them as flags,
+// The questions of uno submit: the platform, whether to upload or to list what is uploaded, the file to upload and
+// whether to wait for the store to process it, or the app whose builds to list. commands/submit.js reads them as flags,
 // and the TUI passes them from the tab of Submit (see tui/components/SubmitTable.jsx).
 import { existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'

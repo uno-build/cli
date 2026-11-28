@@ -44,11 +44,11 @@ const ACTIONS = ["reveal", "submit", "key", "cancel", "log"]
 // The actions of a build that App Store Connect has: its version, a link to its page there.
 const UPLOADED_ACTIONS = ["version"]
 
-// The step of uno upload that waits for Apple to process the build (see commands/upload/ios.mjs).
+// The step of uno submit that waits for Apple to process the build (see commands/submit/ios.mjs).
 const PROCESSING = "Processing by Apple"
 
 // What App Store Connect has of the app of a project, by the folder of the project: { data, error,
-// loading, ended, at }, data being the result of uno upload --action list, error the event of its
+// loading, ended, at }, data being the result of uno submit --action list, error the event of its
 // error, ended the uploads that had ended when it asked, and at when it answered. Kept for the TUI,
 // so that the tab shows what it knew while it asks again.
 const UPLOADED = new Map()
@@ -284,14 +284,14 @@ function uploadedRow(build) {
 // iOS and Android, like the credentials of Account, in tables (see JobList) of the status, VERSION and BUILD.
 // Pending has the build of the session that goes to the store of the platform (see pendingBuild):
 // on iOS, one for the App Store, which Submit uploads to App Store Connect, for TestFlight, with uno
-// upload, and on Android an AAB, which Google Play will take. Its first row has its mark and its
+// submit, and on Android an AAB, which Google Play will take. Its first row has its mark and its
 // status on the left, and its version and build number on the right; the second, its file, relative to the project,
 // as a link that shows it (see PathLink), with its size, or what it is doing, or why its upload
 // failed, in red, and on its right its actions (see actionsOf). Once uploaded, it is no longer
 // pending, and In App Store Connect has it. With none, it says what goes there.
 // Under it, on iOS, In App Store Connect has the builds that App Store Connect has of the app, the
 // newest first, a row each, with where each one is, when it was uploaded and until when TestFlight
-// has it, and its version, a link to it there, which uno upload --action list gives with a team key
+// has it, and its version, a link to it there, which uno submit --action list gives with a team key
 // (see useUploaded).
 // builds: the targets of the builder, with store, the platform of the build that goes to a store,
 // for those that make one. submits: the targets of the uploads, by platform, each with the key of
@@ -394,7 +394,7 @@ export function SubmitTable({
     )
 }
 
-// What App Store Connect has of the app of a project (see UPLOADED), asked with uno upload --action
+// What App Store Connect has of the app of a project (see UPLOADED), asked with uno submit --action
 // list, whose log is in the session, when the tab opens, at most once in UPLOADED_FOR, and again
 // once an upload ends, since ended, the uploads that have ended, changed; never without a team key.
 function useUploaded(dir, bundleId, hasKey, ended) {
@@ -405,7 +405,7 @@ function useUploaded(dir, bundleId, hasKey, ended) {
         if (known && known.ended === ended && Date.now() - known.at < UPLOADED_FOR) return
         UPLOADED.set(dir, { ...known, loading: true, ended })
         setAnswered((count) => count + 1)
-        runUno(["upload", "--platform", "ios", "--action", "list", "--bundle-id", bundleId])
+        runUno(["submit", "--platform", "ios", "--action", "list", "--bundle-id", bundleId])
             .then(({ data }) => UPLOADED.set(dir, { data, ended, at: Date.now() }))
             .catch((error) =>
                 UPLOADED.set(dir, {

@@ -13,8 +13,8 @@ const UPLOAD = fileURLToPath(new URL('../publish/ios/upload.mjs', import.meta.ur
 const STATUS = fileURLToPath(new URL('../publish/ios/status.mjs', import.meta.url))
 const BUILDS = fileURLToPath(new URL('../publish/ios/builds.mjs', import.meta.url))
 // How often status.mjs asks, in seconds, and for how long: Apple takes from minutes to half an hour, and does not know
-// an upload for a while after it. UNO_UPLOAD_POLL_SECONDS changes how often, as the tests do.
-const POLL_SECONDS = Number(process.env.UNO_UPLOAD_POLL_SECONDS) || 30
+// an upload for a while after it. UNO_SUBMIT_POLL_SECONDS changes how often, as the tests do.
+const POLL_SECONDS = Number(process.env.UNO_SUBMIT_POLL_SECONDS) || 30
 const UNKNOWN_FOR = 15 * 60 * 1000
 const GIVE_UP_AFTER = 90 * 60 * 1000
 

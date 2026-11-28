@@ -1,4 +1,4 @@
-// What an .ipa says of itself, for upload.mjs and uno upload: the bundle id, the version and the build number of its
+// What an .ipa says of itself, for upload.mjs and uno submit: the bundle id, the version and the build number of its
 // Info.plist, and the distribution and the team of the provisioning profile it is signed with. It is a module, not a
 // script. It runs on macOS only, whose unzip, plutil and security read it.
 import { spawn } from 'node:child_process'

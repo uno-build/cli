@@ -7,7 +7,7 @@
 // has already for that version (build_number_taken).
 //
 // It does not wait for Apple to process the build, which takes from minutes to half an hour: it
-// returns the delivery id of the upload, which status.mjs takes to follow it. uno upload runs it,
+// returns the delivery id of the upload, which status.mjs takes to follow it. uno submit runs it,
 // with the key uno keeps for the team of the .ipa, and follows it with status.mjs when asked.
 //
 // It knows nothing of where the files come from, and prints NDJSON (see lib/output.js), whose

@@ -85,7 +85,7 @@ describe('summaryOf', () => {
     })
 
     test('a flag without a value, or true, is its name; false and empty are left out', () => {
-        assert.equal(summaryOf(['upload', '--wait', '--release', 'true', '--offline', 'false', '--team', '']), 'wait release')
+        assert.equal(summaryOf(['submit', '--wait', '--release', 'true', '--offline', 'false', '--team', '']), 'wait release')
         assert.equal(summaryOf(['credentials', '--all']), 'all')
     })
 

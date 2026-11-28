@@ -917,7 +917,7 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
         setSelectedBuild(build.key)
     }
 
-    // A build of the session that goes to a store, uploaded with uno upload: an .ipa to App Store
+    // A build of the session that goes to a store, uploaded with uno submit: an .ipa to App Store
     // Connect, followed until it is in TestFlight. One upload of each platform at a time, which the
     // target of the platform is, with the key of the build, so that the table knows it is the upload
     // of that build (see SubmitTable).
@@ -930,7 +930,7 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
             label: PLATFORM_NAMES[platform],
             detail: 'App Store',
             args: [
-                'upload',
+                'submit',
                 '--platform',
                 platform,
                 '--action',
