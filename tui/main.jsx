@@ -107,7 +107,7 @@ function runTarget({ platform, device, team }) {
 // every answer as a flag, so it asks nothing. Each build has a row of its own, apart from the ones
 // before it, also of the same options: it is not run again. type is what it builds, as the table of
 // the builds shows it: for iOS, the distribution, and for Android, the format, not how it is signed,
-// which its command says, nor that it is a release build, which every build of the TUI is.
+// which its command says, nor that it is a release build, which every build of the TUI is, signed.
 const PLATFORM_NAMES = { ios: 'iOS', android: 'Android', web: 'Web' }
 const DISTRIBUTION_NAMES = {
     development: 'Development',
@@ -115,13 +115,13 @@ const DISTRIBUTION_NAMES = {
     'app-store': 'App Store',
     enterprise: 'Enterprise',
 }
-function buildDetail({ platform, target, configuration, distribution, signing, format }) {
+function buildDetail({ platform, target, configuration, distribution, format }) {
     if (platform === 'ios') {
         const debug = configuration === 'debug' ? ', debug' : ''
         if (target === 'simulator') return `Simulator${debug}`
         return `${DISTRIBUTION_NAMES[distribution]}${debug}`
     }
-    if (platform === 'android') return `${format.toUpperCase()}${signing === 'unsigned' ? ', unsigned' : ''}`
+    if (platform === 'android') return format.toUpperCase()
     return 'Site'
 }
 
@@ -278,12 +278,17 @@ const ISSUER_ARG = {
         profileCertificateOptions(args.distribution).length === 0,
 }
 
-// The keystore to import for the project, and its password, asked only when the .password file
-// next to it, if any, does not open it, and checked as it is typed.
-const IMPORT_KEYSTORE_ARG = {
+// The keystore to import for the project, or the other one that signs the build, and its password,
+// asked only when the .password file next to it, if any, does not open it, and checked as it is
+// typed.
+const KEYSTORE_ARG = {
     ...BUILD_ARGS.keystore,
-    description: 'Which keystore? It is kept for the project',
-    when: (args) => args.platform === 'android' && args.signing === 'import',
+    description: (args) =>
+        args.signing === 'import'
+            ? 'Which keystore? It is kept for the project'
+            : BUILD_ARGS.keystore.description,
+    when: (args) =>
+        args.platform === 'android' && (args.signing === 'import' || args.signing === 'keystore'),
 }
 const KEYSTORE_PASSWORD_ARG = {
     badge: 'password',
@@ -319,8 +324,10 @@ function projectKeystore() {
 // The signing of a release build of Android, as the TUI asks it: the keystore of the project with
 // when it expires and the start of its SHA-256, so that it is known which one it is, or, when the
 // project has none, Create a project keystore or Import a keystore, which uno credentials makes or
-// imports for the project, for good, before the build; or unsigned. --keystore, which signs with
-// one that uno does not keep, is for CI.
+// imports for the project, for good, before the build. --keystore, which signs with one that uno
+// does not keep, is for CI, and the TUI offers it only to a project without an id in its
+// uno.config.json, which uno keeps no keystore for. A build of the TUI is always signed, on iOS
+// too: an unsigned one, to sign it later, is for the command line.
 const ANDROID_KEYSTORE = ['credentials', '--platform', 'android', '--type', 'keystore', '--action']
 const SIGNING_ARG = {
     ...BUILD_ARGS.signing,
@@ -328,11 +335,12 @@ const SIGNING_ARG = {
         const options = toOptions(BUILD_ARGS.signing.options).filter(
             (option) => !option.when || option.when(args),
         )
-        if (args.platform === 'ios') return iosSigningOptions(options, args.distribution)
-        if (args.platform !== 'android') return options
+        const signed = options.filter((option) => option.value !== 'unsigned')
+        if (args.platform === 'ios') return iosSigningOptions(signed, args.distribution)
+        if (args.platform !== 'android') return signed
         const { id, keystore } = projectKeystore()
-        return options.flatMap((option) => {
-            if (option.value === 'keystore') return []
+        return signed.flatMap((option) => {
+            if (option.value === 'keystore') return id ? [] : [option]
             if (option.value !== 'project') return [option]
             if (keystore) {
                 const sha = `${keystore.sha256.split(':').slice(0, 4).join(':')}…`
@@ -362,9 +370,9 @@ const SIGNING_ARG = {
             if (way !== 'managed') return way
             return iosSigningOptions([{ value: 'managed' }], args.distribution)[0].value
         }
-        if (args.platform !== 'android' || way === 'unsigned') return way
+        if (args.platform !== 'android') return way
         const { id, keystore } = projectKeystore()
-        return keystore ? 'project' : id ? 'create' : 'unsigned'
+        return keystore ? 'project' : id ? 'create' : 'keystore'
     },
 }
 
@@ -487,7 +495,7 @@ const BUILD_DIALOG_ARGS = Object.fromEntries(
         format: FORMAT_ARG,
         signing: SIGNING_ARG,
         'certificate-path': CERTIFICATE_ARG,
-        keystore: IMPORT_KEYSTORE_ARG,
+        keystore: KEYSTORE_ARG,
         upload: UPLOAD_ARG,
     }).flatMap(([name, arg]) => [[name, arg], ...(AFTER[name] ?? [])]),
 )

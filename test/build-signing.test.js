@@ -79,6 +79,19 @@ describe('the questions of uno build', () => {
         )
     })
 
+    test('an iOS device build may be unsigned too, to sign it later', () => {
+        for (const flags of [['--unsigned'], ['--signing', 'unsigned']]) {
+            const { signing, unsigned } = resolve('--platform', 'ios', ...flags)
+            assert.deepEqual([signing, unsigned], ['unsigned', true], flags.join(' '))
+        }
+        assert.throws(() => resolve('--platform', 'ios', '--target', 'simulator', '--unsigned'), {
+            code: 'arg_not_applicable',
+        })
+        assert.throws(() => resolve('--platform', 'ios', '--unsigned', '--team', 'T'), {
+            code: 'arg_not_applicable',
+        })
+    })
+
     test('an Android build is signed, in an APK or an AAB, only when it is a release one', () => {
         assert.deepEqual(
             [

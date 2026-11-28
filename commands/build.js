@@ -4,10 +4,10 @@
 //
 // Usage: uno build [--platform ios|android|web] [--target device|simulator] [--configuration release|debug]
 //                  [--distribution development|ad-hoc|app-store|enterprise]
-//                  [--signing managed|team|keychain|p12 (iOS) | project|keystore|unsigned (Android)]
+//                  [--signing managed|team|keychain|p12|unsigned (iOS) | project|keystore|unsigned (Android)]
 //                  [--team <id|name> | --identity <name|sha1> | --identity-p12 <file>]
 //                  [--profile <file>]
-//                  [--release [--format apk|aab] [--keystore <file> | --unsigned]]
+//                  [--unsigned (iOS)] [--release [--format apk|aab] [--keystore <file> | --unsigned]]
 //                  [--build-number <n>] [--config <file>]
 //
 // An iOS build is for devices, unless --target simulator, which is for CI, like tests on a simulator:
@@ -15,15 +15,17 @@
 // as --signing says: by Xcode with the team, as uno run does, a paid one for a distribution that is not
 // development, which Xcode archives and exports for it; without an Apple account
 // in Xcode, like on CI, with --identity or --identity-p12 and a profile; or by uno, with an identity and
-// a profile it keeps in ~/.uno/credentials. Without --signing, the flags say which. An Android build is a
+// a profile it keeps in ~/.uno/credentials; or unsigned, with --unsigned too, to sign it later, for no
+// distribution yet, without .ipa. Without --signing, the flags say which. An Android build is a
 // debug APK, or with --release a release APK or AAB, signed as --signing says: with the keystore of the
 // project (uno credentials), the default, with the one of --keystore, whose password is
-// UNO_KEYSTORE_PASSWORD or its .password file, or unsigned, with --unsigned too. A build makes no
+// UNO_KEYSTORE_PASSWORD or its .password file, or unsigned, with --unsigned too, to sign it later. Only
+// the command line builds unsigned, on both: the TUI does not. A build makes no
 // credentials: a missing one fails before compiling. The build number of an iOS or Android build,
 // which the stores take once for each upload, is buildNumber of uno.config.json, or --build-number.
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseFlags, resolveArgs, run } from '../lib/args.js'
+import { fail, parseFlags, resolveArgs, run } from '../lib/args.js'
 import { forward } from '../lib/output.js'
 import { ARGS } from './build/args.mjs'
 import { asFlags, teamId } from './build/ios/args.mjs'
@@ -44,6 +46,18 @@ async function main() {
     const { platform, signing, ...rest } = args
     if (rest.team) rest.team = teamId(rest.team)
     if (signing === 'managed') rest.managed = true
+    // An unsigned build of iOS is for no distribution yet: it is signed for one later. The
+    // distribution is asked before the signing, so its default is dropped here, and one given fails.
+    if (platform === 'ios' && signing === 'unsigned') {
+        if (flags.given.distribution) {
+            fail('--distribution does not apply with --signing unsigned: it is signed for one later.', {
+                code: 'arg_not_applicable',
+                exitCode: 2,
+                arg: 'distribution',
+            })
+        }
+        delete rest.distribution
+    }
     const builder = join(BUILDERS, platform, 'build.mjs')
     return forward(builder, asFlags(rest), { failure: `The ${args.platform} build failed.` })
 }

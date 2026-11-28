@@ -1,8 +1,9 @@
 // The arguments uno build and uno run share: the signing of a device build and the config file.
 // A device build is signed in one of the ways of --signing, which is asked: by Xcode, with the team
 // of an account of Xcode, a paid one for a distribution that is not development; with an identity of the keychain or of a .p12, and a
-// provisioning profile, for a machine without an Apple account in Xcode, like CI; or managed by
-// uno, with an identity and a profile it keeps (see build/ios/credentials.mjs).
+// provisioning profile, for a machine without an Apple account in Xcode, like CI; managed by
+// uno, with an identity and a profile it keeps (see build/ios/credentials.mjs); or not at all, to
+// sign it later, like a release build of Android, which only the command line offers.
 import { existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fail } from '../../../lib/args.js'
@@ -86,10 +87,11 @@ export function teamId(value) {
     return xcodeTeamList().find((team) => team.id === value || team.name === value)?.id ?? value
 }
 
-// How a device build is signed, without --signing: as the flags given say, a .p12 or an identity
-// of the keychain, so that the flags of CI need no --signing; else the team for development, which
-// Xcode signs, and uno for the other distributions.
+// How a device build is signed, without --signing: as the flags given say, unsigned, a .p12 or an
+// identity of the keychain, so that the flags of CI need no --signing; else the team for
+// development, which Xcode signs, and uno for the other distributions.
 function signingFromFlags(args, given = {}) {
+    if (given.unsigned) return 'unsigned'
     if (given['identity-p12'] || process.env.UNO_IDENTITY_P12) return 'p12'
     if (given.identity || given.profile) return 'keychain'
     return !args.distribution || args.distribution === 'development' ? 'team' : 'managed'
@@ -135,6 +137,7 @@ export function signingArgs(forDevice) {
                     hint: '(and a provisioning profile)',
                 },
                 { value: 'p12', label: '.p12 file', hint: '(and a provisioning profile)' },
+                { value: 'unsigned', label: 'Unsigned', hint: '(to sign it later)' },
             ],
             default: (args, given) => signingFromFlags(args, given),
             when: forDevice,

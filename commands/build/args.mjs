@@ -1,5 +1,6 @@
 // The questions of uno build: the platform; for iOS where it runs, its configuration, how a device build is
 // distributed and signed; for Android whether it is a release one, its format and how it is signed; and the config.
+// Both take an unsigned build, to sign it later, which only the command line offers: the TUI does not (see tui/main.jsx).
 // commands/build.js asks them on the command line, and the TUI in a dialog of its own, so both
 // ask the same.
 import { existsSync } from 'node:fs'
@@ -21,7 +22,6 @@ const signedWith = (way) => (args) => forAndroidRelease(args) && args.signing ==
 const ANDROID_SIGNING = [
     { value: 'project', label: 'Project keystore', hint: '(the one uno keeps for the project)' },
     { value: 'keystore', label: 'Other keystore', hint: '(the .jks of --keystore, like in CI)' },
-    { value: 'unsigned', label: 'Unsigned', hint: '(to sign it later)' },
 ]
 
 export const ARGS = defineArgs({
@@ -102,17 +102,21 @@ export const ARGS = defineArgs({
         default: 'apk',
         when: (args) => args.platform === 'android' && args.release,
     },
-    // How a device build of iOS, or a release build of Android, is signed. For Android: with the
-    // keystore of the project, which uno credentials makes or imports, with another of --keystore,
-    // or not at all. Without --signing, the flags given say which.
+    // How a device build of iOS, or a release build of Android, is signed, or not at all, to sign it
+    // later. For Android: with the keystore of the project, which uno credentials makes or imports,
+    // or with another of --keystore. Without --signing, the flags given say which.
     signing: {
         ...IOS_SIGNING.signing,
         options: [
-            ...IOS_SIGNING.signing.options.map((option) => ({
-                ...option,
-                when: (args) => onPlatform('ios')(args) && (!option.when || option.when(args)),
-            })),
+            ...IOS_SIGNING.signing.options
+                .filter((option) => option.value !== 'unsigned')
+                .map((option) => ({
+                    ...option,
+                    when: (args) => onPlatform('ios')(args) && (!option.when || option.when(args)),
+                })),
             ...ANDROID_SIGNING.map((option) => ({ ...option, when: onPlatform('android') })),
+            // The same on both.
+            IOS_SIGNING.signing.options.find((option) => option.value === 'unsigned'),
         ],
         default: (args, given = {}) =>
             args.platform === 'android'
@@ -135,13 +139,15 @@ export const ARGS = defineArgs({
         validate: (file) => existsSync(resolve(file)) || `Keystore not found: ${file}`,
         when: signedWith('keystore'),
     },
-    // What --signing unsigned says, which the builder takes.
+    // What --signing unsigned says, which the builder takes. An unsigned build of iOS is for no
+    // distribution yet, which build.js does not pass to it.
     unsigned: {
-        description: 'For Android: leave the release build unsigned, as Gradle makes it',
+        description: 'Leave the build unsigned, as Xcode or Gradle makes it, to sign it later',
         type: 'boolean',
         default: true,
         ask: false,
-        when: signedWith('unsigned'),
+        when: (args) =>
+            signedWith('unsigned')(args) || (forIosDevice(args) && args.signing === 'unsigned'),
     },
     config: CONFIG_ARG,
     // The build number, which the stores take once for each app (see lib/build-number.js):

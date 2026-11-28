@@ -143,7 +143,7 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
                                     initial={step.initial}
                                     clean={ARGS[step.name].path ? droppedPath : ARGS[step.name].secret ? (text) => text : undefined}
                                     secret={ARGS[step.name].secret}
-                                    browse={ARGS[step.name].path && canPickFile() ? ARGS[step.name].description : null}
+                                    browse={ARGS[step.name].path && canPickFile() ? resolveValue(ARGS[step.name].description, step.all) : null}
                                     validate={(value) => check(step.name, ARGS[step.name], value, step.all)}
                                     onSubmit={answer}
                                 />
@@ -194,8 +194,9 @@ function Badge({ ARGS, gutter, name, done }) {
 }
 
 // The placeholder is an example, shown only when the default is empty, like on the command line.
-// The warning of a question, if any, goes under it in red, like what deleting something loses: a
-// text, or a function of the answers above it that gives one or nothing.
+// The question is a text, or a function of the answers above it that gives one. The warning of a
+// question, if any, goes under it in red, like what deleting something loses: a text, or a function
+// of the answers above it that gives one or nothing.
 function Question({ ARGS, gutter, name, placeholder, answers, children }) {
     const arg = ARGS[name]
     const warning = resolveValue(arg.warning, answers ?? {})
@@ -209,7 +210,7 @@ function Question({ ARGS, gutter, name, placeholder, answers, children }) {
                 <Box marginLeft={2} flexShrink={1}>
                     <Text>
                         <Text color={theme.text.primary} bold>
-                            {arg.description}
+                            {resolveValue(arg.description, answers ?? {})}
                         </Text>
                         {placeholder && <Text color={theme.text.tertiary}> (e.g. {placeholder})</Text>}
                     </Text>

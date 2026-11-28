@@ -150,6 +150,17 @@ describe('uno build --platform web', () => {
         assert.ok(existsSync(join(root, 'dist/build/web/web.js')))
     })
 
+    test('an unsigned iOS build is for no distribution yet: one given does not apply', () => {
+        const root = project('unsigned-ios', '')
+        const { code, events } = uno(
+            ['build', '--platform', 'ios', '--signing', 'unsigned', '--distribution', 'app-store'],
+            { cwd: root },
+        )
+        assert.equal(code, 2)
+        assert.equal(events.at(-1).code, 'arg_not_applicable')
+        assert.equal(events.at(-1).arg, 'distribution')
+    })
+
     test('without platforms/web is a no_platform error', () => {
         const root = project('no-site', '')
         const { code, events } = uno(['build', '--platform', 'web'], { cwd: root })
