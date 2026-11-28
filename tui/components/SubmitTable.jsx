@@ -9,22 +9,30 @@ import { runUno } from "../runner.js"
 import { theme } from "../theme.js"
 import { builtFile, commandOf, shownPath, sizeOf } from "./BuildTable.jsx"
 import { Spinner } from "./DeviceList.jsx"
-import { JobList, LIST_CHROME, ROWS } from "./JobList.jsx"
+import { JobList, LIST_CHROME } from "./JobList.jsx"
 import { Rule } from "./Rule.jsx"
 import { Tab, Tabs } from "./Tab.jsx"
 
 // The columns of what goes to a store, on its first row, each with its width, which takes 2 for the
-// space between it and the next: the status on the left, and the version on the right. The platform
-// is the tab it is in, which says the store too. The title of the status says which table it is:
-// the build of the session, pending, and the builds that App Store Connect has, under it.
-const PENDING_COLUMNS = [
-    { name: "status", title: "PENDING", width: 15 },
-    { name: "version", title: "VERSION", width: 16 },
+// space between it and the next: the status on the left, and on the right the version and the
+// build number, which the store takes once for each version, aligned to its right, like the
+// actions under it, as the time of a build is (see BuildTable). The platform is the tab it is in,
+// which says the store too. The title of the status says which table it is: the build of the
+// session, pending, and the builds that App Store Connect has, under it, which also have when each
+// was uploaded and until when TestFlight has it, before the version, so that the version and the
+// build number of both tables are in line. With less room, those leave, the expiry first.
+const NUMBERS = [
+    { name: "version", title: "VERSION", width: 14 },
+    { name: "build", title: "BUILD", width: 9, right: true },
 ]
+const PENDING_COLUMNS = [{ name: "status", title: "PENDING", width: 15 }, ...NUMBERS]
 const UPLOADED_COLUMNS = [
     { name: "status", title: "IN APP STORE CONNECT", width: 22 },
-    { name: "version", title: "VERSION", width: 16 },
+    { name: "uploaded", title: "UPLOADED", width: 15 },
+    { name: "expires", title: "EXPIRES", width: 14 },
+    ...NUMBERS,
 ]
+const UPLOADED_DROPS = ["expires", "uploaded"]
 // The tabs of the platforms, in their order.
 const PLATFORMS = [
     { value: "ios", label: "iOS" },
@@ -48,9 +56,10 @@ const UPLOADED = new Map()
 const UPLOADED_FOR = 60_000
 
 // What the build of the session that goes to the store of a platform is doing: building, being
-// uploaded, processed or cancelled, uploaded, failed or cancelled, or ready to submit. upload is the
+// uploaded, processed or cancelled, uploaded, blocked, as App Store Connect would not take it (see
+// blockedBy), failed or cancelled, or ready to submit. upload is the
 // last upload of the platform when it is of this build.
-function stateOf(build, { submits }) {
+function stateOf(build, { submits, uploaded }) {
     if (build.command) return { name: "building" }
     const last = submits.find((target) => target.key === build.store)
     const upload = last?.build === build.key ? last : undefined
@@ -58,9 +67,45 @@ function stateOf(build, { submits }) {
         if (upload.status === "stopping") return { name: "cancelling", upload }
         return { name: upload.command.step === PROCESSING ? "processing" : "uploading", upload }
     }
+    if (upload?.status === "exited") return { name: "uploaded", upload }
+    const blocked = blockedBy(build, uploaded)
+    if (blocked) return { name: "blocked", upload, reason: blocked }
     if (!upload) return { name: "ready" }
-    if (upload.status === "exited") return { name: "uploaded", upload }
     return { name: upload.status === "failed" ? "failed" : "cancelled", upload }
+}
+
+// Whether a version, like 1.10.0, is greater than or the same as another, like 1.9.2, number by number.
+function atLeast(version, other) {
+    const a = version.split(".").map(Number)
+    const b = other.split(".").map(Number)
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+        if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0)
+    }
+    return true
+}
+
+// Why App Store Connect would not take an iOS build of the session, as what to do instead, from the
+// builds it has (see useUploaded): a version of the App Store approved or released that is the same
+// as its own or greater, which closes its version for new builds, or its build number for its
+// version, which it takes once. Undefined when it would, or before Apple has said.
+function blockedBy(build, uploaded) {
+    const data = commandOf(build, "build")?.result
+    if (build.store !== "ios" || !uploaded || !data?.version) return undefined
+    const closed = uploaded.find(
+        (one) =>
+            one.appStore &&
+            [...APPROVED, ...RELEASED].includes(one.appStore.state) &&
+            atLeast(one.appStore.version, data.version),
+    )
+    // Short, next to the file: the columns say the version and the build number.
+    if (closed) {
+        const word = RELEASED.includes(closed.appStore.state) ? "released" : "approved"
+        const what = closed.appStore.version === data.version ? word[0].toUpperCase() + word.slice(1) : `${closed.appStore.version} is ${word}`
+        return `${what}: raise version in uno.config.json`
+    }
+    if (uploaded.some((one) => one.version === data.version && one.buildNumber === data.buildNumber))
+        return "Uploaded: raise buildNumber in uno.config.json"
+    return undefined
 }
 
 // The build of the session that is pending on a platform: the last one that goes to its store,
@@ -77,7 +122,8 @@ function pendingBuild(builds, platform, context) {
     return stateOf(build, context).name === "uploaded" ? undefined : build
 }
 
-// What the row of a pending build shows: its mark, its status and its colour, its version, and its
+// What the row of a pending build shows: its mark, its status and its colour, its version and its
+// build number, and its
 // second row, which is its file, with its size, the step of what it is doing, or why the upload
 // failed.
 function rowOf(build, context) {
@@ -117,6 +163,13 @@ function rowOf(build, context) {
                     color: theme.text.tertiary,
                     second: shownFile,
                 }
+            case "blocked":
+                return {
+                    mark: <Text color={theme.highlight}>•</Text>,
+                    status: "Can't submit",
+                    color: theme.highlight,
+                    second: shownFile,
+                }
             default:
                 // Only iOS uploads for now: Android shows its .aab, which Google Play will take.
                 return build.store === "ios"
@@ -128,19 +181,23 @@ function rowOf(build, context) {
         mark: shown.mark,
         cells: {
             status: shown.status,
-            version: data?.version ? `${data.version} (${data.buildNumber})` : "—",
+            version: data?.version ?? "—",
+            build: data?.buildNumber ?? "—",
         },
-        colors: { status: shown.color, version: theme.text.secondary },
+        colors: { status: shown.color, version: theme.text.secondary, build: theme.text.secondary },
         second: shown.second,
         note:
-            build.store === "android" && state.name === "ready"
-                ? { text: "Google Play is coming soon", color: theme.text.disabled }
-                : undefined,
+            state.name === "blocked"
+                ? { text: state.reason, color: theme.highlight }
+                : build.store === "android" && state.name === "ready"
+                  ? { text: "Google Play is coming soon", color: theme.text.disabled }
+                  : undefined,
     }
 }
 
 // The actions of a pending build: Submit, a tinted button like + Build, which uploads an .ipa to App
-// Store Connect with a team key that uno keeps, ready, or again after it failed or was cancelled;
+// Store Connect with a team key that uno keeps, ready, or again after it failed or was cancelled,
+// but not when App Store Connect would not take it, which its row says instead (see rowOf);
 // Import a team key instead, which opens the credentials of the account, when uno keeps none; Cancel
 // while it uploads; and Log, which opens the last command of the build while it builds, and then that
 // of its upload, in the panel of the session. reveal: the link of its file (see PathLink), once built.
@@ -156,7 +213,7 @@ function actionsOf(build, context) {
             log,
         }
     const file = builtFile(build)
-    const submits = build.store === "ios"
+    const submits = build.store === "ios" && state.name !== "blocked"
     return {
         reveal: file && canReveal() && { onPress: () => reveal(file) },
         submit: submits && hasKey && { label: "Submit", variant: "tinted", onPress: () => onSubmit(build) },
@@ -174,9 +231,10 @@ function dateText(iso, { time = true } = {}) {
     return time ? `${day}, ${pad(date.getHours())}:${pad(date.getMinutes())}` : day
 }
 
-// Where a build that App Store Connect has is, as the status of its row, its mark and its colour,
-// and what its second row adds: processed by Apple, or not taken; for the App Store, in review,
-// approved, released or rejected; else expired, waiting for the export compliance, or in TestFlight.
+// Where a build that App Store Connect has is, as the status of its row, its mark and its colour:
+// processed by Apple, or not taken; for the App Store, in review, approved, released or rejected;
+// else expired, waiting for its export compliance, or in TestFlight. App Store Connect says the rest,
+// which the version links to.
 const IN_REVIEW = ["WAITING_FOR_REVIEW", "IN_REVIEW", "READY_FOR_REVIEW", "WAITING_FOR_EXPORT_COMPLIANCE"]
 const APPROVED = ["ACCEPTED", "PENDING_APPLE_RELEASE", "PENDING_DEVELOPER_RELEASE", "PROCESSING_FOR_DISTRIBUTION"]
 const RELEASED = ["READY_FOR_DISTRIBUTION", "READY_FOR_SALE"]
@@ -185,63 +243,56 @@ function uploadedState(build) {
     const dot = (color) => <Text color={color}>•</Text>
     const done = <Text color={theme.status.success}>✔</Text>
     const store = build.appStore?.state
-    if (build.processing === "PROCESSING")
-        return { mark: dot(theme.highlight), status: "Processing", color: theme.highlight, note: "Apple is processing it" }
+    const failed = <Text color={theme.status.danger}>✖</Text>
+    if (build.processing === "PROCESSING") return { mark: dot(theme.highlight), status: "Processing", color: theme.highlight }
     if (build.processing === "FAILED" || build.processing === "INVALID")
-        return {
-            mark: <Text color={theme.status.danger}>✖</Text>,
-            status: "Invalid",
-            color: theme.status.danger,
-            note: "Apple did not take it: App Store Connect says why",
-        }
-    if (RELEASED.includes(store)) return { mark: done, status: "Released", color: theme.text.secondary, note: `On the App Store, ${build.appStore.version}` }
-    if (APPROVED.includes(store)) return { mark: done, status: "Approved", color: theme.text.secondary, note: "Approved for the App Store" }
-    if (IN_REVIEW.includes(store)) return { mark: dot(theme.highlight), status: "In review", color: theme.highlight, note: "In review for the App Store" }
-    if (REJECTED.includes(store))
-        return { mark: <Text color={theme.status.danger}>✖</Text>, status: "Rejected", color: theme.status.danger, note: "Rejected for the App Store" }
+        return { mark: failed, status: "Invalid", color: theme.status.danger }
+    if (RELEASED.includes(store)) return { mark: done, status: "Released", color: theme.text.secondary }
+    if (APPROVED.includes(store)) return { mark: done, status: "Approved", color: theme.text.secondary }
+    if (IN_REVIEW.includes(store)) return { mark: dot(theme.highlight), status: "In review", color: theme.highlight }
+    if (REJECTED.includes(store)) return { mark: failed, status: "Rejected", color: theme.status.danger }
     if (build.expired) return { mark: dot(theme.text.disabled), status: "Expired", color: theme.text.tertiary }
     if (build.testflight?.internal === "MISSING_EXPORT_COMPLIANCE")
-        return {
-            mark: dot(theme.highlight),
-            status: "Action needed",
-            color: theme.highlight,
-            note: "TestFlight waits for its export compliance",
-        }
+        return { mark: dot(theme.highlight), status: "No compliance", color: theme.highlight }
     return { mark: done, status: "In TestFlight", color: theme.text.secondary }
 }
 
-// What a row shows of a build that App Store Connect has, like those of the project: its status,
-// its version, which is a link to it there (see UPLOADED_ACTIONS), and on its second row when it was
-// uploaded, until when TestFlight has it, and where it is.
+// What the row of a build that App Store Connect has shows, its only one: its status, when it was
+// uploaded, until when TestFlight has it, empty once it expired, which its status says, its version,
+// which is a link to it there (see UPLOADED_ACTIONS), and its build number.
 function uploadedRow(build) {
     const state = uploadedState(build)
-    const dates = [
-        build.uploaded && `Uploaded ${dateText(build.uploaded)}`,
-        build.expires && !build.expired && `expires ${dateText(build.expires, { time: false })}`,
-    ]
     return {
         mark: state.mark,
         cells: {
             status: state.status,
-            version: build.version ? `${build.version} (${build.buildNumber})` : build.buildNumber,
+            uploaded: build.uploaded ? dateText(build.uploaded) : "—",
+            expires: build.expires && !build.expired ? dateText(build.expires, { time: false }) : "",
+            version: build.version ?? "—",
+            build: build.buildNumber,
         },
-        colors: { status: state.color },
-        second: { text: [...dates, state.note].filter(Boolean).join(" · "), color: theme.text.tertiary },
+        colors: {
+            status: state.color,
+            uploaded: theme.text.secondary,
+            expires: theme.text.secondary,
+            build: theme.text.secondary,
+        },
     }
 }
 
 // What goes to a store, under a row of tabs of its own with a line under it, one for each platform,
-// iOS and Android, like the credentials of Account, in tables (see JobList) of STATUS and VERSION.
+// iOS and Android, like the credentials of Account, in tables (see JobList) of the status, VERSION and BUILD.
 // Pending has the build of the session that goes to the store of the platform (see pendingBuild):
 // on iOS, one for the App Store, which Submit uploads to App Store Connect, for TestFlight, with uno
 // upload, and on Android an AAB, which Google Play will take. Its first row has its mark and its
-// status on the left, and its version on the right; the second, its file, relative to the project,
+// status on the left, and its version and build number on the right; the second, its file, relative to the project,
 // as a link that shows it (see PathLink), with its size, or what it is doing, or why its upload
 // failed, in red, and on its right its actions (see actionsOf). Once uploaded, it is no longer
 // pending, and In App Store Connect has it. With none, it says what goes there.
 // Under it, on iOS, In App Store Connect has the builds that App Store Connect has of the app, the
-// newest first, with where each one is, its version a link to it there, which uno upload --action
-// list gives with a team key (see useUploaded).
+// newest first, a row each, with where each one is, when it was uploaded and until when TestFlight
+// has it, and its version, a link to it there, which uno upload --action list gives with a team key
+// (see useUploaded).
 // builds: the targets of the builder, with store, the platform of the build that goes to a store,
 // for those that make one. submits: the targets of the uploads, by platform, each with the key of
 // the build it uploads. onSubmit(build): uploads one. onCancel(key): cancels an upload. onLogs(id):
@@ -276,7 +327,7 @@ export function SubmitTable({
     const uploadedItems = useMemo(() => (uploaded ?? []).map((build) => ({ ...build, key: build.id })), [uploaded])
     const currentUpload = uploadedItems.find((build) => build.key === selectedUpload) ?? uploadedItems[0]
 
-    const context = { dir, submits, hasKey, onSubmit, onCancel, onLogs, onAccount }
+    const context = { dir, submits, uploaded, hasKey, onSubmit, onCancel, onLogs, onAccount }
     const pending = pendingBuild(builds, platform, context)
     const shown = pending ? [pending] : []
     return (
@@ -325,12 +376,14 @@ export function SubmitTable({
                             items={uploadedItems}
                             current={currentUpload}
                             columns={UPLOADED_COLUMNS}
+                            drops={UPLOADED_DROPS}
+                            compact
                             rowOf={uploadedRow}
                             actions={UPLOADED_ACTIONS}
                             actionsOf={(build) => ({ version: { onPress: () => openBrowser(build.url) } })}
                             empty={<NothingUploaded store={store} hasKey={hasKey} />}
                             width={Math.max(0, width - 4)}
-                            fits={Math.max(1, Math.floor((uploadedHeight - LIST_CHROME + 1) / ROWS))}
+                            fits={Math.max(1, uploadedHeight - LIST_CHROME)}
                             onSelect={setSelectedUpload}
                             inert={inert}
                         />
