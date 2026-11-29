@@ -1,8 +1,8 @@
 import { statSync } from "node:fs"
 import { relative } from "node:path"
-import { useEffect, useRef, useState } from "react"
+import { useRef } from "react"
 import { Box, Text, useBoxMetrics } from "ink"
-import { durationText, formatBytes, timeText } from "../events.js"
+import { formatBytes } from "../events.js"
 import { theme } from "../theme.js"
 import { Button } from "./Button.jsx"
 import { Spinner } from "./DeviceList.jsx"
@@ -11,18 +11,18 @@ import { canReveal, reveal } from "../reveal.js"
 import { JobList, LIST_CHROME, ROWS } from "./JobList.jsx"
 
 // The columns of a build, on its first row, each with its width, which takes 2 for the space
-// between it and the next: the status on the left, and the rest on the right, the time last, aligned
-// to its right. The type takes from 14 to 28, which fits the longest of buildDetail; with less room,
-// the table leaves out when they started, and then their version.
+// between it and the next: the status on the left, and the rest on the right, the version and the
+// build number each in its own, as in Submit, the build number last, aligned to its right. The type
+// takes from 14 to 28, which fits the longest of buildDetail; with less room, the table leaves out
+// their build number, and then their version.
 const COLUMNS = [
     { name: "status", title: "STATUS", width: 15 },
     { name: "platform", title: "PLATFORM", width: 14 },
     { name: "type", title: "TYPE", min: 14, max: 28 },
     { name: "version", title: "VERSION", width: 12 },
-    { name: "started", title: "STARTED", width: 9 },
-    { name: "time", title: "TIME", width: 12, right: true },
+    { name: "build", title: "BUILD", width: 9, right: true },
 ]
-const DROPS = ["started", "version"]
+const DROPS = ["build", "version"]
 // The actions of a build, on the right of its second row, in the order of Tab, after the link of
 // its file, which is on the left of it (see actionsOf).
 const ACTIONS = ["reveal", "cancel", "log"]
@@ -37,12 +37,6 @@ export function builtFile(build) {
     const built = commandOf(build, "build")
     const data = built?.gotResult ? built.result : null
     return data && (data.ipa ?? data.aab ?? data.apk ?? data.app ?? data.dir)
-}
-
-// How long it has run, as a clock: 0:42, 12:05.
-const elapsedText = (ms) => {
-    const seconds = Math.floor(ms / 1000)
-    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
 }
 
 // The size of a file, or null for a folder, like an .app or the site of the web, or one gone.
@@ -68,33 +62,27 @@ export function shownPath(dir, file) {
 }
 
 // What a row shows of a build (a target of the builder, see Runner): its mark, its status and its
-// colour, its version, how long it took, and its second row, which is the file it made, with its
+// colour, its version and its build number, and its second row, which is the file it made, with its
 // size, the step it is on, why it failed, or the step it was on when cancelled.
 function rowOf(build, dir) {
     const built = commandOf(build, "build")
     const last = build.commands?.at(-1)
     const data = built?.gotResult ? built.result : null
     const file = builtFile(build)
-    const version = data?.version ? (data.buildNumber ? `${data.version} (${data.buildNumber})` : data.version) : "—"
-    const time = build.ended ? durationText(build.ended - build.started) : elapsedText(Date.now() - build.started)
     const step = { text: last?.step ?? "", color: theme.text.secondary }
-    const base = { version, time, timeColor: theme.text.tertiary }
     const status = (() => {
         switch (build.status) {
             case "running":
                 return {
-                    ...base,
                     mark: <Spinner color={theme.highlight} />,
                     status: "Building…",
                     color: theme.highlight,
-                    timeColor: theme.highlight,
                     second: step,
                 }
             case "stopping":
-                return { ...base, mark: <Spinner color={theme.highlight} />, status: "Cancelling…", color: theme.highlight, timeColor: theme.highlight, second: step }
+                return { mark: <Spinner color={theme.highlight} />, status: "Cancelling…", color: theme.highlight, second: step }
             case "exited":
                 return {
-                    ...base,
                     mark: <Text color={theme.status.success}>✔</Text>,
                     status: "Built",
                     color: theme.text.secondary,
@@ -102,7 +90,6 @@ function rowOf(build, dir) {
                 }
             case "failed":
                 return {
-                    ...base,
                     mark: <Text color={theme.status.danger}>✖</Text>,
                     status: "Failed",
                     color: theme.status.danger,
@@ -110,7 +97,6 @@ function rowOf(build, dir) {
                 }
             default:
                 return {
-                    ...base,
                     mark: <Text color={theme.text.disabled}>•</Text>,
                     status: "Cancelled",
                     color: theme.text.tertiary,
@@ -124,17 +110,15 @@ function rowOf(build, dir) {
             status: status.status,
             platform: build.label,
             type: build.type ?? build.detail,
-            version: status.version,
-            started: timeText(build.started).slice(0, 5),
-            time: status.time,
+            version: data?.version ?? "—",
+            build: data?.buildNumber ?? "—",
         },
         colors: {
             status: status.color,
             platform: theme.text.primary,
             type: theme.text.secondary,
             version: theme.text.secondary,
-            started: theme.text.tertiary,
-            time: status.timeColor,
+            build: theme.text.secondary,
         },
         bold: ["platform"],
         second: status.second,
@@ -142,14 +126,13 @@ function rowOf(build, dir) {
 }
 
 // The builds of the session, newest first, like a table (see JobList): STATUS, PLATFORM, TYPE,
-// VERSION, STARTED and TIME, and + Build under it, with how many there are. The first row of a build
-// has its mark and its status on the left, and on the right its platform, its type, its version,
-// when it started and how long it took, or has run; the second, the file it made, relative to the
-// project, as a link that shows it (see PathLink), with its size, or the step it is on, why it
-// failed, in red, or the step it was on when cancelled, and on its right Log, and Cancel while it
-// builds (see actionsOf). With none yet, it says how to make one. It takes no more rows than its
-// builds do, with + Build right under it, and scrolls once they do not fit. + Build waits while one
-// builds. What goes to the stores is in the tab of Submit (see SubmitTable).
+// VERSION and BUILD, and + Build under it, with how many there are. The first row of a build has its
+// mark and its status on the left, and on the right its platform, its type, its version and its
+// build number; the second, the file it made, relative to the project, as a link that shows it (see
+// PathLink), with its size, or the step it is on, why it failed, in red, or the step it was on when
+// cancelled, and on its right Log, and Cancel while it builds (see actionsOf). With none yet, it says
+// how to make one. It takes no more rows than its builds do, with + Build right under it, and
+// scrolls once they do not fit. + Build waits while one builds. What goes to the stores is in the tab of Submit (see SubmitTable).
 // builds: the targets of the builder (see Runner), oldest first, with the type that buildTarget
 // gives them. onCancel(key): cancels a build. onLogs(id): opens the panel of the session on a
 // command. onNew: opens the dialog of + Build. inert: no focus, keys nor clicks.
@@ -158,14 +141,6 @@ export function BuildTable({ builds, dir, selected, onSelect, building, onCancel
     const { width, height } = useBoxMetrics(ref)
     const newest = [...builds].reverse()
     const current = newest.find((build) => build.key === selected) ?? newest[0]
-    const running = builds.some((build) => build.command)
-    const [, setTick] = useState(0)
-    // The time of what builds goes on every second.
-    useEffect(() => {
-        if (!running) return
-        const timer = setInterval(() => setTick((tick) => tick + 1), 1000)
-        return () => clearInterval(timer)
-    }, [running])
 
     const count = `${builds.length} ${builds.length === 1 ? "build" : "builds"}`
     return (
@@ -194,13 +169,13 @@ export function BuildTable({ builds, dir, selected, onSelect, building, onCancel
 }
 
 // The actions of a build: Log, which opens its last command in the panel of the session, and Cancel
-// while it builds. reveal: the link of the file it made, once built (see PathLink).
+// while it builds, a danger button like Remove. reveal: the link of the file it made, once built (see PathLink).
 function actionsOf(build, { onCancel, onLogs }) {
     const last = build.commands?.at(-1)
     const log = last && { label: "Log", onPress: () => onLogs(last.id) }
     switch (build.status) {
         case "running":
-            return { cancel: { label: "Cancel", onPress: () => onCancel(build.key) }, log }
+            return { cancel: { label: "Cancel", variant: "danger", onPress: () => onCancel(build.key) }, log }
         case "exited": {
             const file = builtFile(build)
             return { reveal: file && canReveal() && { onPress: () => reveal(file) }, log }
