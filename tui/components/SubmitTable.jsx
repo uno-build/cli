@@ -17,27 +17,23 @@ import { Tab, Tabs } from './Tab.jsx'
 // space between it and the next: the status on the left, and on the right the version and the
 // build number, which the store takes once for each version, aligned to its right, like the
 // actions under it, as the time of a build is (see BuildTable). The platform is the tab it is in,
-// which says the store too. The title of the status says which table it is: the build of the
-// session, pending, and the builds that App Store Connect has, under it. The last column, with no
-// title, has the action of a pending build, like Submit, and is in both, empty in the second, so
-// that the version and the build number of both are in line.
-const NUMBERS = [
+// which says the store too. The last column, with no title, has the action of a pending build, like
+// Submit, empty for the builds that App Store Connect has.
+const COLUMNS = [
+    { name: 'status', title: 'STATUS', width: 15 },
     { name: 'version', title: 'VERSION', width: 14 },
     { name: 'build', title: 'BUILD', width: 9, right: true },
     { name: 'action', title: '', width: 10, right: true },
 ]
-const PENDING_COLUMNS = [{ name: 'status', title: 'PENDING', width: 15 }, ...NUMBERS]
-const UPLOADED_COLUMNS = [{ name: 'status', title: 'IN APP STORE CONNECT', width: 22 }, ...NUMBERS]
 // The tabs of the platforms, in their order, by their store.
 const PLATFORMS = [
     { value: 'ios', label: 'App Store (iOS)' },
     { value: 'android', label: 'Play Store (Android)' },
 ]
-// The actions of a pending build, in the order of Tab: the one of its column, the link of its file,
-// on the left of its second row, and the rest on the right of it (see actionsOf).
-const ACTIONS = ['action', 'reveal', 'key', 'log']
-// The actions of a build that App Store Connect has: its version, a link to its page there.
-const UPLOADED_ACTIONS = ['version']
+// The actions of a row, in the order of Tab: of a build that App Store Connect has, its version, a
+// link to its page there; of a pending build, the one of its column, the link of its file, on the
+// left of its second row, and the rest on the right of it (see actionsOf).
+const ACTIONS = ['version', 'action', 'reveal', 'key', 'log']
 
 // The step of uno submit that waits for Apple to process the build (see commands/submit/ios.mjs).
 const PROCESSING = 'Processing by Apple'
@@ -299,7 +295,7 @@ function uploadedState(build) {
 }
 
 // What the rows of a build that App Store Connect has show: its status, in bold, its version, which
-// is a link to it there (see UPLOADED_ACTIONS), and its build number; and under them why it went
+// is a link to it there (see ACTIONS), and its build number; and under them why it went
 // wrong, for one that did, or else when it was uploaded.
 function uploadedRow(build) {
     const state = uploadedState(build)
@@ -323,19 +319,20 @@ function uploadedRow(build) {
 }
 
 // What goes to a store, under a row of tabs of its own with a line under it, one for each platform,
-// App Store (iOS) and Play Store (Android), like the credentials of Account, in tables (see JobList)
-// named by the title of their status, with VERSION and BUILD, two rows apart and with no line under
-// them, so that each reads as one.
-// Pending has the build of the session that goes to the store of the platform (see pendingBuild):
-// on iOS, one for the App Store, which Submit uploads to App Store Connect, for TestFlight, with uno
-// submit, and on Android an AAB, which Google Play will take. Its first row has its mark and its
-// status on the left, and its version and build number on the right; the second, its file, relative to the project,
-// as a link that shows it (see PathLink), with its size, or what it is doing, or why its upload
-// failed, in red, and on its right its actions (see actionsOf). Once uploaded, it is no longer
-// pending, and In App Store Connect has it. With none, it says what goes there.
-// Under it, on iOS, In App Store Connect has the builds that App Store Connect has of the app, the
-// newest first, with where each one is, and when it was uploaded or why it went wrong, and its
-// version, a link to it there, which uno submit --action list gives with a team key (see useUploaded).
+// App Store (iOS) and Play Store (Android), like the credentials of Account, in one table (see
+// JobList) with STATUS, VERSION and BUILD, with no line under it.
+// On top, the build of the session that is pending on the platform (see pendingBuild): on iOS, one
+// for the App Store, which Submit uploads to App Store Connect, for TestFlight, with uno submit, and
+// on Android an AAB, which Google Play will take. Its first row has its mark and its status on the
+// left, and its version and build number on the right; the second, its file, relative to the
+// project, as a link that shows it (see PathLink), with its size, or what it is doing, or why its
+// upload failed, in red, and on its right its actions (see actionsOf). Once uploaded, it is no
+// longer pending, and is one of those that App Store Connect has.
+// Under it, on iOS, the builds that App Store Connect has of the app, the newest first, with where
+// each one is, in bold, and when it was uploaded or why it went wrong, and its version, a link to it
+// there, which uno submit --action list gives with a team key (see useUploaded). With no build, the
+// table says what goes there, and under it, on iOS, what App Store Connect could not say yet, without
+// a team key, while it is asked or when it failed (see AskingUploaded).
 // builds: the targets of the builder, with store, the platform of the build that goes to a store,
 // for those that make one. submits: the targets of the uploads, by platform, each with the key of
 // the build it uploads. onSubmit(build): uploads one. onCancel(key): cancels an upload. onLogs(id):
@@ -356,9 +353,9 @@ export function SubmitTable({
 }) {
     const ref = useRef(null)
     const { width } = useBoxMetrics(ref)
-    const uploadedRef = useRef(null)
-    const { height: uploadedHeight } = useBoxMetrics(uploadedRef)
-    const [selectedUpload, setSelectedUpload] = useState(null)
+    const listRef = useRef(null)
+    const { height: listHeight } = useBoxMetrics(listRef)
+    const [selected, setSelected] = useState(null)
     // A team key of App Store Connect, which uploads the .ipa, kept by uno.
     const hasKey = useMemo(() => savedApiKeys().length > 0, [inert])
     const bundleId = useMemo(() => projectBundleId(dir), [dir])
@@ -371,12 +368,12 @@ export function SubmitTable({
         () => (uploaded ?? []).map((build) => ({ ...build, key: build.id })),
         [uploaded],
     )
-    const currentUpload =
-        uploadedItems.find((build) => build.key === selectedUpload) ?? uploadedItems[0]
+    const asks = platform === 'ios' && Boolean(bundleId)
 
     const context = { dir, submits, uploaded, hasKey, onSubmit, onCancel, onLogs, onAccount }
     const pending = pendingBuild(builds, platform, context)
-    const shown = pending ? [pending] : []
+    const items = [...(pending ? [pending] : []), ...(asks ? uploadedItems : [])]
+    const current = items.find((item) => item.key === selected) ?? items[0]
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" overflow="hidden">
             <Tabs>
@@ -400,55 +397,38 @@ export function SubmitTable({
                 paddingY={1}
                 overflow="hidden"
             >
-                {/* As tall as its build, one at most: the rest is for what is uploaded. */}
-                <Box flexShrink={0} flexDirection="column">
+                <Box
+                    ref={listRef}
+                    flexGrow={1}
+                    flexBasis={0}
+                    flexDirection="column"
+                    overflow="hidden"
+                >
                     <JobList
                         id="submit"
-                        items={shown}
-                        current={shown[0]}
-                        columns={PENDING_COLUMNS}
+                        items={items}
+                        current={current}
+                        columns={COLUMNS}
                         named
-                        rowOf={(item) => rowOf(item, context)}
+                        rowOf={(item) =>
+                            item === pending ? rowOf(item, context) : uploadedRow(item)
+                        }
                         actions={ACTIONS}
-                        actionsOf={(item) => actionsOf(item, context)}
+                        actionsOf={(item) =>
+                            item === pending
+                                ? actionsOf(item, context)
+                                : { version: { onPress: () => openBrowser(item.url) } }
+                        }
                         empty={<NothingToSubmit platform={platform} />}
                         width={Math.max(0, width - 4)}
-                        fits={1}
-                        onSelect={() => {}}
+                        fits={Math.max(1, Math.floor((listHeight - LIST_CHROME + 1) / ROWS))}
+                        onSelect={setSelected}
                         inert={inert}
                     />
+                    {asks && uploadedItems.length === 0 && (
+                        <AskingUploaded store={store} hasKey={hasKey} />
+                    )}
                 </Box>
-                {platform === 'ios' && bundleId && (
-                    <Box
-                        ref={uploadedRef}
-                        marginTop={2}
-                        flexGrow={1}
-                        flexBasis={0}
-                        flexDirection="column"
-                        overflow="hidden"
-                    >
-                        <JobList
-                            id="uploaded"
-                            items={uploadedItems}
-                            current={currentUpload}
-                            columns={UPLOADED_COLUMNS}
-                            named
-                            rowOf={uploadedRow}
-                            actions={UPLOADED_ACTIONS}
-                            actionsOf={(build) => ({
-                                version: { onPress: () => openBrowser(build.url) },
-                            })}
-                            empty={<NothingUploaded store={store} hasKey={hasKey} />}
-                            width={Math.max(0, width - 4)}
-                            fits={Math.max(
-                                1,
-                                Math.floor((uploadedHeight - LIST_CHROME + 1) / ROWS),
-                            )}
-                            onSelect={setSelectedUpload}
-                            inert={inert}
-                        />
-                    </Box>
-                )}
             </Box>
         </Box>
     )
@@ -480,9 +460,9 @@ function useUploaded(dir, bundleId, hasKey, ended) {
     return known
 }
 
-// The table of what App Store Connect has, between its lines, before it has a build: without a
-// team key, which asks it, while it is asked, when it could not say, or when it has none.
-function NothingUploaded({ store, hasKey }) {
+// Under the table, on iOS, before App Store Connect has said of a build: without a team key, which
+// asks it, while it is asked, or when it could not say. Nothing once it says it has none.
+function AskingUploaded({ store, hasKey }) {
     const [title, ...lines] = !hasKey
         ? [
               {
@@ -497,11 +477,9 @@ function NothingUploaded({ store, hasKey }) {
                 ...(store.error.hint ? [{ text: store.error.hint }] : []),
             ]
           : store?.data
-            ? [
-                  { text: 'Nothing uploaded yet', color: theme.text.secondary },
-                  { text: 'Submit uploads the .ipa of the App Store' },
-              ]
+            ? []
             : [{ text: 'Asking App Store Connect…', color: theme.text.secondary }]
+    if (!title) return null
     return (
         <Box flexDirection="column" flexShrink={0} alignItems="center" paddingY={1} gap={1}>
             <Text color={title.color} wrap="wrap">
