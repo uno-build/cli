@@ -1,6 +1,5 @@
 import { existsSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { basename, resolve } from 'node:path'
 import { useEffect, useRef, useState } from 'react'
 import { Box, Text, useBoxMetrics } from 'ink'
 import { keystoreOpens, keystorePassword } from '../../commands/build/android/sign.mjs'
@@ -14,7 +13,7 @@ import { keptProfiles } from '../../commands/credentials/ios/profile.mjs'
 import { DISTRIBUTIONS, IDENTITY_KINDS, certificateUrl, p12Opens, profileUrl } from '../../lib/apple.js'
 import { openBrowser } from '../../lib/browser.js'
 import { projectConfig, recentProjects } from '../../lib/projects.js'
-import { tildePath } from '../paths.js'
+import { downloadsFolder, tildePath } from '../paths.js'
 import { runUno } from '../runner.js'
 import { theme } from '../theme.js'
 import { Button } from './Button.jsx'
@@ -165,20 +164,12 @@ const confirmArgs = (description, warning) => ({
     },
 })
 
-// The question of exporting a credential: the folder its copy goes to, ~/Downloads by default, or the
-// home without one, which may be dropped onto the terminal or chosen in a window of the system, with
-// what it writes there in red when it is a secret (see uno credentials --action export).
-const exportArgs = (warning) => {
-    const downloads = join(homedir(), 'Downloads')
-    return {
-        dir: {
-            ...CREDENTIALS_ARGS.dir,
-            when: undefined,
-            default: tildePath(existsSync(downloads) ? downloads : homedir()),
-            warning,
-        },
-    }
-}
+// The question of exporting a credential: the folder its copy goes to, the one of the downloads of the
+// system by default (see downloadsFolder), which may be dropped onto the terminal or chosen in a window
+// of the system, with what it writes there in red when it is a secret (see uno credentials --action export).
+const exportArgs = (warning) => ({
+    dir: { ...CREDENTIALS_ARGS.dir, when: undefined, default: tildePath(downloadsFolder()), warning },
+})
 // What exporting a credential that has a password says: it goes next to it.
 const PASSWORD_NEXT_TO_IT = 'Its password goes next to it, in a .password file: with both, anyone signs as you.'
 
