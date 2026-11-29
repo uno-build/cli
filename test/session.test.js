@@ -92,6 +92,6 @@ describe('summaryOf', () => {
     })
 
     test('a path is its name, and a value with spaces stays whole', () => {
-        assert.equal(summaryOf(['build', '--certificate-path', '/Users/me/.uno/dist.p12', '--title', 'My Game']), 'dist.p12 My Game')
+        assert.equal(summaryOf(['build', '--identity-p12', '/Users/me/secret/dist.p12', '--title', 'My Game']), 'dist.p12 My Game')
     })
 })

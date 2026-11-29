@@ -15,10 +15,9 @@ const doing =
 // with them, so it holds while the one it depends on is not known.
 const ofType = (type) => (args) => !args.type || args.type === type
 const onPlatform = (platform) => (args) => !args.platform || args.platform === platform
-const removing = (type) => (args) => args.type === type && args.action === 'remove'
 const importing = (type) => (args) => args.type === type && args.action === 'import'
 const creating = (type) => (args) => args.type === type && args.action === 'create'
-// The types of the account, not of a project, which take neither --id nor --all.
+// The types of the account, not of a project, which take neither --project nor --all.
 const ofAccount = (args) => args.type === 'certificate' || args.type === 'api-key'
 
 // The key id of a .p8 named as Apple names it, AuthKey_<key id>.p8, or undefined.
@@ -31,23 +30,22 @@ export function apiKeyOptions() {
     return savedApiKeys().map((key) => ({ value: key.issuerId, label: key.keyId, hint: `(${key.issuerId})` }))
 }
 
-// The certificates kept that may sign a profile of the distribution given, as the options of --certificate-path of
-// creating one: of its kind, development or distribution, not expired, and not revoked, as list last asked Apple.
+// The certificates kept that may sign a profile of the distribution given, as the options of --certificate of
+// creating one, by their id: of its kind, development or distribution, and not expired. One revoked in Apple, which
+// uno does not know without asking, makes Apple refuse the profile.
 export function profileCertificateOptions(distribution) {
     const kind = DISTRIBUTIONS[distribution]?.identity
     return savedCertificates()
-        .filter(
-            (certificate) =>
-                certificate.kind === kind &&
-                new Date(certificate.expires) > new Date() &&
-                certificate.status !== 'revoked',
-        )
+        .filter((certificate) => certificate.kind === kind && new Date(certificate.expires) > new Date())
         .map((certificate) => ({
-            value: certificate.file,
+            value: certificate.id,
             label: certificate.name,
             hint: `(${certificate.team}, expires ${String(certificate.expires).slice(0, 10)})`,
         }))
 }
+
+// A UUID, as the ids of the credentials are.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // The extension of the file each type imports.
 const EXTENSIONS = { keystore: '', certificate: '.p12', profile: '.mobileprovision', 'api-key': '.p8' }
@@ -199,16 +197,14 @@ export const ARGS = defineArgs({
         },
         when: (args) => importing('api-key')(args) || creating('certificate')(args),
     },
-    // The certificate to remove, or that signs the profile to create, by the path uno keeps it at, which list gives:
-    // never one out of ~/.uno/credentials/apple/certificates. Creating a profile takes the one there is of its kind
-    // by default (see profileCertificateOptions); without any it fails with no_certificate, and with more than one and
-    // none given with missing_arg and their options.
-    'certificate-path': {
+    // The certificate that the profile to create includes, by its id, as list gives it. It takes the one there is of its
+    // kind by default (see profileCertificateOptions); without any it fails with no_certificate, and with more than one
+    // and none given with missing_arg and their options.
+    certificate: {
         badge: 'certificate',
-        description: 'The .p12 that uno keeps, as list gives it',
+        description: 'The id of the certificate that uno keeps, as list gives it',
         required: true,
         default: (args) => {
-            if (args.action !== 'create') return undefined
             const options = profileCertificateOptions(args.distribution)
             if (options.length === 1) return options[0].value
             const kind = IDENTITY_KINDS[DISTRIBUTIONS[args.distribution].identity].name
@@ -218,43 +214,30 @@ export const ARGS = defineArgs({
                     hint: `Create one with --type certificate --action create --kind ${DISTRIBUTIONS[args.distribution].identity}, or import its .p12.`,
                 })
             }
-            fail(`--certificate-path is required: uno keeps more than one ${kind} certificate.`, {
+            fail(`--certificate is required: uno keeps more than one ${kind} certificate.`, {
                 code: 'missing_arg',
                 exitCode: 2,
-                arg: 'certificate-path',
+                arg: 'certificate',
                 options,
             })
         },
-        when: (args) => removing('certificate')(args) || creating('profile')(args),
+        when: creating('profile'),
     },
-    // The profile to remove, by the path uno keeps it at, which list gives: never one out of
-    // ~/.uno/credentials/projects.
-    'profile-path': {
-        badge: 'profile',
-        description: 'The .mobileprovision that uno keeps, as list gives it',
-        required: true,
-        when: removing('profile'),
-    },
-    // The key to remove, by the path uno keeps it at, which list gives: never one out of
-    // ~/.uno/credentials/apple/api-keys.
-    'key-path': {
-        badge: 'key',
-        description: 'The .p8 that uno keeps, as list gives it',
-        required: true,
-        when: removing('api-key'),
-    },
-    // The project, by the id of its uno.config.json. Removing a keystore takes it always given,
-    // never from the folder, so that the key of another project is not removed by mistake.
+    // The credential to remove, by its id, as list gives it.
     id: {
+        badge: 'id',
+        description: 'The id of the credential, as list gives it',
+        required: true,
+        validate: (value) => UUID.test(value) || `Not the id of a credential: ${value}`,
+        when: doing('remove'),
+    },
+    // The project, by the id of its uno.config.json, by default the one of the folder.
+    project: {
         badge: 'project',
         description: 'The id of the project',
         default: '',
-        ask: removing('keystore'),
-        validate: (value, args) =>
-            args.type === 'keystore' && args.action === 'remove' && !value
-                ? '--id is required to remove a keystore: it is never taken from the folder.'
-                : true,
-        when: (args) => !ofAccount(args),
+        ask: false,
+        when: (args) => !ofAccount(args) && args.action !== 'remove',
     },
     all: {
         description: 'Those of every project, not only of this one',
@@ -262,15 +245,6 @@ export const ARGS = defineArgs({
         default: false,
         ask: false,
         when: (args) => !ofAccount(args) && args.action === 'list',
-    },
-    // Lists the certificates, or the profiles with their certificates, without asking Apple, with their status as it
-    // was last asked: at once, and without a network.
-    offline: {
-        description: 'Without asking Apple: their status as it was last asked',
-        type: 'boolean',
-        default: false,
-        ask: false,
-        when: (args) => (args.type === 'certificate' || args.type === 'profile') && args.action === 'list',
     },
     config: {
         description: 'The uno.config.json of the project',

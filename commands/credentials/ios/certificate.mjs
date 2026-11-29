@@ -1,32 +1,30 @@
 // The certificates of Apple that uno keeps, of the account and not of a project: each .p12 with its certificate and
 // its key, which signs the apps of every project whose provisioning profile includes it (see build/ios/credentials.mjs).
-// Kept in ~/.uno/credentials/apple/certificates (see lib/credentials.js) as <SHA-1>.p12, a copy of the one imported,
-// with what it says of it in <SHA-1>.json, so that nothing else has to open it: its name, its team, its kind, its
-// password, when it expires and its id in Apple, which its page in developer.apple.com has.
+// Kept in ~/.uno/credentials as an apple.certificate (see lib/credentials.js): a copy of the .p12, with what it says of
+// it in its record, so that nothing else has to open it: its SHA-1, its kind, its name, its team, its password, when
+// it expires and its id in Apple, which its page in developer.apple.com has.
 //
 // import takes a .p12 the user has, and create has Apple make one, with the team key of App Store Connect that uno
 // keeps for the team (see api-key.mjs): a new key, made here, and its certificate, in a .p12 with a random password.
 // With the team keys kept, uno asks Apple the certificates of their teams: import learns the id of the one imported,
-// and list whether each one kept is still in Apple, active, or not, revoked.
+// and list whether each one kept is still in Apple, active, or not, revoked, which is not kept: it asks each time.
 //
 // None is ever written over: one kept fails with credentials_exist, and the one removed is gone.
 import { X509Certificate } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { spawnSync } from 'node:child_process'
 import { CERTIFICATES_URL, IDENTITY_KINDS, api, createToken, identityKind, p12Opens } from '../../../lib/apple.js'
 import {
-    CERTIFICATES_DIR,
-    keptIn,
+    addCredential,
+    learnCredential,
+    removeCredential,
     savedApiKeys,
     savedCertificates,
-    writePrivate,
 } from '../../../lib/credentials.js'
 import { CommandError, emit, fail } from '../../../lib/output.js'
 import { issueIdentity, readCertificate as readDer, readP12 } from '../../publish/ios/identity.mjs'
-import { homePath } from '../../build/native.mjs'
 import { keyWithTeam } from './api-key.mjs'
 
 const PASSWORD_HINT = 'Give it in UNO_CERTIFICATE_PASSWORD, or in a .password file next to the .p12.'
@@ -95,36 +93,28 @@ export async function importCertificate(file) {
             code: 'invalid_credentials',
         })
     }
-    if (existsSync(path.join(CERTIFICATES_DIR, `${sha1}.p12`))) {
-        fail(`uno keeps this certificate already: ${homePath(path.join(CERTIFICATES_DIR, `${sha1}.p12`))}.`, {
-            code: 'credentials_exist',
-        })
-    }
+    failIfKept(sha1)
     const { certificates } = await appleCertificates({ quiet: true })
     const id = certificates.find((certificate) => sameSerial(certificate.serialNumber, serialNumber))?.id
     return keepCertificate({ id, sha1, name, team, kind, serialNumber, expires, password, p12: readFileSync(source) })
 }
 
+// Fails when uno keeps the certificate of a SHA-1, among the ones given, or the ones it keeps.
+function failIfKept(sha1, certificates = savedCertificates()) {
+    const kept = certificates.find((certificate) => certificate.sha1 === sha1)
+    if (kept) fail(`uno keeps this certificate already: ${kept.id}.`, { code: 'credentials_exist' })
+}
+
 // Keeps a certificate, its .p12 and what it says of it, and returns it as list gives it. One kept fails. id is the one
 // of the certificate in Apple, when it is known.
-async function keepCertificate({ id, sha1, name, team, kind, serialNumber, expires, password, p12: data }) {
-    const p12 = path.join(CERTIFICATES_DIR, `${sha1}.p12`)
-    if (existsSync(p12)) {
-        fail(`uno keeps this certificate already: ${homePath(p12)}.`, { code: 'credentials_exist' })
-    }
-    await writePrivate(p12, data)
-    const info = {
-        name,
-        team,
-        kind,
-        serialNumber,
-        password,
-        expires: expires.toISOString(),
-        created: new Date().toISOString(),
-        ...(id ? { certificateId: id } : {}),
-    }
-    await writePrivate(p12.replace(/\.p12$/, '.json'), `${JSON.stringify(info, null, 4)}\n`)
-    return describe({ file: p12, sha1, ...info })
+async function keepCertificate({ id, sha1, name, team, kind, serialNumber, expires, password, p12 }) {
+    const record = await addCredential(
+        'certificate',
+        { sha1, kind, name, team, serialNumber, appleId: id ?? null, password, expires: expires.toISOString() },
+        p12,
+        (certificates) => failIfKept(sha1, certificates),
+    )
+    return describe(record)
 }
 
 // Has Apple create a certificate of the kind given, development or distribution, with the team key of App Store
@@ -154,9 +144,9 @@ export async function createCertificate(kind, issuerId) {
     }
 }
 
-// A certificate as list and import give it: without its password, with its id in Apple, or null when it is not known.
-function describe({ file, sha1, name, team, kind, expires, certificateId }) {
-    return { file, sha1, name, team, kind, label: IDENTITY_KINDS[kind]?.name, expires, certificateId: certificateId ?? null }
+// A certificate as list and import give it: its record, without its password, with the name of its kind.
+function describe({ password: _, file: __, ...record }) {
+    return { ...record, label: IDENTITY_KINDS[record.kind]?.name }
 }
 
 // Whether two serial numbers, in hexadecimal, are the same one, written with leading zeros or in any case or not.
@@ -188,8 +178,8 @@ export async function appleCertificates({ quiet = false } = {}) {
                 teams.add(team)
                 own = team
             }
-            const { teamId } = await keyWithTeam(key, { token, found: own })
-            if (teamId) teams.add(teamId)
+            const { team: key_team } = await keyWithTeam(key, { token, found: own })
+            if (key_team) teams.add(key_team)
         } catch (error) {
             if (!(error instanceof CommandError)) throw error
             failed = true
@@ -203,22 +193,20 @@ export async function appleCertificates({ quiet = false } = {}) {
     return { certificates, teams, failed }
 }
 
+// The certificates kept, the ones that expire last first, as uno knows them without asking Apple, which the TUI shows
+// while list asks.
+export function keptCertificates() {
+    return savedCertificates().map(describe)
+}
+
 // The certificates kept, the ones that expire last first, each with its status in Apple: active, revoked when Apple
 // has the certificates of its team without it, expired, no_key when uno keeps no key of its team, as for one of a team
-// of another account, or unknown when a key could not ask Apple, which may be the one of its team. What Apple says, the
-// id and the status, is kept with each, when it changes, so that offline gives it without asking Apple, as it was last
-// asked, or unknown when it never was.
-export async function listCertificates({ offline = false } = {}) {
+// of another account, or unknown when a key could not ask Apple, which may be the one of its team, as without a
+// network. The id in Apple of each, once found, is kept with it.
+export async function listCertificates() {
     const kept = savedCertificates()
     const expired = (certificate) => new Date(certificate.expires) < new Date()
-    if (offline || kept.length === 0) {
-        return {
-            certificates: kept.map((certificate) => ({
-                ...describe(certificate),
-                status: expired(certificate) ? 'expired' : (certificate.status ?? 'unknown'),
-            })),
-        }
-    }
+    if (kept.length === 0) return { certificates: [] }
     const apple = await appleCertificates()
     const listed = []
     for (const certificate of kept) {
@@ -232,34 +220,23 @@ export async function listCertificates({ offline = false } = {}) {
                 : apple.failed
                   ? 'unknown'
                   : 'no_key'
-        const { file, sha1, ...info } = certificate
-        const learned = {
-            ...info,
-            ...(found ? { certificateId: found.id } : {}),
-            ...(status !== 'unknown' ? { status } : {}),
-        }
-        if (learned.certificateId !== info.certificateId || learned.status !== info.status) {
-            await writePrivate(file.replace(/\.p12$/, '.json'), `${JSON.stringify(learned, null, 4)}\n`)
-        }
-        // Without an answer, as without a network, it is what Apple said last.
-        listed.push({ ...describe({ file, sha1, ...learned }), status: status === 'unknown' ? (info.status ?? status) : status })
+        const learned =
+            found && found.id !== certificate.appleId
+                ? ((await learnCredential(certificate.id, { appleId: found.id })) ?? certificate)
+                : certificate
+        listed.push({ ...describe(learned), status })
     }
     return { certificates: listed }
 }
 
-// Removes a certificate for good, by the path uno keeps it at.
-export async function removeCertificate(file) {
-    const p12 = path.resolve(file)
-    if (!keptIn(p12, CERTIFICATES_DIR, '.p12')) {
-        fail(`${file} is not a certificate that uno keeps.`, {
-            code: 'invalid_arg',
-            exitCode: 2,
-            arg: 'certificate-path',
-            hint: `They are the .p12 in ${homePath(CERTIFICATES_DIR)}, which --action list gives.`,
+// Removes a certificate for good, by its id.
+export async function removeCertificate(id) {
+    const removed = await removeCredential('certificate', id)
+    if (!removed) {
+        fail(`uno keeps no certificate ${id}.`, {
+            code: 'not_found',
+            hint: 'uno credentials --platform ios --type certificate --action list lists them.',
         })
     }
-    if (!existsSync(p12)) fail(`uno keeps no certificate ${homePath(p12)}.`, { code: 'not_found' })
-    await rm(p12, { force: true })
-    await rm(p12.replace(/\.p12$/, '.json'), { force: true })
-    return { removed: p12 }
+    return { removed: describe(removed) }
 }

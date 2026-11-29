@@ -5,8 +5,8 @@
 import { after, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { generateKeyPairSync } from 'node:crypto'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import forge from 'node-forge'
@@ -53,18 +53,16 @@ function submit(args, env = {}) {
     return { code: result.status, events, data: last.type === 'result' ? last.data : last }
 }
 
-// The team key of the team, kept as uno credentials keeps it.
+// The team key of the team, kept as uno credentials keeps it: its .p8, by its SHA-256, and its record.
+const CREDENTIALS = join(dir, 'home/.uno/credentials')
+const INDEX = join(dir, 'home/.uno/credentials.json')
 function keepKey() {
-    const keys = join(dir, 'home/.uno/credentials/apple/api-keys')
-    mkdirSync(keys, { recursive: true })
-    writeFileSync(
-        join(keys, `${ISSUER}.p8`),
-        generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' }),
-    )
-    writeFileSync(
-        join(keys, `${ISSUER}.json`),
-        JSON.stringify({ keyId: 'KEYONE0000', issuerId: ISSUER, created: '2026-11-27', teamId: TEAM }),
-    )
+    const pem = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' })
+    const blob = createHash('sha256').update(pem).digest('hex')
+    mkdirSync(CREDENTIALS, { recursive: true })
+    writeFileSync(join(CREDENTIALS, blob), pem)
+    const record = { id: randomUUID(), type: 'apple.api-key', project: null, blob, keyId: 'KEYONE0000', issuerId: ISSUER, team: TEAM, created: '2026-11-27' }
+    writeFileSync(INDEX, JSON.stringify([record]))
 }
 
 // An .ipa of the distribution given: an app with its Info.plist and a profile of the team, signed as Apple's are.
@@ -122,7 +120,12 @@ describe('uno submit of iOS', { skip: process.platform !== 'darwin' }, () => {
             [uploaded.data.bundleId, uploaded.data.version, uploaded.data.buildNumber, uploaded.data.deliveryId],
             ['com.example.game', '1.0.0', '7', DELIVERY],
         )
-        assert.match(readFileSync(join(dir, 'altool.log'), 'utf8'), /--upload-package .*store\.ipa --api-key KEYONE0000 --api-issuer 57246542/)
+        const altool = readFileSync(join(dir, 'altool.log'), 'utf8')
+        assert.match(altool, /--upload-package .*store\.ipa --api-key KEYONE0000 --api-issuer 57246542/)
+        // altool takes the key as Apple names it, out of a folder that is gone after.
+        const [, p8] = altool.match(/--p8-file-path (\S+)/)
+        assert.match(p8, /\/AuthKey_KEYONE0000\.p8$/)
+        assert.ok(!existsSync(p8))
 
         const waited = submit(['--file', store, '--wait'])
         assert.equal(waited.code, 0, JSON.stringify(waited.data))
@@ -134,7 +137,8 @@ describe('uno submit of iOS', { skip: process.platform !== 'darwin' }, () => {
 describe('uno submit --action list of iOS', () => {
     test('lists the builds of the app, the newest first, with where each one is', () => {
         const list = (args, env) => submit(['--action', 'list', '--bundle-id', 'com.example.game', ...args], env)
-        rmSync(join(dir, 'home/.uno/credentials/apple/api-keys'), { recursive: true, force: true })
+        rmSync(CREDENTIALS, { recursive: true, force: true })
+        rmSync(INDEX, { force: true })
         assert.equal(list([]).data.code, 'no_api_key')
 
         keepKey()

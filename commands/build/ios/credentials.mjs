@@ -6,20 +6,18 @@
 // The signer is, by the flags of build.mjs:
 //   --identity       an identity of the keychain;
 //   --identity-p12   the one of a .p12, whose password is UNO_IDENTITY_PASSWORD or its .password file;
-//   --managed        a certificate uno keeps in apple/certificates, of the kind the distribution takes (Apple
-//                    Development for development, Apple Distribution for the rest): the one of --certificate-path,
-//                    or else one that the profile includes.
-// The profile is --profile, or else the one kept for the project and the distribution, in
-// projects/<id>/ios/<distribution>.mobileprovision.
-import { existsSync, readFileSync } from 'node:fs'
+//   --managed        a certificate uno keeps, of the kind the distribution takes (Apple Development for development,
+//                    Apple Distribution for the rest): the one of the id of --certificate, or else one that the profile
+//                    includes.
+// The profile is --profile, or else the one kept for the project and the distribution.
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { fail } from '../../../lib/output.js'
 import { DISTRIBUTIONS, IDENTITY_KINDS, identityKind, p12Opens, p12Password } from '../../../lib/apple.js'
-import { iosDir, savedCertificates } from '../../../lib/credentials.js'
+import { savedCertificates, savedProfile } from '../../../lib/credentials.js'
 import { readP12 } from '../../publish/ios/identity.mjs'
 import { identityHash, readProfile } from './sign.mjs'
-import { homePath } from './xcode.mjs'
 
 const cwd = process.cwd()
 const LABELS = {
@@ -29,27 +27,26 @@ const LABELS = {
     enterprise: 'enterprise',
 }
 
-// The certificates uno keeps that have not expired, as { p12, password, sha1, name, kind }.
+// The certificates uno keeps that have not expired, as { id, p12, password, sha1, name, kind }.
 function savedIdentities() {
     return savedCertificates()
         .filter((certificate) => new Date(certificate.expires) > new Date())
-        .map(({ file, password, sha1, name, kind }) => ({ p12: file, password, sha1, name, kind }))
+        .map(({ id, file, password, sha1, name, kind }) => ({ id, p12: file, password, sha1, name, kind }))
 }
 
 // The signer of the flags, as signApp takes it, with sha1, the SHA-1 of its certificate when it can be told, and
-// kind, development or distribution. undefined for --managed without --certificate-path, whose identity is the one
-// the profile includes.
+// kind, development or distribution. undefined for --managed without --certificate, whose identity is the one the
+// profile includes.
 async function givenSigner(options) {
-    if (options['certificate-path']) {
-        const p12 = path.resolve(cwd, options['certificate-path'])
-        const found = savedIdentities().find((identity) => identity.p12 === p12)
+    if (options.certificate) {
+        const found = savedIdentities().find((identity) => identity.id === options.certificate)
         if (!found) {
-            fail(`uno keeps no valid certificate ${homePath(p12)}: it is not there, or it expired.`, {
+            fail(`uno keeps no valid certificate ${options.certificate}: it is not there, or it expired.`, {
                 code: 'missing_credentials',
                 hint: 'uno credentials --platform ios --type certificate --action list gives the ones it keeps.',
             })
         }
-        return { p12, password: found.password, sha1: found.sha1, label: found.name, kind: found.kind }
+        return { p12: found.p12, password: found.password, sha1: found.sha1, label: found.name, kind: found.kind }
     }
     if (options.identity) {
         const sha1 = await identityHash(options.identity)
@@ -127,16 +124,15 @@ export async function signingFor(options, bundle_id, build_dir, projectId) {
     }
 
     const given = Boolean(options.profile)
-    const profile_path = given
-        ? path.resolve(cwd, options.profile)
-        : path.join(iosDir(projectId()), `${distribution}.mobileprovision`)
-    const name = given ? options.profile : homePath(profile_path)
-    if (!given && !existsSync(profile_path)) {
+    const kept = given ? undefined : savedProfile(projectId(), distribution)
+    if (!given && !kept) {
         fail(`uno keeps no ${label} provisioning profile of this project.`, {
             code: 'missing_credentials',
             hint: 'Pass one with --profile, or import it with uno credentials --platform ios --type profile --action import --file.',
         })
     }
+    const profile_path = given ? path.resolve(cwd, options.profile) : kept.file
+    const name = given ? options.profile : `${kept.name} (${kept.id})`
     const profile = await readProfile(profile_path, bundle_id, build_dir)
     const wrong = misfit(profile, { distribution, sha1: signer?.sha1 })
     if (wrong) {

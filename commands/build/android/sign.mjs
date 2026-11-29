@@ -11,7 +11,7 @@ import { rm } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { spawn, spawnSync } from 'node:child_process'
-import { savedKeystore } from '../../../lib/credentials.js'
+import { TYPES, credentialOfFile, savedKeystore } from '../../../lib/credentials.js'
 import { CommandError, fail } from '../../../lib/output.js'
 import { homePath } from '../native.mjs'
 
@@ -103,17 +103,14 @@ export function buildTools(sdk) {
     return path.join(dir, newest)
 }
 
-// The password of a keystore: UNO_KEYSTORE_PASSWORD, or else the .password file next to it, or the password of the
-// .json next to it, as uno credentials keeps it; undefined when none.
+// The password of a keystore: UNO_KEYSTORE_PASSWORD, or else the .password file next to it, or, for one that uno
+// credentials keeps, the password it keeps of it; undefined when none.
 export function keystorePassword(keystore) {
     if (process.env.UNO_KEYSTORE_PASSWORD !== undefined) return process.env.UNO_KEYSTORE_PASSWORD
+    const kept = credentialOfFile(keystore)
+    if (kept?.type === TYPES.keystore) return kept.password
     const base = keystore.replace(/\.[^./]+$/, '')
     if (existsSync(`${base}.password`)) return readFileSync(`${base}.password`, 'utf8').trim()
-    // One that uno credentials made, whose password is in the .json next to it.
-    try {
-        const { password } = JSON.parse(readFileSync(`${base}.json`, 'utf8'))
-        if (typeof password === 'string') return password
-    } catch {}
     return undefined
 }
 
@@ -181,7 +178,7 @@ export async function onlyKey(keystore, password, arg) {
 
 // The key a release build is signed with, as { keystore, alias, password }: the keystore of --keystore, or else the
 // upload key kept for the project of id (see lib/credentials.js). It makes none: without one, it fails with what to do.
-// The alias is only for the tools that sign: the upload key is always upload, unless an older upload.json says another.
+// The alias is only for the tools that sign: the upload key is always upload.
 export async function releaseKey(options, id) {
     if (!options.keystore) {
         const saved = savedKeystore(id)
@@ -191,11 +188,7 @@ export async function releaseKey(options, id) {
                 hint: 'Make one with "uno credentials --platform android --type keystore --action create", or bring yours with --action import --file <keystore>. Or pass --keystore, or build it unsigned with --unsigned.',
             })
         }
-        return {
-            keystore: saved.keystore,
-            alias: saved.alias ?? 'upload',
-            password: saved.password,
-        }
+        return { keystore: saved.file, alias: 'upload', password: saved.password }
     }
     const keystore = path.resolve(options.keystore)
     if (!existsSync(keystore)) {

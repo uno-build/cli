@@ -195,9 +195,10 @@ describe('the iOS builder', () => {
             ['--target', 'device', '--managed', '--device', 'D'],
             ['--distribution', 'ad-hoc'],
             ['--target', 'simulator', '--managed'],
-            ['--target', 'simulator', '--certificate-path', 'C.p12'],
-            ['--certificate-path', 'C.p12'],
-            ['--target', 'device', '--identity', 'I', '--certificate-path', 'C.p12'],
+            ['--target', 'simulator', '--certificate', 'C'],
+            ['--certificate', 'C'],
+            ['--target', 'device', '--identity', 'I', '--certificate', 'C'],
+            ['--target', 'device', '--managed', '--certificate-path', 'C.p12'],
         ]) {
             const { code, last } = builder(args)
             assert.equal(code, 2, args.join(' '))

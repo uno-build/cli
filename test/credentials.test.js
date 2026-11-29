@@ -3,10 +3,12 @@
 import { after, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
     existsSync,
     mkdirSync,
     mkdtempSync,
+    readdirSync,
     readFileSync,
     realpathSync,
     rmSync,
@@ -24,7 +26,10 @@ after(() => rmSync(dir, { recursive: true, force: true }))
 
 const hasKeytool = spawnSync('keytool', ['-help']).status === 0
 const ID = '0b6e2a1c-5f4d-4c3b-9a8e-7d6c5b4a3f21'
-const KEYS = join(home, '.uno/credentials/projects', ID, 'android')
+// The folder of the files of the credentials, and the list of what they are next to it, or none.
+const CREDENTIALS = join(home, '.uno/credentials')
+const INDEX = join(home, '.uno/credentials.json')
+const kept = () => (existsSync(INDEX) ? JSON.parse(readFileSync(INDEX, 'utf8')) : [])
 
 // Runs uno in the folder given, with the home of the tests and the environment given; returns its exit code and the
 // data of its result, or its error.
@@ -68,12 +73,14 @@ describe('uno credentials', () => {
         assert.equal(uno(keystore('--action', 'create')).data.code, 'no_project')
     })
 
-    test('remove takes the id always given', () => {
+    test('remove takes the id of the keystore, always given', () => {
         const root = project('remove', { id: ID })
         const { code, data } = uno(keystore('--action', 'remove'), { cwd: root })
         assert.equal(code, 2)
         assert.equal(data.arg, 'id')
+        assert.equal(uno(keystore('--action', 'remove', '--id', 'upload.jks')).data.arg, 'id')
         assert.equal(uno(keystore('--action', 'remove', '--id', ID)).data.code, 'not_found')
+        assert.equal(uno(keystore('--action', 'remove', '--id', ID, '--project', ID)).data.code, 'arg_not_applicable')
     })
 
     test(
@@ -83,18 +90,27 @@ describe('uno credentials', () => {
             const root = project('game', { id: ID, title: 'My, Game' })
             const created = uno(keystore('--action', 'create'), { cwd: root })
             assert.equal(created.code, 0, JSON.stringify(created.data))
-            assert.equal(created.data.id, ID)
+            assert.equal(created.data.type, 'android.keystore')
+            assert.equal(created.data.project, ID)
             assert.equal(created.data.title, 'My, Game')
             assert.equal(created.data.alias, undefined)
+            assert.equal(created.data.password, undefined)
             assert.match(created.data.sha256, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/)
             assert.ok(created.events.some((event) => event.type === 'warn'))
-            for (const file of ['upload.jks', 'upload.json']) {
-                assert.equal(statSync(join(KEYS, file)).mode & 0o777, 0o600, file)
+            // Its file is named by its SHA-256, and private, as their folder is, alone in it, and the list next to it.
+            const blob = join(CREDENTIALS, created.data.blob)
+            assert.match(created.data.blob, /^[0-9a-f]{64}$/)
+            assert.equal(createHash('sha256').update(readFileSync(blob)).digest('hex'), created.data.blob)
+            for (const file of [blob, INDEX]) {
+                assert.equal(statSync(file).mode & 0o777, 0o600, file)
             }
-            assert.equal(
-                JSON.parse(readFileSync(join(KEYS, 'upload.json'), 'utf8')).sha256,
-                created.data.sha256,
-            )
+            assert.equal(statSync(CREDENTIALS).mode & 0o777, 0o700)
+            assert.deepEqual(readdirSync(CREDENTIALS), [created.data.blob])
+            assert.ok(!existsSync(join(home, '.uno/credentials.lock')))
+            const [record] = kept()
+            assert.deepEqual(Object.keys(record), ['id', 'type', 'project', 'blob', 'sha1', 'sha256', 'password', 'expires', 'created'])
+            assert.equal(record.id, created.data.id)
+            assert.equal(record.sha256, created.data.sha256)
 
             assert.equal(
                 uno(keystore('--action', 'create'), { cwd: root }).data.code,
@@ -103,20 +119,21 @@ describe('uno credentials', () => {
 
             const listed = uno(keystore('--action', 'list'), { cwd: root }).data.keystores
             assert.deepEqual(
-                listed.map(({ id, title, paths }) => ({ id, title, paths })),
-                [{ id: ID, title: 'My, Game', paths: [root] }],
+                listed.map(({ id, project, title, paths }) => ({ id, project, title, paths })),
+                [{ id: created.data.id, project: ID, title: 'My, Game', paths: [root] }],
             )
             assert.equal(uno(keystore('--action', 'list')).data.keystores.length, 1)
 
-            const removed = uno(keystore('--action', 'remove', '--id', ID))
+            const removed = uno(keystore('--action', 'remove', '--id', created.data.id))
             assert.equal(removed.code, 0)
-            assert.ok(!existsSync(KEYS))
+            assert.ok(!existsSync(blob))
+            assert.deepEqual(kept(), [])
             assert.deepEqual(uno(keystore('--action', 'list', '--all')).data.keystores, [])
         },
     )
 
     test(
-        'import takes a keystore made by uno without its password, which is in the .json next to it',
+        'import takes a keystore kept by uno without its password, which uno keeps',
         { skip: !hasKeytool },
         () => {
             const OTHER = '9d1f3a7e-2b4c-4e6d-8f0a-1c2b3d4e5f60'
@@ -124,13 +141,15 @@ describe('uno credentials', () => {
             const made = uno(keystore('--action', 'create'), { cwd: root })
             assert.equal(made.code, 0, JSON.stringify(made.data))
             const imported = uno(
-                keystore('--action', 'import', '--file', join(KEYS, 'upload.jks'), '--id', OTHER),
+                keystore('--action', 'import', '--file', join(CREDENTIALS, made.data.blob), '--project', OTHER),
                 { env: { UNO_KEYSTORE_PASSWORD: undefined } },
             )
             assert.equal(imported.code, 0, JSON.stringify(imported.data))
+            assert.equal(imported.data.project, OTHER)
             assert.equal(imported.data.sha256, made.data.sha256)
-            uno(keystore('--action', 'remove', '--id', ID))
-            uno(keystore('--action', 'remove', '--id', OTHER))
+            uno(keystore('--action', 'remove', '--id', made.data.id))
+            uno(keystore('--action', 'remove', '--id', imported.data.id))
+            assert.deepEqual(kept(), [])
         },
     )
 
@@ -179,7 +198,7 @@ describe('uno credentials', () => {
                 run({ UNO_KEYSTORE_PASSWORD: 'store123' }).data.code,
                 'invalid_credentials',
             )
-            assert.ok(!existsSync(join(KEYS, 'upload.jks')))
+            assert.deepEqual(kept(), [])
 
             const imported = run({
                 UNO_KEYSTORE_PASSWORD: 'store123',
@@ -193,11 +212,11 @@ describe('uno credentials', () => {
                     env: { ...process.env, JAVA_TOOL_OPTIONS: '-Duser.language=en' },
                 }).stdout
             assert.ok(list(source).includes(imported.data.sha256))
-            const kept = list(join(KEYS, 'upload.jks'))
-            assert.match(kept, /^Alias name: upload$/m)
-            assert.ok(kept.includes(imported.data.sha256))
-            assert.ok(!('alias' in JSON.parse(readFileSync(join(KEYS, 'upload.json'), 'utf8'))))
-            uno(keystore('--action', 'remove', '--id', ID))
+            const listed = list(join(CREDENTIALS, imported.data.blob))
+            assert.match(listed, /^Alias name: upload$/m)
+            assert.ok(listed.includes(imported.data.sha256))
+            assert.ok(!('alias' in kept()[0]))
+            uno(keystore('--action', 'remove', '--id', imported.data.id))
         },
     )
 })

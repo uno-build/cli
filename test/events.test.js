@@ -168,18 +168,18 @@ describe('resultLines', () => {
     test('a list of credentials says how many, and every field of each', () => {
         const lines = resultLines(
             ['credentials', '--platform', 'ios', '--type', 'api-key', '--action', 'list'],
-            { apiKeys: [{ file: '/k/A.p8', keyId: 'A', teamId: null, paths: ['/a', '/b'] }, { file: '/k/B.p8', keyId: 'B', teamId: 'T' }] },
+            { apiKeys: [{ id: 'k1', keyId: 'A', team: null, paths: ['/a', '/b'] }, { id: 'k2', keyId: 'B', team: 'T' }] },
             '/game',
         )
         assert.deepEqual(lines.map(text), [
             '✔ 2 App Store Connect API keys',
-            '  - file    /k/A.p8',
-            '    keyId   A',
-            '    teamId  null',
-            '    paths   /a, /b',
-            '  - file    /k/B.p8',
-            '    keyId   B',
-            '    teamId  T',
+            '  - id     k1',
+            '    keyId  A',
+            '    team   null',
+            '    paths  /a, /b',
+            '  - id     k2',
+            '    keyId  B',
+            '    team   T',
         ])
         assert.deepEqual(resultLines(['credentials', '--type', 'profile', '--action', 'list'], { profiles: [] }, '/').map(text), [
             '0 provisioning profiles',

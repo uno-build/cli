@@ -42,7 +42,7 @@ import { Tab, Tabs } from './components/Tab.jsx'
 import { FocusVisibility } from './focus.js'
 import { MouseContext, createMouseInput } from './mouse.js'
 import { toOptions } from '../lib/args.js'
-import { savedCertificates, savedKeystore, savedProfile } from '../lib/credentials.js'
+import { IOS_DISTRIBUTIONS, savedCertificates, savedKeystore, savedProfile } from '../lib/credentials.js'
 import { DISTRIBUTIONS, IDENTITY_KINDS } from '../lib/apple.js'
 import {
     forgetRecent,
@@ -51,7 +51,7 @@ import {
     recentProjects,
     rememberProject,
 } from '../lib/projects.js'
-import { Runner, findDevices, useTargets } from './runner.js'
+import { Runner, findDevices, runUno, useTargets } from './runner.js'
 import { SCREEN_MARGIN, theme } from './theme.js'
 
 const START_DIR = resolve(process.argv[2] ?? process.env.INIT_CWD ?? process.cwd())
@@ -198,12 +198,12 @@ function iosCredentialsFirst(given) {
                 'import',
                 '--file',
                 resolve(given['profile-file']),
-                '--id',
+                '--project',
                 id,
             ],
         ]
     if (given.signing !== 'create') return []
-    const certificate = given['certificate-path']
+    const certificate = given.certificate
     return [
         ...(certificate
             ? []
@@ -226,8 +226,8 @@ function iosCredentialsFirst(given) {
             'create',
             '--distribution',
             given.distribution,
-            ...(certificate ? ['--certificate-path', certificate] : []),
-            '--id',
+            ...(certificate ? ['--certificate', certificate] : []),
+            '--project',
             id,
         ],
     ]
@@ -400,9 +400,41 @@ function iosSigningOptions(options, distribution) {
     })
 }
 
-// Why the profile of the project for a distribution would not sign, as uno credentials last knew it:
-// expired, invalid or deleted in Apple, or its certificate revoked; undefined when it would, or when
-// there is none.
+// What Apple says of the profiles of the project open, by their id, as uno credentials lists them:
+// asked when the Build dialog opens (see askApple), and read by profileProblem.
+let appleSays = new Map()
+let asking = null
+
+// Asks Apple, with uno credentials, what it says of the profiles of the project open, once for each
+// time the Build dialog opens, in the background: the dialog waits for it only if it reaches the
+// signing before Apple answers, and for no longer than ASK_APPLE_FOR. Without an answer, as
+// without a network, there is no warning but the one of a profile expired.
+const ASK_APPLE_FOR = 8000
+function askApple() {
+    const id = projectConfig(process.cwd())?.id
+    appleSays = new Map()
+    asking =
+        id && IOS_DISTRIBUTIONS.some((distribution) => savedProfile(id, distribution))
+            ? runUno(['credentials', '--platform', 'ios', '--type', 'profile', '--action', 'list', '--project', id])
+                  .then(({ data }) => {
+                      appleSays = new Map(data.profiles.map((profile) => [profile.id, profile]))
+                  })
+                  .catch(() => {})
+            : Promise.resolve()
+}
+const BUILD_PREPARE = {
+    signing: {
+        text: 'Asking Apple about the profiles',
+        run: ({ platform }) =>
+            platform === 'ios'
+                ? Promise.race([asking, new Promise((resolve) => setTimeout(resolve, ASK_APPLE_FOR))])
+                : Promise.resolve(),
+    },
+}
+
+// Why the profile of the project for a distribution would not sign: expired, or invalid or deleted in
+// Apple, or its certificate revoked, as Apple said when the dialog opened; undefined when it would,
+// or when there is none.
 function profileProblem(distribution) {
     const profile = projectProfile(distribution)
     if (!profile) return undefined
@@ -410,32 +442,28 @@ function profileProblem(distribution) {
     const again = 'remove it and create it again in Credentials.'
     if (new Date(profile.expires) < new Date())
         return `The ${name} profile expired on ${profile.expires.slice(0, 10)}: ${again}`
-    if (profile.profileStatus === 'invalid') return `Apple says the ${name} profile is invalid: ${again}`
-    if (profile.profileStatus === 'deleted') return `Apple no longer has the ${name} profile: ${again}`
-    if (profile.certificateStatus === 'revoked')
+    const apple = appleSays.get(profile.id)
+    if (apple?.status === 'invalid') return `Apple says the ${name} profile is invalid: ${again}`
+    if (apple?.status === 'deleted') return `Apple no longer has the ${name} profile: ${again}`
+    if (apple?.certificateStatus === 'revoked')
         return `The certificate of the ${name} profile was revoked: ${again}`
     return undefined
 }
 
 // The certificates uno keeps that may sign a build of Project credentials, or the profile created
-// for it: of the kind of the distribution, not expired, not revoked as uno credentials last knew
-// and, when the profile is the one of the project, among the ones it includes; each by its name,
-// with when it expires and its id in Apple, or else the start of its SHA-1.
+// for it, by their id: of the kind of the distribution, not expired and, when the profile is the one
+// of the project, among the ones it includes; each by its name, with when it expires and its id in
+// Apple, or else the start of its SHA-1.
 function certificateOptions(args) {
     const kind = DISTRIBUTIONS[args.distribution]?.identity
     const profile = args.profile || args.signing === 'create' ? undefined : projectProfile(args.distribution)
     return savedCertificates()
-        .filter(
-            (certificate) =>
-                certificate.kind === kind &&
-                new Date(certificate.expires) > new Date() &&
-                certificate.status !== 'revoked',
-        )
+        .filter((certificate) => certificate.kind === kind && new Date(certificate.expires) > new Date())
         .filter((certificate) => !profile || profile.certificates.includes(certificate.sha1))
         .map((certificate) => ({
-            value: certificate.file,
+            value: certificate.id,
             label: certificate.name,
-            hint: `(expires ${certificate.expires.slice(0, 10)} · ${certificate.certificateId ?? `${certificate.sha1.slice(0, 8)}…`})`,
+            hint: `(expires ${certificate.expires.slice(0, 10)} · ${certificate.appleId ?? `${certificate.sha1.slice(0, 8)}…`})`,
         }))
 }
 
@@ -443,16 +471,16 @@ function certificateOptions(args) {
 // uno keeps more than one that may; the only one is passed without asking. With none, the build says
 // what to import, or, when the profile is created, a certificate is created first.
 const CERTIFICATE_ARG = {
-    ...BUILD_ARGS['certificate-path'],
+    ...BUILD_ARGS.certificate,
     description: 'Which certificate should sign it?',
     options: certificateOptions,
     default: (args) => certificateOptions(args)[0]?.value ?? '',
     ask: (args) => certificateOptions(args).length > 1,
     when: (args) =>
-        BUILD_ARGS['certificate-path'].when(args) ||
+        BUILD_ARGS.certificate.when(args) ||
         (args.signing === 'create' &&
             args.platform === 'ios' &&
-            BUILD_ARGS['certificate-path'].when({ ...args, signing: 'managed' })),
+            BUILD_ARGS.certificate.when({ ...args, signing: 'managed' })),
 }
 
 // How an iOS build is distributed, as the TUI asks it: App Store first, and without enterprise,
@@ -478,7 +506,7 @@ const BUILD_DIALOG_ARGS = Object.fromEntries(
         release: RELEASE_ARG,
         format: FORMAT_ARG,
         signing: SIGNING_ARG,
-        'certificate-path': CERTIFICATE_ARG,
+        certificate: CERTIFICATE_ARG,
         keystore: KEYSTORE_ARG,
     }).flatMap(([name, arg]) => [[name, arg], ...(AFTER[name] ?? [])]),
 )
@@ -1015,7 +1043,10 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
                     building={building}
                     onCancel={(key) => builder.stop(key)}
                     onLogs={onLogs}
-                    onNew={() => setDialog('build')}
+                    onNew={() => {
+                        askApple()
+                        setDialog('build')
+                    }}
                     inert={inert}
                 />
             ) : (
@@ -1049,6 +1080,7 @@ function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, o
                     ARGS={BUILD_DIALOG_ARGS}
                     title="Build"
                     note="uno build"
+                    prepare={BUILD_PREPARE}
                     onSubmit={startBuild}
                     onCancel={() => setDialog(null)}
                 />

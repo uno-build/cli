@@ -15,7 +15,7 @@ import {
     p12Password,
     signingIdentities,
 } from '../../../lib/apple.js'
-import { CERTIFICATES_DIR, keptIn } from '../../../lib/credentials.js'
+import { savedCertificates } from '../../../lib/credentials.js'
 import { xcodeTeams } from '../../run/teams.mjs'
 
 function checkConfig(file) {
@@ -164,7 +164,7 @@ export function signingArgs(forDevice) {
             default: (args) => identitiesFor(args.distribution)[0].value,
             when: signedWith('keychain'),
         },
-        // Empty, the build uses the one uno keeps for the project, in ~/.uno/credentials/projects.
+        // Empty, the build uses the one uno keeps for the project, in ~/.uno/credentials.
         // Not asked for the project credentials, which are that one: --profile still takes another.
         profile: {
             badge: 'profile',
@@ -176,18 +176,18 @@ export function signingArgs(forDevice) {
             ask: (args) => args.signing !== 'managed',
             when: byUno,
         },
-        // Which certificate uno keeps signs a build of the project credentials, by the path it
-        // keeps it at; empty for the one the profile includes. Only the TUI asks it, with the
-        // certificates there are as options (see tui/main.jsx).
-        'certificate-path': {
+        // Which certificate uno keeps signs a build of the project credentials, by its id, as
+        // uno credentials lists it; empty for the one the profile includes. Only the TUI asks it,
+        // with the certificates there are as options (see tui/main.jsx).
+        certificate: {
             badge: 'certificate',
             description: 'Which certificate that uno keeps? Empty for the one the profile includes',
             default: '',
             ask: false,
-            validate: (file) =>
-                !file ||
-                (keptIn(file, CERTIFICATES_DIR, '.p12') && existsSync(resolve(file))) ||
-                `Not a certificate that uno keeps: ${file}`,
+            validate: (id) =>
+                !id ||
+                savedCertificates().some((certificate) => certificate.id === id) ||
+                `Not a certificate that uno keeps: ${id}`,
             when: signedWith('managed'),
         },
     }

@@ -32,7 +32,7 @@
 //   --identity   Xcode builds unsigned, and sign.mjs signs with the identity of the keychain, or
 //   --identity-p12  of a .p12, and the profile that credentials.mjs finds: --profile, or the one
 //   --managed    kept for the project. --managed signs with a certificate uno keeps instead: the one of
-//                --certificate-path, or the one the profile includes. Nothing is
+//                --certificate, by its id, or the one the profile includes. Nothing is
 //                made: a missing identity or profile fails before the build.
 //   --unsigned   Xcode builds unsigned, and nothing signs, to sign it later, for no distribution
 //                yet: like publish/ios/build.mjs, whose app publish/ios/sign.mjs signs for each
@@ -41,7 +41,7 @@
 // Usage: node commands/build/ios/build.mjs [--target device|simulator] [--configuration release|debug]
 //                                    [--distribution development|ad-hoc|app-store|enterprise]
 //                                    [--team <id> [--device <udid>]
-//                                     | --identity <name> | --identity-p12 <file> | --managed [--certificate-path <kept .p12>] | --unsigned]
+//                                     | --identity <name> | --identity-p12 <file> | --managed [--certificate <id>] | --unsigned]
 //                                    [--profile <file>]
 //                                    [--device <udid>, with --target simulator]
 //                                    [--build-number <n>]
@@ -69,7 +69,7 @@ import { exec as execIn, prepare, writeXcodeEnv } from './xcode.mjs'
 
 const cwd = process.cwd()
 const USAGE =
-    'Usage: node commands/build/ios/build.mjs [--target device|simulator] [--configuration release|debug] [--distribution development|ad-hoc|app-store|enterprise] [--team <id> [--device <udid>] | --identity <name> | --identity-p12 <file> | --managed [--certificate-path <kept .p12>] | --unsigned] [--profile <file>] [--device <udid>, with --target simulator] [--build-number <n>] [--config <file>]'
+    'Usage: node commands/build/ios/build.mjs [--target device|simulator] [--configuration release|debug] [--distribution development|ad-hoc|app-store|enterprise] [--team <id> [--device <udid>] | --identity <name> | --identity-p12 <file> | --managed [--certificate <id>] | --unsigned] [--profile <file>] [--device <udid>, with --target simulator] [--build-number <n>] [--config <file>]'
 // Tools run in the project root.
 const exec = (command, args) => execIn(command, args, { cwd })
 const SOURCES_DIR = path.join(cwd, 'platforms/ios')
@@ -460,7 +460,7 @@ function parseOptions() {
                 team: { type: 'string' },
                 device: { type: 'string' },
                 managed: { type: 'boolean' },
-                'certificate-path': { type: 'string' },
+                certificate: { type: 'string' },
                 unsigned: { type: 'boolean' },
                 'build-number': { type: 'string' },
             },
@@ -499,7 +499,7 @@ function parseOptions() {
         (name) => options[name],
     )
     if (options.target === 'simulator') {
-        const device_only = [...signers, 'profile', 'distribution', 'certificate-path'].filter(
+        const device_only = [...signers, 'profile', 'distribution', 'certificate'].filter(
             (name) => options[name],
         )
         if (device_only.length > 0) {
@@ -529,8 +529,8 @@ function parseOptions() {
             usageError('--team signs with what Xcode makes: pass it without --profile.')
         }
     }
-    if (options['certificate-path'] && signer !== 'managed') {
-        usageError('--certificate-path only applies with --managed.')
+    if (options.certificate && signer !== 'managed') {
+        usageError('--certificate only applies with --managed.')
     }
     if (options.device && options.distribution !== 'development') {
         usageError('--device only applies to development builds: Xcode registers it in the team.')

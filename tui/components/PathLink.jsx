@@ -11,8 +11,8 @@ import { palette, theme } from "../theme.js"
 // A click on it shows it, once released over it, like a Button; not a drag, which selects the cells
 // it is in (see BuildTable and Table). Where there is no desktop to show it on, like over SSH, it is
 // only its label, in color.
-// label: what it shows, the path of the file, or what the file is named after, like the SHA-1 of a
-// certificate, whose .p12 is <SHA-1>.p12. focused: whether it has the focus, which the component it
+// label: what it shows, the path of the file, or what the file is named after, like the name of an
+// .ipa. focused: whether it has the focus, which the component it
 // is in keeps: it takes none of its own. wrap: how its label loses what does not fit, truncate-start
 // for a path, which keeps the name of the file.
 export function PathLink({

@@ -3,8 +3,8 @@
 // (see lib/apple.js). Only team keys, made in App Store Connect → Users and Access → Integrations → App Store Connect
 // API → Team Keys: an individual key cannot use the provisioning endpoints of the API, and the keys of
 // developer.apple.com (push, Sign in with Apple…) are not of the API at all, although their .p8 looks the same.
-// Kept in ~/.uno/credentials/apple/api-keys (see lib/credentials.js) as <issuer id>.p8, a copy of the one imported,
-// with <issuer id>.json, one for each team.
+// Kept in ~/.uno/credentials as an apple.api-key (see lib/credentials.js): a copy of the .p8, with its key id, the
+// issuer id of its team and its team in its record, one for each team.
 //
 // The API has nothing that says the team of a key, so uno finds it in what the team has: the seed id of its bundle
 // ids, which is the id of the team, or else the team of its certificates. Import keeps it, and list finds it for a key
@@ -12,14 +12,12 @@
 //
 // None is ever written over: a team that has one fails with credentials_exist, until the one kept is removed.
 import { createPrivateKey } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { api, createToken } from '../../../lib/apple.js'
-import { API_KEYS_DIR, keptIn, savedApiKeys, writePrivate } from '../../../lib/credentials.js'
+import { addCredential, learnCredential, removeCredential, savedApiKeys } from '../../../lib/credentials.js'
 import { CommandError, fail } from '../../../lib/output.js'
 import { readCertificate } from '../../publish/ios/identity.mjs'
-import { homePath } from '../../build/native.mjs'
 
 // What a .p8 has to be for the API: an EC key on P-256, which signs with ES256. It fails with what else it is.
 function checkKey(source, file) {
@@ -40,13 +38,7 @@ function checkKey(source, file) {
 // Imports a team key of App Store Connect, once Apple takes it: a token signed with it reads the apps of the team.
 export async function importApiKey(file, keyId, issuerId) {
     const source = path.resolve(file)
-    const p8 = path.join(API_KEYS_DIR, `${issuerId}.p8`)
-    if (existsSync(p8)) {
-        fail(`uno keeps a key of the team ${issuerId} already: ${homePath(p8)}.`, {
-            code: 'credentials_exist',
-            hint: 'Remove it with --action remove --key-path, as --action list gives it, to import another.',
-        })
-    }
+    failIfKept(issuerId)
     checkKey(source, file)
     try {
         await api(createToken({ keyId, issuerId, keyPath: source }), 'GET', '/apps?limit=1')
@@ -60,11 +52,22 @@ export async function importApiKey(file, keyId, issuerId) {
                 'and the individual keys are not.',
         })
     }
-    const teamId = await findTeam(createToken({ keyId, issuerId, keyPath: source })).catch(() => undefined)
-    const info = { keyId, issuerId, created: new Date().toISOString(), ...(teamId ? { teamId } : {}) }
-    await writePrivate(p8, readFileSync(source))
-    await writePrivate(p8.replace(/\.p8$/, '.json'), `${JSON.stringify(info, null, 4)}\n`)
-    return describe({ file: p8, ...info })
+    const team = await findTeam(createToken({ keyId, issuerId, keyPath: source })).catch(() => undefined)
+    const record = await addCredential('api-key', { keyId, issuerId, team: team ?? null }, readFileSync(source), (keys) =>
+        failIfKept(issuerId, keys),
+    )
+    return describe(record)
+}
+
+// Fails when uno keeps the key of a team, by its issuer id, among the ones given, or the ones it keeps.
+function failIfKept(issuerId, keys = savedApiKeys()) {
+    const kept = keys.find((key) => key.issuerId === issuerId)
+    if (kept) {
+        fail(`uno keeps a key of the team ${issuerId} already: ${kept.keyId}, ${kept.id}.`, {
+            code: 'credentials_exist',
+            hint: 'Remove it with --action remove --id, as --action list gives it, to import another.',
+        })
+    }
 }
 
 // The id of the team of a key, from what the team has in Apple, or undefined when it has nothing that says it.
@@ -75,20 +78,19 @@ async function findTeam(token) {
     return certificate && readCertificate(Buffer.from(certificate.attributes.certificateContent, 'base64')).team
 }
 
-// The team of a key kept, { teamId, ...the key }: the one kept with it, or else the one found, or given, as by the
-// certificates already read with it, which is then kept with it. Without one, teamId is undefined.
+// A key kept with its team: the one kept with it, or else the one found, or given, as by the certificates already read
+// with it, which is then kept with it. Without one, team stays null.
 export async function keyWithTeam(key, { token, found } = {}) {
-    if (key.teamId) return key
-    const teamId = found ?? (await findTeam(token ?? createToken({ keyId: key.keyId, issuerId: key.issuerId, keyPath: key.file })))
-    if (!teamId) return key
-    const { file, ...info } = key
-    await writePrivate(file.replace(/\.p8$/, '.json'), `${JSON.stringify({ ...info, teamId }, null, 4)}\n`)
-    return { ...key, teamId }
+    if (key.team) return key
+    const team = found ?? (await findTeam(token ?? createToken({ keyId: key.keyId, issuerId: key.issuerId, keyPath: key.file })))
+    if (!team) return key
+    await learnCredential(key.id, { team })
+    return { ...key, team }
 }
 
-// A key as import and list give it, with its team, or null when it is not known.
-function describe(key) {
-    return { ...key, teamId: key.teamId ?? null }
+// A key as import and list give it: its record.
+function describe({ file: _, ...record }) {
+    return record
 }
 
 // The keys kept, the ones imported first first, with their team, found for the ones kept without it; one whose team
@@ -99,19 +101,14 @@ export async function listApiKeys() {
     return { apiKeys: keys }
 }
 
-// Removes a key for good, by the path uno keeps it at.
-export async function removeApiKey(file) {
-    const p8 = path.resolve(file)
-    if (!keptIn(p8, API_KEYS_DIR, '.p8')) {
-        fail(`${file} is not an App Store Connect key that uno keeps.`, {
-            code: 'invalid_arg',
-            exitCode: 2,
-            arg: 'key-path',
-            hint: `They are the .p8 in ${homePath(API_KEYS_DIR)}, which --action list gives.`,
+// Removes a key for good, by its id.
+export async function removeApiKey(id) {
+    const removed = await removeCredential('api-key', id)
+    if (!removed) {
+        fail(`uno keeps no App Store Connect key ${id}.`, {
+            code: 'not_found',
+            hint: 'uno credentials --platform ios --type api-key --action list lists them.',
         })
     }
-    if (!existsSync(p8)) fail(`uno keeps no App Store Connect key ${homePath(p8)}.`, { code: 'not_found' })
-    await rm(p8, { force: true })
-    await rm(p8.replace(/\.p8$/, '.json'), { force: true })
-    return { removed: p8 }
+    return { removed: describe(removed) }
 }

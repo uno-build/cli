@@ -1,9 +1,9 @@
 // The provisioning profiles of a project that uno keeps, one for each distribution: development, ad-hoc, app-store and
 // enterprise. A profile names the app it is for, the certificates that may sign with it and, for development and ad
-// hoc, the devices that may install the app. Kept in ~/.uno/credentials/projects/<id>/ios (see lib/credentials.js) as
-// <distribution>.mobileprovision, a copy of the one imported, with what it says of it in <distribution>.json, so that
-// nothing else has to read it: its name, its team, its app id, the SHA-1 of its certificates, its devices and when it
-// expires.
+// hoc, the devices that may install the app. Kept in ~/.uno/credentials as an apple.profile of the project, for ios
+// (see lib/credentials.js): a copy of the .mobileprovision, with what it says of it in its record, so that nothing else
+// has to read it: its distribution, its name, its UUID, its team, its app id, its id in Apple, the SHA-1 of its
+// certificates, its devices and when it expires.
 //
 // import takes a .mobileprovision the user has, and create has Apple make one, with the team key of App Store Connect
 // that uno keeps for the team of the certificate it includes (see api-key.mjs): for the bundle id of the project, which
@@ -13,8 +13,8 @@
 //
 // None is ever written over: a project that has one of that distribution fails with credentials_exist, and the one
 // removed is gone.
-import { existsSync, readdirSync } from 'node:fs'
-import { chmod, copyFile, mkdir, mkdtemp, rm, rmdir } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -29,9 +29,9 @@ import {
     registerDevices,
 } from '../../../lib/apple.js'
 import {
-    IOS_DISTRIBUTIONS,
-    PROJECTS_DIR,
-    iosDir,
+    addCredential,
+    learnCredential,
+    removeCredential,
     savedApiKeys,
     savedCertificates,
     savedProfiles,
@@ -42,7 +42,6 @@ import { appleCertificates } from './certificate.mjs'
 import { CommandError, emit, fail } from '../../../lib/output.js'
 import { readProjects } from '../../../lib/projects.js'
 import { coversBundle, profileInfo } from '../../build/ios/sign.mjs'
-import { homePath } from '../../build/native.mjs'
 
 const LABELS = {
     development: 'development',
@@ -51,32 +50,19 @@ const LABELS = {
     enterprise: 'enterprise',
 }
 
-// The certificate kept that a profile includes, by the SHA-1 of its certificates, as its SHA-1; null when there
-// is none.
+// The certificate kept that a profile includes, by the SHA-1 of its certificates, or undefined.
 function keptCertificate(certificates) {
-    return savedCertificates().find((certificate) => certificates.includes(certificate.sha1))?.sha1 ?? null
+    return savedCertificates().find((certificate) => certificates.includes(certificate.sha1))
 }
 
-// A profile as list and import give it, with its id in Apple and its status there, and the certificate that signs
-// with it: the SHA-1 of the one uno keeps, or null, and the id in Apple and the status there of the one uno keeps, or
-// else of another it includes, as list last asked Apple (see listProfiles).
-function describe(id, project, { file, ...info }) {
+// A profile as list, import and create give it: its record, with the title of its project and the folders it is in,
+// and certificate, the id of the certificate uno keeps that it includes, which signs with it, or null.
+function describe({ file: _, ...record }, project) {
     return {
-        id,
+        ...record,
         ...(project.title ? { title: project.title } : {}),
         paths: project.paths,
-        file,
-        distribution: info.type,
-        name: info.name,
-        team: info.team,
-        appId: info.appId,
-        devices: info.devices.length,
-        expires: info.expires,
-        certificate: keptCertificate(info.certificates),
-        certificateId: info.certificateId ?? keptInfo(info.certificates)?.certificateId ?? null,
-        certificateStatus: info.certificateStatus ?? keptInfo(info.certificates)?.status ?? 'unknown',
-        profileId: info.profileId ?? null,
-        profileStatus: info.profileStatus ?? 'unknown',
+        certificate: keptCertificate(record.certificates)?.id ?? null,
     }
 }
 
@@ -89,12 +75,16 @@ function knownProject(id) {
     }
 }
 
-// Fails when the project has a profile of the distribution given: it has to be removed first.
-function checkFree(id, title, distribution) {
-    if (existsSync(path.join(iosDir(id), `${distribution}.mobileprovision`))) {
-        fail(`The project ${title ?? id} has a ${LABELS[distribution]} provisioning profile already.`, {
+// Fails when the project has a profile of the distribution given, among the ones given, or the ones kept: it has to be
+// removed first.
+function checkFree(project, title, distribution, profiles = savedProfiles([project])) {
+    const taken = profiles.find(
+        (profile) => profile.project === project && profile.platform === 'ios' && profile.distribution === distribution,
+    )
+    if (taken) {
+        fail(`The project ${title ?? project} has a ${LABELS[distribution]} provisioning profile already: ${taken.id}.`, {
             code: 'credentials_exist',
-            hint: 'Remove it first with --action remove --profile-path, if it is to be replaced.',
+            hint: 'Remove it first with --action remove --id, if it is to be replaced.',
         })
     }
 }
@@ -106,25 +96,25 @@ function checkMacOS() {
     }
 }
 
-// Has Apple create the provisioning profile of a distribution for a project, which includes the certificate kept at
-// certificateFile, with the team key of its team, and keeps it. A profile for devices fails without any in the team.
-export async function createProfile(id, title, distribution, certificateFile) {
+// Has Apple create the provisioning profile of a distribution for a project, which includes the certificate kept of the
+// id given, with the team key of its team, and keeps it. A profile for devices fails without any in the team.
+export async function createProfile(project, title, distribution, certificateId) {
     checkMacOS()
-    checkFree(id, title, distribution)
-    const project = knownProject(id)
-    const bundle_id = project.paths.map((root) => projectBundleId(root)).find(Boolean)
+    checkFree(project, title, distribution)
+    const known = knownProject(project)
+    const bundle_id = known.paths.map((root) => projectBundleId(root)).find(Boolean)
     if (!bundle_id) {
-        fail(`The bundle id of ${title ?? id} is not known: its Xcode project is not there.`, {
+        fail(`The bundle id of ${title ?? project} is not known: its Xcode project is not there.`, {
             code: 'no_bundle_id',
             hint: 'Run it in the folder of the project, which has platforms/ios.',
         })
     }
-    const certificate = savedCertificates().find((saved) => saved.file === path.resolve(certificateFile))
+    const certificate = savedCertificates().find((saved) => saved.id === certificateId)
     if (!certificate) {
-        fail(`${certificateFile} is not a certificate that uno keeps.`, {
+        fail(`uno keeps no certificate ${certificateId}.`, {
             code: 'invalid_arg',
             exitCode: 2,
-            arg: 'certificate-path',
+            arg: 'certificate',
             hint: 'They are the ones --type certificate --action list gives.',
         })
     }
@@ -133,7 +123,7 @@ export async function createProfile(id, title, distribution, certificateFile) {
         fail(`A ${LABELS[distribution]} profile takes an ${IDENTITY_KINDS[identity].name} certificate, not ${certificate.name}.`, {
             code: 'invalid_arg',
             exitCode: 2,
-            arg: 'certificate-path',
+            arg: 'certificate',
         })
     }
 
@@ -141,7 +131,7 @@ export async function createProfile(id, title, distribution, certificateFile) {
     let key
     for (const saved of savedApiKeys()) {
         const found = await keyWithTeam(saved).catch(() => saved)
-        if (found.teamId === certificate.team) key = found
+        if (found.team === certificate.team) key = found
     }
     if (!key) {
         fail(`uno keeps no App Store Connect API key of the team ${certificate.team} of the certificate.`, {
@@ -182,7 +172,7 @@ export async function createProfile(id, title, distribution, certificateFile) {
     try {
         const file = path.join(work_dir, `${distribution}.mobileprovision`)
         await writePrivate(file, Buffer.from(profile.attributes.profileContent, 'base64'))
-        return await importProfile(id, title, file, { profileId: profile.id })
+        return await importProfile(project, title, file, { appleId: profile.id })
     } finally {
         await rm(work_dir, { recursive: true, force: true })
     }
@@ -190,8 +180,8 @@ export async function createProfile(id, title, distribution, certificateFile) {
 
 // Imports a provisioning profile for a project: for its distribution, which it says, and for the app of the project,
 // when its Xcode project says which; with a warning when uno keeps no certificate it includes, which a build needs.
-// extra is kept with what it says of it, like the id in Apple of one created.
-export async function importProfile(id, title, file, extra = {}) {
+// appleId is its id in Apple, when it is known, as for one created.
+export async function importProfile(project, title, file, { appleId = null } = {}) {
     checkMacOS()
     const source = path.resolve(file)
     const info = await profileInfo(source)
@@ -200,32 +190,33 @@ export async function importProfile(id, title, file, extra = {}) {
             code: 'invalid_credentials',
         })
     }
-    const project = knownProject(id)
-    const bundle_id = project.paths.map((root) => projectBundleId(root)).find(Boolean)
+    const known = knownProject(project)
+    const bundle_id = known.paths.map((root) => projectBundleId(root)).find(Boolean)
     if (bundle_id && !coversBundle(info.appId, bundle_id)) {
-        fail(`${file} is for ${info.appId}, and the app of ${title ?? id} is ${bundle_id}.`, {
+        fail(`${file} is for ${info.appId}, and the app of ${title ?? project} is ${bundle_id}.`, {
             code: 'invalid_credentials',
         })
     }
-    const target = path.join(iosDir(id), `${info.type}.mobileprovision`)
-    checkFree(id, title, info.type)
-    await mkdir(path.dirname(target), { recursive: true, mode: 0o700 })
-    await copyFile(source, target)
-    await chmod(target, 0o600)
-    const saved = {
-        name: info.name,
-        uuid: info.uuid,
-        team: info.team,
-        appId: info.appId,
-        type: info.type,
-        certificates: [...info.certificates],
-        devices: info.devices,
-        expires: info.expires.toISOString(),
-        created: new Date().toISOString(),
-        ...extra,
-    }
-    await writePrivate(target.replace(/\.mobileprovision$/, '.json'), `${JSON.stringify(saved, null, 4)}\n`)
-    const result = describe(id, { ...project, title: title ?? project.title }, { file: target, ...saved })
+    checkFree(project, title, info.type)
+    const record = await addCredential(
+        'profile',
+        {
+            platform: 'ios',
+            project,
+            distribution: info.type,
+            name: info.name,
+            uuid: info.uuid,
+            team: info.team,
+            appId: info.appId,
+            appleId,
+            certificates: [...info.certificates],
+            devices: info.devices,
+            expires: info.expires.toISOString(),
+        },
+        readFileSync(source),
+        (profiles) => checkFree(project, title, info.type, profiles),
+    )
+    const result = describe(record, { ...known, title: title ?? known.title })
     if (!result.certificate) {
         emit('warn', {
             text: `uno keeps no certificate that this profile includes, which its builds need.`,
@@ -233,6 +224,16 @@ export async function importProfile(id, title, file, extra = {}) {
         })
     }
     return result
+}
+
+// The provisioning profiles kept, of the projects given, or of every one, as uno knows them without asking Apple, which
+// the TUI shows while list asks: with certificateAppleId, the id in Apple of the certificate uno keeps that signs with
+// each, or null.
+export function keptProfiles(projects) {
+    return savedProfiles(projects).map((saved) => ({
+        ...describe(saved, knownProject(saved.project)),
+        certificateAppleId: keptCertificate(saved.certificates)?.appleId ?? null,
+    }))
 }
 
 // The provisioning profiles in Apple of the teams whose key uno keeps, as { profiles: [{ id, uuid, state }], teams,
@@ -248,8 +249,8 @@ async function appleProfiles() {
             for (const profile of found) {
                 profiles.push({ id: profile.id, uuid: profile.attributes.uuid, state: profile.attributes.profileState })
             }
-            const { teamId } = await keyWithTeam(key, { token })
-            if (teamId) teams.add(teamId)
+            const { team: key_team } = await keyWithTeam(key, { token })
+            if (key_team) teams.add(key_team)
         } catch (error) {
             if (!(error instanceof CommandError)) throw error
             failed = true
@@ -258,97 +259,61 @@ async function appleProfiles() {
     return { profiles, teams, failed }
 }
 
-// What uno keeps of the certificate kept that a profile includes, or undefined.
-function keptInfo(certificates) {
-    return savedCertificates().find((certificate) => certificates.includes(certificate.sha1))
-}
-
-// The provisioning profiles kept, of the ids given, or of every project, each with the certificate that signs with
-// it as Apple has it: the one uno keeps, or else another one the profile includes, also when uno does not keep it, so
-// that it is known which one to look for. Its status is active, revoked when Apple has the certificates of the team
-// of the profile without any it includes, no_key without a key of that team, or unknown when a key could not ask.
-// The profile itself is found in Apple by its UUID, for its id and its status: active, invalid, deleted when Apple has
-// the profiles of its team without it, no_key or unknown. What Apple says is kept with each, when it changes, so that
-// offline gives it without asking, as last asked.
-export async function listProfiles(ids, { offline = false } = {}) {
-    const all = ids ?? (existsSync(PROJECTS_DIR) ? readdirSync(PROJECTS_DIR) : [])
-    const kept = all.flatMap((id) => savedProfiles(id).map((saved) => ({ id, saved })))
-    const [apple, apple_profiles] =
-        offline || kept.length === 0 ? [null, null] : await Promise.all([appleCertificates(), appleProfiles()])
+// The provisioning profiles kept, of the projects given, or of every one, as Apple has them, which is asked each time:
+// status, the one of the profile itself, found in Apple by its UUID: active, invalid, deleted when Apple has the
+// profiles of its team without it, no_key without a key of that team, or unknown when a key could not ask, as without
+// a network; and the certificate that signs with it, the one uno keeps, or else another one it includes, also when uno
+// does not keep it, so that it is known which one to look for: its id in Apple, certificateAppleId, and its status,
+// certificateStatus, active, revoked when Apple has the certificates of the team of the profile without any it
+// includes, no_key or unknown. The id in Apple of each profile, once found, is kept with it.
+export async function listProfiles(projects) {
+    const kept = savedProfiles(projects)
+    if (kept.length === 0) return { profiles: [] }
+    const [apple, apple_profiles] = await Promise.all([appleCertificates(), appleProfiles()])
     const profiles = []
-    for (const { id, saved } of kept) {
-        let info = saved
-        if (apple) {
-            const own = keptCertificate(saved.certificates)
-            const included = apple.certificates.filter((certificate) => saved.certificates.includes(certificate.sha1))
-            const found = included.find((certificate) => certificate.sha1 === own) ?? included[0]
-            const status = found
+    for (const saved of kept) {
+        const own = keptCertificate(saved.certificates)?.sha1
+        const included = apple.certificates.filter((certificate) => saved.certificates.includes(certificate.sha1))
+        const found = included.find((certificate) => certificate.sha1 === own) ?? included[0]
+        const certificate_status = found
+            ? 'active'
+            : apple.teams.has(saved.team)
+              ? 'revoked'
+              : apple.failed
+                ? 'unknown'
+                : 'no_key'
+        const profile = apple_profiles.profiles.find((candidate) => candidate.uuid === saved.uuid)
+        const status = profile
+            ? profile.state === 'ACTIVE'
                 ? 'active'
-                : apple.teams.has(saved.team)
-                  ? 'revoked'
-                  : apple.failed
-                    ? 'unknown'
-                    : 'no_key'
-            const profile = apple_profiles.profiles.find((candidate) => candidate.uuid === saved.uuid)
-            const profile_status = profile
-                ? profile.state === 'ACTIVE'
-                    ? 'active'
-                    : 'invalid'
-                : apple_profiles.teams.has(saved.team)
-                  ? 'deleted'
-                  : apple_profiles.failed
-                    ? 'unknown'
-                    : 'no_key'
-            const { file, ...rest } = saved
-            const learned = {
-                ...rest,
-                ...(found ? { certificateId: found.id } : {}),
-                ...(status !== 'unknown' ? { certificateStatus: status } : {}),
-                ...(profile ? { profileId: profile.id } : {}),
-                ...(profile_status !== 'unknown' ? { profileStatus: profile_status } : {}),
-            }
-            const changed = ['certificateId', 'certificateStatus', 'profileId', 'profileStatus'].some(
-                (field) => learned[field] !== rest[field],
-            )
-            if (changed) {
-                await writePrivate(file.replace(/\.mobileprovision$/, '.json'), `${JSON.stringify(learned, null, 4)}\n`)
-            }
-            // Without an answer, as without a network, they are what Apple said last.
-            info = {
-                file,
-                ...learned,
-                certificateStatus: status === 'unknown' ? (rest.certificateStatus ?? status) : status,
-                profileStatus: profile_status === 'unknown' ? (rest.profileStatus ?? profile_status) : profile_status,
-            }
-        }
-        profiles.push(describe(id, knownProject(id), info))
+                : 'invalid'
+            : apple_profiles.teams.has(saved.team)
+              ? 'deleted'
+              : apple_profiles.failed
+                ? 'unknown'
+                : 'no_key'
+        const learned =
+            profile && profile.id !== saved.appleId
+                ? ((await learnCredential(saved.id, { appleId: profile.id })) ?? saved)
+                : saved
+        profiles.push({
+            ...describe(learned, knownProject(saved.project)),
+            status,
+            certificateAppleId: found?.id ?? null,
+            certificateStatus: certificate_status,
+        })
     }
     return { profiles }
 }
 
-// Removes a provisioning profile for good, by the path uno keeps it at, and the folders of its project that are left
-// empty.
-export async function removeProfile(file) {
-    const profile = path.resolve(file)
-    const ios = path.dirname(profile)
-    const kept =
-        path.basename(ios) === 'ios' &&
-        path.dirname(path.dirname(ios)) === PROJECTS_DIR &&
-        IOS_DISTRIBUTIONS.some((distribution) => path.basename(profile) === `${distribution}.mobileprovision`)
-    if (!kept) {
-        fail(`${file} is not a provisioning profile that uno keeps.`, {
-            code: 'invalid_arg',
-            exitCode: 2,
-            arg: 'profile-path',
-            hint: `They are in ${homePath(PROJECTS_DIR)}/<id>/ios, which --action list gives.`,
+// Removes a provisioning profile for good, by its id.
+export async function removeProfile(id) {
+    const removed = await removeCredential('profile', id)
+    if (!removed) {
+        fail(`uno keeps no provisioning profile ${id}.`, {
+            code: 'not_found',
+            hint: 'uno credentials --platform ios --type profile --action list --all lists them.',
         })
     }
-    if (!existsSync(profile)) {
-        fail(`uno keeps no provisioning profile ${homePath(profile)}.`, { code: 'not_found' })
-    }
-    await rm(profile, { force: true })
-    await rm(profile.replace(/\.mobileprovision$/, '.json'), { force: true })
-    await rmdir(ios).catch(() => {})
-    await rmdir(path.dirname(ios)).catch(() => {})
-    return { id: path.basename(path.dirname(ios)), removed: profile }
+    return { removed: describe(removed, knownProject(removed.project)) }
 }

@@ -8,7 +8,8 @@ import {
     apiKeyOptions,
     profileCertificateOptions,
 } from '../../commands/credentials/args.mjs'
-import { certificatePassword } from '../../commands/credentials/ios/certificate.mjs'
+import { certificatePassword, keptCertificates } from '../../commands/credentials/ios/certificate.mjs'
+import { keptProfiles } from '../../commands/credentials/ios/profile.mjs'
 import { DISTRIBUTIONS, IDENTITY_KINDS, certificateUrl, p12Opens, profileUrl } from '../../lib/apple.js'
 import { openBrowser } from '../../lib/browser.js'
 import { projectConfig, recentProjects } from '../../lib/projects.js'
@@ -16,7 +17,6 @@ import { runUno } from '../runner.js'
 import { theme } from '../theme.js'
 import { Button } from './Button.jsx'
 import { PathLabel } from './PathLabel.jsx'
-import { PathLink } from './PathLink.jsx'
 import { QuestionsDialog } from './QuestionsDialog.jsx'
 import { Rule } from './Rule.jsx'
 import { SelectableText } from './SelectableText.jsx'
@@ -99,7 +99,7 @@ const createProfileArgs = (distributions) => ({
         options: distributions,
         default: distributions[0].value,
     },
-    'certificate-path': {
+    certificate: {
         badge: 'certificate',
         description: 'Which certificate signs with it?',
         options: (args) => profileCertificateOptions(args.distribution),
@@ -319,8 +319,8 @@ function Ios({ dir, inert, onModal }) {
 // action running, what it said, or setMessage, and the dialog open, which onModal hears of. act runs an action of
 // uno credentials, with what it says under the list, and then reads the list again. refine, when given, reads it
 // again after load, to replace what load gave at once with what takes longer, like what Apple says: it resolves with
-// { data, warnings }, and a warning, as when Apple cannot be reached, leaves note, which says that the list is as
-// Apple said last.
+// { data, warnings }, and a warning, as when Apple cannot be reached, leaves note, which says that the list is
+// without what Apple says.
 function useCredentials(load, onModal, refine) {
     const [data, setData] = useState(null)
     const [note, setNote] = useState(null)
@@ -381,16 +381,16 @@ function useCredentials(load, onModal, refine) {
     return { data, note, busy, message, setMessage, dialog, setDialog, act }
 }
 
-// What a list says when Apple did not answer, by the warnings of uno credentials: that it is as Apple
-// said last; or null when it answered.
+// What a list says when Apple did not answer, by the warnings of uno credentials: that it is without
+// what Apple says of them; or null when it answered.
 function staleNote(warnings) {
     if (warnings.length === 0) return null
     return warnings.some((warning) => /Could not reach/.test(warning.text))
-        ? 'Offline: as Apple said last.'
-        : 'Apple did not answer: as it said last.'
+        ? 'Offline: without what Apple says of them.'
+        : 'Apple did not answer: without what it says of them.'
 }
 
-// Under a list: that it is as Apple said last, when it did not answer (see staleNote), the action
+// Under a list: that it is without what Apple says, when it did not answer (see staleNote), the action
 // running, and what uno credentials said, an error in red or a warning,
 // with its hint, which a drag selects and copies (see SelectableText). inert: it is not selected.
 function Status({ busy, message, note, inert }) {
@@ -414,9 +414,9 @@ function Status({ busy, message, note, inert }) {
 
 // The projects of the start screen, the recent ones (see lib/projects.js), and the one open, with
 // their keys, the one open first: each by the id of its uno.config.json, once, with the folder it
-// was last seen in; and after them the keys of the other projects, by their id. A project neither
-// recent nor with keys is not listed, so that each one listed can be taken out: out of the recent
-// ones, or with Remove.
+// was last seen in; and after them the keys of the other projects, by the id of their project. A key
+// is { project, title, paths }. A project neither recent nor with keys is not listed, so that each
+// one listed can be taken out: out of the recent ones, or with Remove.
 function projectRows(keys, dir) {
     const rows = new Map()
     for (const known of [{ path: dir }, ...recentProjects()]) {
@@ -428,12 +428,12 @@ function projectRows(keys, dir) {
             id: config.id,
             name: config.title ?? basename(known.path),
             path: known.path,
-            key: config.id && keys.find((key) => key.id === config.id),
+            key: config.id && keys.find((key) => key.project === config.id),
         })
     }
     for (const key of keys) {
-        if (!rows.has(key.id))
-            rows.set(key.id, { id: key.id, name: key.title ?? key.id, path: key.paths[0], key })
+        if (!rows.has(key.project))
+            rows.set(key.project, { id: key.project, name: key.title ?? key.project, path: key.paths[0], key })
     }
     const open = projectConfig(dir)
     const isOpen = (row) => row.path === dir || (open?.id && row.id === open.id)
@@ -474,7 +474,7 @@ function NoId() {
 }
 
 // The projects and their upload keys, in a table (see Table): a project, and its keystore, Upload
-// key, a link that shows its .jks (see fileCell), by when it expires and its SHA-256; or that it has none, with + create and + import under it, or no id. Remove asks first, and
+// key, by when it expires and its SHA-256; or that it has none, with + create and + import under it, or no id. Remove asks first, and
 // + import asks the keystore and its password. What uno credentials says goes under them: an error
 // in red, or the warning of a key made, to keep a copy.
 function AndroidKeys({ dir, inert, onModal }) {
@@ -516,7 +516,7 @@ function AndroidKeys({ dir, inert, onModal }) {
                                   {
                                       key: 'keystore',
                                       cells: [
-                                          fileCell('Upload key', row.key.file, quiet),
+                                          { text: 'Upload key' },
                                           { text: row.key.expires.slice(0, 10) },
                                           { text: row.key.sha256 },
                                       ],
@@ -537,7 +537,7 @@ function AndroidKeys({ dir, inert, onModal }) {
                                         act(`Creating the keystore of ${row.name}`, [
                                             '--action',
                                             'create',
-                                            '--id',
+                                            '--project',
                                             row.id,
                                         ])
                                     }
@@ -570,7 +570,7 @@ function AndroidKeys({ dir, inert, onModal }) {
                                 'import',
                                 '--file',
                                 resolve(file),
-                                '--id',
+                                '--project',
                                 dialog.import.id,
                             ],
                             password ? { UNO_KEYSTORE_PASSWORD: password } : {},
@@ -590,7 +590,7 @@ function AndroidKeys({ dir, inert, onModal }) {
                                   '--action',
                                   'remove',
                                   '--id',
-                                  dialog.remove.id,
+                                  dialog.remove.key.id,
                               ])
                             : setDialog(null)
                     }
@@ -604,8 +604,7 @@ function AndroidKeys({ dir, inert, onModal }) {
 // The certificates of the account that uno keeps, which sign the apps of every project, the ones
 // that expire last first, in a table (see Table): a team, by its name and its id, or its id alone
 // when it has no distribution certificate to name it, and its certificates, by their kind, when they
-// expire, their id in Apple, or Revoked (see certificateIdCell), and their SHA-1, a link that shows
-// their .p12 (see fileCell).
+// expire, their id in Apple, or Revoked (see certificateIdCell), and their SHA-1.
 // + create, under them, asks the kind and the team whose key has Apple make it, or says to import a
 // key first; + import asks the .p12 and its password, and remove asks first.
 function Certificates({ inert, onModal }) {
@@ -619,10 +618,7 @@ function Certificates({ inert, onModal }) {
         setDialog,
         act,
     } = useCredentials(
-        () =>
-            runUno([...CERTIFICATE, '--action', 'list', '--offline']).then(
-                ({ data }) => data.certificates,
-            ),
+        async () => keptCertificates(),
         onModal,
         () =>
             runUno([...CERTIFICATE, '--action', 'list']).then(({ data, warnings }) => ({
@@ -690,19 +686,19 @@ function Certificates({ inert, onModal }) {
                             team.name && { text: team.id, color: theme.text.primary },
                         ].filter(Boolean),
                         rows: team.certificates.map((certificate) => ({
-                            key: certificate.sha1,
+                            key: certificate.id,
                             cells: [
                                 {
                                     text: CERTIFICATE_KINDS[certificate.kind] ?? certificate.name,
                                 },
                                 { text: certificate.expires.slice(0, 10) },
                                 certificateIdCell(
-                                    { id: certificate.certificateId, status: certificate.status },
+                                    { id: certificate.appleId, status: certificate.status },
                                     quiet,
                                 ),
-                                fileCell(certificate.sha1, certificate.file, quiet),
+                                { text: certificate.sha1 },
                             ],
-                            removeId: `remove-${certificate.sha1}`,
+                            removeId: `remove-${certificate.id}`,
                             onRemove: () => setDialog({ remove: certificate }),
                         })),
                     }))}
@@ -759,8 +755,8 @@ function Certificates({ inert, onModal }) {
                                   ...CERTIFICATE,
                                   '--action',
                                   'remove',
-                                  '--certificate-path',
-                                  dialog.remove.file,
+                                  '--id',
+                                  dialog.remove.id,
                               ])
                             : setDialog(null)
                     }
@@ -773,7 +769,7 @@ function Certificates({ inert, onModal }) {
 
 // The team keys of App Store Connect, one for each team, like the certificates (see Certificates),
 // in a table (see Table): each by its key id, its team, as uno found it in Apple, or a dash, the issuer
-// id of its team, a link that shows its .p8 (see fileCell), and when it was added. + import, under them, asks the .p8 and the issuer id, and its key id only when the name of the .p8
+// id of its team, and when it was added. + import, under them, asks the .p8 and the issuer id, and its key id only when the name of the .p8
 // does not have it, or when App Store Connect did not take it; remove asks first.
 function ApiKeys({ inert, onModal }) {
     const {
@@ -824,19 +820,19 @@ function ApiKeys({ inert, onModal }) {
                         { title: 'Added', width: 10 },
                     ]}
                     groups={(keys ?? []).map((key) => ({
-                        key: key.issuerId,
+                        key: key.id,
                         lead: [{ text: key.keyId, color: theme.highlight, bold: true }],
                         rows: [
                             {
                                 key: 'key',
                                 cells: [
-                                    key.teamId
-                                        ? { text: key.teamId }
+                                    key.team
+                                        ? { text: key.team }
                                         : { text: '–', color: theme.text.disabled, value: '' },
-                                    fileCell(key.issuerId, key.file, quiet),
+                                    { text: key.issuerId },
                                     { text: key.created.slice(0, 10) },
                                 ],
-                                removeId: `remove-${key.issuerId}`,
+                                removeId: `remove-${key.id}`,
                                 onRemove: () => setDialog({ remove: key }),
                             },
                         ],
@@ -889,8 +885,8 @@ function ApiKeys({ inert, onModal }) {
                                   ...API_KEY,
                                   '--action',
                                   'remove',
-                                  '--key-path',
-                                  dialog.remove.file,
+                                  '--id',
+                                  dialog.remove.id,
                               ])
                             : setDialog(null)
                     }
@@ -953,26 +949,6 @@ function certificateIdCell({ id, status, imported = true }, inert) {
     }
 }
 
-// The cell of a credential that its file is named after, like the SHA-1 of a certificate, whose .p12
-// is <SHA-1>.p12: a link that shows the file in the file manager of the system, selected in its
-// folder, or its text alone where there is no desktop, like over SSH (see PathLink); a drag copies
-// its text, like any cell. inert: the link takes no clicks.
-function fileCell(text, file, inert) {
-    if (!file) return { text }
-    return {
-        value: text,
-        node: (
-            <PathLink
-                label={text}
-                file={file}
-                inert={inert}
-                wrap="truncate-end"
-                color={theme.text.secondary}
-            />
-        ),
-    }
-}
-
 // The cell of the id of a provisioning profile in Apple, { id, status }: a link to its page in
 // developer.apple.com, like certificateIdCell; Invalid in red when Apple has it but it no longer
 // signs, as when its certificate was revoked, Deleted when Apple no longer has it, and without an id,
@@ -998,22 +974,22 @@ function profileIdCell({ id, status }, inert) {
 }
 
 // The projects and their provisioning profiles, in a table (see Table): a project, and its profiles,
-// by their distribution, a link that shows their .mobileprovision (see fileCell), when they expire, their devices, their team, their id in Apple (see
+// by their distribution, when they expire, their devices, their team, their id in Apple (see
 // profileIdCell), and the id in Apple of the
 // certificate that signs with them, the one uno keeps, or else another they include, with No .p12,
 // or Revoked (see certificateIdCell);
 // or that it has none, or no id. + import, under them, asks a profile, whose distribution it says,
 // and remove asks first.
 function IosProfiles({ dir, inert, onModal }) {
-    // The certificates of the profiles as last asked to Apple first, at once, and then as Apple says now.
-    const read = (offline) =>
-        runUno([...PROFILE, '--action', 'list', '--all', ...(offline ? ['--offline'] : [])]).then(
-            ({ data, warnings }) => ({ data: { profiles: data.profiles }, warnings }),
-        )
+    // The profiles as uno keeps them first, at once, and then with what Apple says of them.
     const { data, note, busy, message, setMessage, dialog, setDialog, act } = useCredentials(
-        () => read(true).then(({ data }) => data),
+        async () => ({ profiles: keptProfiles() }),
         onModal,
-        () => read(false),
+        () =>
+            runUno([...PROFILE, '--action', 'list', '--all']).then(({ data, warnings }) => ({
+                data: { profiles: data.profiles },
+                warnings,
+            })),
     )
     // The distributions are found when it is pressed, so that a certificate made in its tab counts.
     // Without any, it says what is missing: a profile includes a certificate of its kind.
@@ -1034,14 +1010,14 @@ function IosProfiles({ dir, inert, onModal }) {
     // The profiles by project, as projectRows takes them.
     const projects = new Map()
     for (const profile of data?.profiles ?? []) {
-        if (!projects.has(profile.id))
-            projects.set(profile.id, {
-                id: profile.id,
+        if (!projects.has(profile.project))
+            projects.set(profile.project, {
+                project: profile.project,
                 title: profile.title,
                 paths: profile.paths,
                 profiles: [],
             })
-        projects.get(profile.id).profiles.push(profile)
+        projects.get(profile.project).profiles.push(profile)
     }
     const rows = data ? projectRows([...projects.values()], dir) : []
     return (
@@ -1070,32 +1046,25 @@ function IosProfiles({ dir, inert, onModal }) {
                                 profile.distribution === 'development' ||
                                 profile.distribution === 'ad-hoc'
                             return {
-                                key: profile.file,
+                                key: profile.id,
                                 cells: [
-                                    fileCell(
-                                        DISTRIBUTION_LABELS[profile.distribution],
-                                        profile.file,
-                                        quiet,
-                                    ),
+                                    { text: DISTRIBUTION_LABELS[profile.distribution] },
                                     { text: profile.expires.slice(0, 10) },
                                     devices
-                                        ? { text: String(profile.devices) }
+                                        ? { text: String(profile.devices.length) }
                                         : { text: '–', color: theme.text.disabled, value: '' },
                                     { text: profile.team },
-                                    profileIdCell(
-                                        { id: profile.profileId, status: profile.profileStatus },
-                                        quiet,
-                                    ),
+                                    profileIdCell({ id: profile.appleId, status: profile.status }, quiet),
                                     certificateIdCell(
                                         {
-                                            id: profile.certificateId,
+                                            id: profile.certificateAppleId,
                                             status: profile.certificateStatus,
                                             imported: Boolean(profile.certificate),
                                         },
                                         quiet,
                                     ),
                                 ],
-                                removeId: `remove-${profile.file}`,
+                                removeId: `remove-${profile.id}`,
                                 onRemove: () => setDialog({ remove: { row, profile } }),
                             }
                         }),
@@ -1140,9 +1109,9 @@ function IosProfiles({ dir, inert, onModal }) {
                                 'create',
                                 '--distribution',
                                 args.distribution,
-                                '--certificate-path',
-                                args['certificate-path'],
-                                '--id',
+                                '--certificate',
+                                args.certificate,
+                                '--project',
                                 dialog.create.row.id,
                             ],
                         )
@@ -1162,7 +1131,7 @@ function IosProfiles({ dir, inert, onModal }) {
                             'import',
                             '--file',
                             resolve(file),
-                            '--id',
+                            '--project',
                             dialog.import.id,
                         ])
                     }
@@ -1184,8 +1153,8 @@ function IosProfiles({ dir, inert, onModal }) {
                                       ...PROFILE,
                                       '--action',
                                       'remove',
-                                      '--profile-path',
-                                      dialog.remove.profile.file,
+                                      '--id',
+                                      dialog.remove.profile.id,
                                   ],
                               )
                             : setDialog(null)

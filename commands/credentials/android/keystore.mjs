@@ -1,18 +1,18 @@
 // The upload key of a project, which signs its release builds of Android (see build/android/sign.mjs), kept in
-// ~/.uno/credentials/projects/<id>/android (see lib/credentials.js): made with keytool of the JDK, or imported from a
-// keystore the user has, as PKCS12 with that one key, named upload, and with what it says of it in upload.json, so that
-// nothing else has to open it: its password, the SHA-1 and SHA-256 fingerprints of its certificate, which Google Play,
-// Firebase and Google Sign-In ask for, and when it expires. A keystore is of one project: one with several keys is not
-// imported.
+// ~/.uno/credentials as an android.keystore of the project (see lib/credentials.js): made with keytool of the JDK, or
+// imported from a keystore the user has, as PKCS12 with that one key, named upload, and with what it says of it in its
+// record, so that nothing else has to open it: its password, the SHA-1 and SHA-256 fingerprints of its certificate,
+// which Google Play, Firebase and Google Sign-In ask for, and when it expires. A keystore is of one project: one with
+// several keys is not imported.
 //
 // None is ever written over: a project that has one fails with credentials_exist, and the one removed is gone.
 // Passwords never go on a command line: keytool reads them from the environment.
 import { X509Certificate, randomBytes } from 'node:crypto'
-import { existsSync, readdirSync } from 'node:fs'
-import { chmod, mkdir, rm, rmdir } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { PROJECTS_DIR, androidDir, savedKeystore, writePrivate } from '../../../lib/credentials.js'
+import { addCredential, removeCredential, savedKeystores } from '../../../lib/credentials.js'
 import { emit, fail } from '../../../lib/output.js'
 import { readProjects } from '../../../lib/projects.js'
 import {
@@ -23,7 +23,6 @@ import {
     keystorePassword,
     runTool,
 } from '../../build/android/sign.mjs'
-import { homePath } from '../../build/native.mjs'
 
 // The name of the key of the keystore of a project, which only the tools that sign take.
 const ALIAS = 'upload'
@@ -32,18 +31,12 @@ const ALIAS = 'upload'
 // keystore.
 const KEY_PASSWORD_VAR = 'UNO_KEY_SECRET'
 
-// The files of the upload key of a project.
-function files(id) {
-    const dir = androidDir(id)
-    return { dir, keystore: path.join(dir, 'upload.jks'), info: path.join(dir, 'upload.json') }
-}
+const EXISTS_HINT =
+    'Remove it first with --action remove --id, if it is to be replaced: the builds signed with it can only be updated with it.'
 
-function failIfExists(id) {
-    if (existsSync(files(id).keystore)) {
-        fail(`The project ${id} has a keystore already.`, {
-            code: 'credentials_exist',
-            hint: 'Remove it first with --action remove --id, if it is to be replaced: the builds signed with it can only be updated with it.',
-        })
+function failIfExists(project, keystores = savedKeystores([project])) {
+    if (keystores.some((saved) => saved.project === project)) {
+        fail(`The project ${project} has a keystore already.`, { code: 'credentials_exist', hint: EXISTS_HINT })
     }
 }
 
@@ -77,60 +70,82 @@ async function certificateOf(keystore, password) {
     }
 }
 
-// Writes upload.json next to the keystore, private like it, and returns the result of create and import.
-async function save(id, title, { keystore, info }, password) {
-    await chmod(keystore, 0o600)
-    const certificate = await certificateOf(keystore, password)
-    const created = new Date().toISOString()
-    await writePrivate(info, `${JSON.stringify({ password, ...certificate, created }, null, 4)}\n`)
-    emit('warn', {
-        text: `The keystore of ${title ?? id} is in ${homePath(keystore)}, with its password in ${path.basename(info)}.`,
-        hint: 'Keep a copy of both: the builds signed with this key can only be updated with it.',
-    })
-    return { id, ...(title ? { title } : {}), file: keystore, ...certificate }
+// The projects uno knows of the id of a project: its title and the folders it is in, as projects.json knows them.
+function knownProject(project) {
+    const known = readProjects().filter((entry) => entry.id === project)
+    return { title: known.find((entry) => entry.title)?.title, paths: known.map((entry) => entry.path) }
+}
+
+// A keystore as create, import and list give it: its record without its password, with the title of its project.
+function describe({ password: _, file: __, ...record }, title, paths) {
+    return { ...record, ...(title ? { title } : {}), paths }
+}
+
+// Runs make(keystore), which writes the keystore of a project at the path given, in a folder of its own, private, and
+// keeps it: its file and its record. Returns the result of create and import.
+async function keep(project, title, password, make) {
+    const work_dir = await mkdtemp(path.join(tmpdir(), 'uno-keystore-'))
+    try {
+        const keystore = path.join(work_dir, 'upload.jks')
+        await make(keystore)
+        const { sha1, sha256, expires } = await certificateOf(keystore, password)
+        const record = await addCredential(
+            'keystore',
+            { project, sha1, sha256, password, expires },
+            await readFile(keystore),
+            (keystores) => failIfExists(project, keystores),
+        )
+        emit('warn', {
+            text: `The keystore of ${title ?? project} is kept by uno in ~/.uno/credentials, with its password in ~/.uno/credentials.json.`,
+            hint: 'Keep a copy of both: the builds signed with this key can only be updated with it.',
+        })
+        return describe(record, title, knownProject(project).paths)
+    } finally {
+        await rm(work_dir, { recursive: true, force: true })
+    }
 }
 
 // Makes the upload key of a project: RSA of 2048 bits, valid for 10000 days, as Google Play asks, with a random
 // password.
-export async function createKeystore(id, title) {
-    failIfExists(id)
-    const project = files(id)
+export async function createKeystore(project, title) {
+    failIfExists(project)
     const password = randomBytes(18).toString('base64url')
-    await mkdir(project.dir, { recursive: true, mode: 0o700 })
-    await runTool(
-        jdkTool('keytool'),
-        [
-            '-J-Duser.language=en',
-            '-genkeypair',
-            '-keystore',
-            project.keystore,
-            '-storetype',
-            'PKCS12',
-            '-alias',
-            ALIAS,
-            '-keyalg',
-            'RSA',
-            '-keysize',
-            '2048',
-            '-validity',
-            '10000',
-            '-dname',
-            distinguishedName(title),
-            '-storepass:env',
-            PASSWORD_VAR,
-            '-keypass:env',
-            PASSWORD_VAR,
-        ],
-        password,
+    return keep(project, title, password, (keystore) =>
+        runTool(
+            jdkTool('keytool'),
+            [
+                '-J-Duser.language=en',
+                '-genkeypair',
+                '-keystore',
+                keystore,
+                '-storetype',
+                'PKCS12',
+                '-alias',
+                ALIAS,
+                '-keyalg',
+                'RSA',
+                '-keysize',
+                '2048',
+                '-validity',
+                '10000',
+                '-dname',
+                distinguishedName(title),
+                '-storepass:env',
+                PASSWORD_VAR,
+                '-keypass:env',
+                PASSWORD_VAR,
+            ],
+            password,
+        ),
     )
-    return save(id, title, project, password)
 }
 
 // Imports the only key of a keystore the user has as the upload key of a project, into a PKCS12 keystore of its own, with
-// the password of the keystore, which is UNO_KEYSTORE_PASSWORD or the .password file next to it. The password of the
-// key is UNO_KEY_PASSWORD, when it is not that one. The certificate, and so the key Google Play knows, stays the same.
-export async function importKeystore(id, title, file) {
-    failIfExists(id)
+// the password of the keystore, which is UNO_KEYSTORE_PASSWORD, the .password file next to it, or the one uno keeps of
+// it, for one it keeps. The password of the key is UNO_KEY_PASSWORD, when it is not that one. The certificate, and so
+// the key Google Play knows, stays the same.
+export async function importKeystore(project, title, file) {
+    failIfExists(project)
     const source = path.resolve(file)
     const password = keystorePassword(source)
     if (password === undefined) {
@@ -146,88 +161,68 @@ export async function importKeystore(id, title, file) {
         })
     }
     const alias = await onlyKey(source, password, 'file')
-    const project = files(id)
-    await mkdir(project.dir, { recursive: true, mode: 0o700 })
-    try {
-        await runTool(
-            jdkTool('keytool'),
-            [
-                '-J-Duser.language=en',
-                '-importkeystore',
-                '-noprompt',
-                '-srckeystore',
-                source,
-                '-srcstorepass:env',
-                PASSWORD_VAR,
-                '-srcalias',
-                alias,
-                '-srckeypass:env',
-                KEY_PASSWORD_VAR,
-                '-destkeystore',
-                project.keystore,
-                '-deststoretype',
-                'PKCS12',
-                '-deststorepass:env',
-                PASSWORD_VAR,
-                '-destalias',
-                ALIAS,
-            ],
-            password,
-            { [KEY_PASSWORD_VAR]: process.env.UNO_KEY_PASSWORD ?? password },
-        )
-    } catch (error) {
-        await rm(project.keystore, { force: true })
-        fail(`The key of ${file} could not be imported.`, {
-            code: 'invalid_credentials',
-            hint: 'When the password of the key is not the one of the keystore, give it in UNO_KEY_PASSWORD.',
-            ...(error.details?.output ? { output: error.details.output } : {}),
-        })
-    }
-    return save(id, title, project, password)
+    return keep(project, title, password, async (keystore) => {
+        try {
+            await runTool(
+                jdkTool('keytool'),
+                [
+                    '-J-Duser.language=en',
+                    '-importkeystore',
+                    '-noprompt',
+                    '-srckeystore',
+                    source,
+                    '-srcstorepass:env',
+                    PASSWORD_VAR,
+                    '-srcalias',
+                    alias,
+                    '-srckeypass:env',
+                    KEY_PASSWORD_VAR,
+                    '-destkeystore',
+                    keystore,
+                    '-deststoretype',
+                    'PKCS12',
+                    '-deststorepass:env',
+                    PASSWORD_VAR,
+                    '-destalias',
+                    ALIAS,
+                ],
+                password,
+                { [KEY_PASSWORD_VAR]: process.env.UNO_KEY_PASSWORD ?? password },
+            )
+        } catch (error) {
+            fail(`The key of ${file} could not be imported.`, {
+                code: 'invalid_credentials',
+                hint: 'When the password of the key is not the one of the keystore, give it in UNO_KEY_PASSWORD.',
+                ...(error.details?.output ? { output: error.details.output } : {}),
+            })
+        }
+    })
 }
 
-// The upload keys kept, of the ids given, or of every project: each with its project as projects.json knows it, its
+// The upload keys kept, of the projects given, or of every one: each with its project as projects.json knows it, its
 // title and the folders where it is. A project in more than one folder is likely copied, which a warning says.
-export function listKeystores(ids) {
-    const all = ids ?? (existsSync(PROJECTS_DIR) ? readdirSync(PROJECTS_DIR) : [])
-    const projects = readProjects()
-    const keystores = all.flatMap((id) => {
-        const saved = savedKeystore(id)
-        if (!saved) return []
-        const known = projects.filter((project) => project.id === id)
-        const title = known.find((project) => project.title)?.title
-        const paths = known.map((project) => project.path)
+export function listKeystores(projects) {
+    const keystores = savedKeystores(projects).map((saved) => {
+        const { title, paths } = knownProject(saved.project)
         if (paths.length > 1) {
             emit('warn', {
-                text: `The project ${title ?? id} is in ${paths.length} folders: ${paths.join(', ')}. They share its keystore.`,
+                text: `The project ${title ?? saved.project} is in ${paths.length} folders: ${paths.join(', ')}. They share its keystore.`,
                 hint: 'A copy of a project needs an id of its own in its uno.config.json, to have credentials of its own.',
             })
         }
-        return [
-            {
-                id,
-                ...(title ? { title } : {}),
-                paths,
-                file: saved.keystore,
-                sha1: saved.sha1,
-                sha256: saved.sha256,
-                expires: saved.expires,
-            },
-        ]
+        return describe(saved, title, paths)
     })
     return { keystores }
 }
 
-// Removes the upload key of a project for good, and the folder of the project when nothing else is left in it.
+// Removes a keystore for good, by its id.
 export async function removeKeystore(id) {
-    const { dir } = files(id)
-    if (!existsSync(dir)) {
-        fail(`The project ${id} has no keystore.`, {
+    const removed = await removeCredential('keystore', id)
+    if (!removed) {
+        fail(`uno keeps no keystore ${id}.`, {
             code: 'not_found',
             hint: 'uno credentials --platform android --type keystore --action list --all lists them.',
         })
     }
-    await rm(dir, { recursive: true, force: true })
-    await rmdir(path.dirname(dir)).catch(() => {})
-    return { id, removed: dir }
+    return { removed: describe(removed, knownProject(removed.project).title, knownProject(removed.project).paths) }
 }
