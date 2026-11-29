@@ -3,7 +3,7 @@
 import { after, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, generateKeyPairSync } from 'node:crypto'
 import {
     existsSync,
     mkdirSync,
@@ -244,4 +244,66 @@ describe('uno credentials', () => {
             uno(keystore('--action', 'remove', '--id', imported.data.id))
         },
     )
+
+    test('a Google service account key is imported once Google takes it, one for each service account, and exported and removed', () => {
+        const FAKE_GOOGLE = { FAKE_GOOGLE: '1', NODE_OPTIONS: `--import=${join(import.meta.dirname, 'fake-google.mjs')}` }
+        const account = (fields = {}) => ({
+            type: 'service_account',
+            project_id: 'my-game-123',
+            private_key_id: '0123456789abcdef0123456789abcdef01234567',
+            private_key: generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }),
+            client_email: 'uno-play@my-game-123.iam.gserviceaccount.com',
+            client_id: '100000000000000000001',
+            ...fields,
+        })
+        const write = (name, value) => {
+            const file = join(dir, name)
+            writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value))
+            return file
+        }
+        const serviceAccount = (...flags) => ['--platform', 'android', '--type', 'service-account-key', ...flags]
+        const importing = (file, env = {}) => uno(serviceAccount('--action', 'import', '--file', file), { env: { ...FAKE_GOOGLE, ...env } })
+
+        assert.equal(importing(write('key.p8', '{}')).data.arg, 'file')
+        assert.equal(importing(write('text.json', 'not json')).data.code, 'invalid_key')
+        assert.equal(importing(write('other.json', { type: 'authorized_user' })).data.code, 'invalid_key')
+        assert.equal(importing(write('ec.json', account({
+            private_key: generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' }),
+        }))).data.code, 'invalid_key')
+        const file = write('my-game-123-0123456789ab.json', account())
+        assert.equal(importing(file, { FAKE_GOOGLE_REJECT: '1' }).data.code, 'key_rejected')
+        assert.equal(importing(file, { FAKE_GOOGLE_UNREACHABLE: '1' }).data.code, 'api_failed')
+        assert.deepEqual(kept(), [])
+
+        const imported = importing(file)
+        assert.equal(imported.code, 0, JSON.stringify(imported.data))
+        assert.equal(imported.data.type, 'google.service-account-key')
+        assert.equal(imported.data.project, null)
+        assert.equal(imported.data.email, 'uno-play@my-game-123.iam.gserviceaccount.com')
+        assert.equal(imported.data.projectId, 'my-game-123')
+        assert.equal(imported.data.keyId, '0123456789abcdef0123456789abcdef01234567')
+        assert.equal(imported.data.private_key, undefined)
+        assert.deepEqual(readFileSync(join(CREDENTIALS, imported.data.blob)), readFileSync(file))
+        // Another key of the same service account fails until the one kept is removed.
+        const again = write('again.json', account({ private_key_id: 'f'.repeat(40) }))
+        assert.equal(importing(again).data.code, 'credentials_exist')
+        assert.equal(uno(serviceAccount('--action', 'import', '--file', file, '--project', ID)).data.code, 'arg_not_applicable')
+        assert.equal(uno(serviceAccount('--action', 'create')).data.arg, 'action')
+
+        const listed = uno(serviceAccount('--action', 'list')).data.serviceAccountKeys
+        assert.deepEqual(listed, [imported.data])
+
+        const out = join(dir, 'exported-service-account')
+        mkdirSync(out)
+        const exported = uno(serviceAccount('--action', 'export', '--id', imported.data.id, '--dir', out))
+        assert.equal(exported.code, 0, JSON.stringify(exported.data))
+        assert.equal(exported.data.file, join(out, 'my-game-123-0123456789ab.json'))
+        assert.equal(exported.data.passwordFile, null)
+        assert.deepEqual(readFileSync(exported.data.file), readFileSync(file))
+
+        assert.equal(uno(serviceAccount('--action', 'remove', '--id', imported.data.id)).code, 0)
+        assert.equal(uno(serviceAccount('--action', 'remove', '--id', imported.data.id)).data.code, 'not_found')
+        assert.ok(!existsSync(join(CREDENTIALS, imported.data.blob)))
+        assert.deepEqual(uno(serviceAccount('--action', 'list')).data.serviceAccountKeys, [])
+    })
 })

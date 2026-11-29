@@ -18,7 +18,7 @@ const onPlatform = (platform) => (args) => !args.platform || args.platform === p
 const importing = (type) => (args) => args.type === type && args.action === 'import'
 const creating = (type) => (args) => args.type === type && args.action === 'create'
 // The types of the account, not of a project, which take neither --project nor --all.
-const ofAccount = (args) => args.type === 'certificate' || args.type === 'api-key'
+const ofAccount = (args) => ['certificate', 'api-key', 'service-account-key'].includes(args.type)
 
 // The key id of a .p8 named as Apple names it, AuthKey_<key id>.p8, or undefined.
 export function keyIdOf(file = '') {
@@ -48,7 +48,13 @@ export function profileCertificateOptions(distribution) {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // The extension of the file each type imports.
-const EXTENSIONS = { keystore: '', certificate: '.p12', profile: '.mobileprovision', 'api-key': '.p8' }
+const EXTENSIONS = {
+    keystore: '',
+    certificate: '.p12',
+    profile: '.mobileprovision',
+    'api-key': '.p8',
+    'service-account-key': '.json',
+}
 
 export const ARGS = defineArgs({
     platform: {
@@ -67,6 +73,12 @@ export const ARGS = defineArgs({
                 value: 'keystore',
                 label: 'Keystore',
                 hint: '(signs the release builds of a project)',
+                when: onPlatform('android'),
+            },
+            {
+                value: 'service-account-key',
+                label: 'Google service account key',
+                hint: '(a .json of the account, which uploads to Google Play)',
                 when: onPlatform('android'),
             },
             {
@@ -109,13 +121,14 @@ export const ARGS = defineArgs({
     // UNO_CERTIFICATE_PASSWORD, or else the .password file next to it.
     file: {
         badge: 'file',
-        description: 'Which file? A keystore, a .p12, a .mobileprovision or a .p8',
+        description: 'Which file? A keystore, a .p12, a .mobileprovision, a .p8 or a .json',
         placeholder: (args) =>
             ({
                 keystore: 'secret/release.jks',
                 certificate: 'secret/distribution.p12',
                 profile: 'secret/App.mobileprovision',
                 'api-key': 'secret/AuthKey_XXXXXXXXXX.p8',
+                'service-account-key': 'secret/my-project-0123456789ab.json',
             })[args.type],
         path: true,
         required: true,

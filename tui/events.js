@@ -138,6 +138,7 @@ const CREDENTIALS = {
     certificate: { key: "certificates", one: "certificate" },
     profile: { key: "profiles", one: "provisioning profile" },
     "api-key": { key: "apiKeys", one: "App Store Connect API key" },
+    "service-account-key": { key: "serviceAccountKeys", one: "Google service account key" },
 }
 
 // What a command made, in its result, as the lines over it, which say it as people would: by the
@@ -153,9 +154,11 @@ const RESULTS = {
         lines: [line("success", `✔ Built ${shortPath(cwd, data.ipa ?? data.app ?? data.aab ?? data.apk ?? data.dir)}`)],
     }),
     // Where the build went, and whether Apple has processed it, with --wait, or still is; or, with
-    // --action list, how many builds the store has of the app.
+    // --action list, how many builds App Store Connect has of the app, or releases Google Play has.
     submit: (data, cwd) => ({
-        lines: data.builds
+        lines: data.releases
+            ? [line("success", `✔ ${plural(data.releases.length, "release")} of ${data.app.packageName} in Google Play`)]
+            : data.builds
             ? [line("success", `✔ ${plural(data.builds.length, "build")} of ${data.app.name} in App Store Connect`)]
             : [
                   line("success", `✔ Uploaded ${shortPath(cwd, data.ipa)}`, muted(`  ${data.bundleId} ${data.version} (${data.buildNumber})`)),

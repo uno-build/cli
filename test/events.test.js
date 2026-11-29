@@ -204,6 +204,15 @@ describe('resultLines', () => {
         ])
     })
 
+    test('the releases of Google Play say how many, of which app', () => {
+        const lines = resultLines(
+            ['submit', '--platform', 'android', '--action', 'list'],
+            { app: { packageName: 'com.example.game' }, releases: [{ track: 'internal' }, { track: 'production' }], versionCodes: [] },
+            '/game',
+        )
+        assert.equal(text(lines[0]), '✔ 2 releases of com.example.game in Google Play')
+    })
+
     test('devices are a line each, with all they say, and nothing more under them', () => {
         const lines = resultLines(
             ['devices'],

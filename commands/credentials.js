@@ -5,6 +5,8 @@
 // Usage: uno credentials --platform android --type keystore --action create|import|list|export|remove
 //                        [--file <keystore>] [--project <project id>] [--all] [--id <id>] [--dir <folder>]
 //                        [--config <file>]
+//        uno credentials --platform android --type service-account-key --action import|list|export|remove
+//                        [--file <key>.json] [--id <id>] [--dir <folder>]
 //        uno credentials --platform ios --type certificate --action create|import|list|export|remove
 //                        [--kind development|distribution] [--issuer-id <id>] [--file <.p12>] [--id <id>]
 //                        [--dir <folder>]
@@ -23,6 +25,9 @@
 // its key UNO_KEY_PASSWORD when it differs. Both are for the project of the folder, by the id of its uno.config.json,
 // or the one of --project, and fail when it has one. list gives the one of the project, or with --all, or out of a
 // project, those of every project.
+//
+// A Google service account key is of the account, not of a project: import takes the .json that Google Cloud lets
+// download once, once Google takes it, and fails when its service account has one, which has to be removed first.
 //
 // A certificate of iOS is of the account, not of a project: create has Apple make one of --kind, with the API key
 // kept for the team of --issuer-id, which it takes when uno keeps one only, import takes a .p12, whose password is
@@ -48,6 +53,12 @@ import {
     listKeystores,
     removeKeystore,
 } from './credentials/android/keystore.mjs'
+import {
+    exportServiceAccountKey,
+    importServiceAccountKey,
+    listServiceAccountKeys,
+    removeServiceAccountKey,
+} from './credentials/android/service-account-key.mjs'
 import {
     createCertificate,
     exportCertificate,
@@ -119,6 +130,18 @@ async function main() {
                 return exportApiKey(args.id, args.dir)
             case 'remove':
                 return removeApiKey(args.id)
+        }
+    }
+    if (args.type === 'service-account-key') {
+        switch (args.action) {
+            case 'import':
+                return importServiceAccountKey(args.file)
+            case 'list':
+                return listServiceAccountKeys()
+            case 'export':
+                return exportServiceAccountKey(args.id, args.dir)
+            case 'remove':
+                return removeServiceAccountKey(args.id)
         }
     }
     if (args.type === 'profile') {

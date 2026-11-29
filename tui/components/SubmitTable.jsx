@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Box, Text, useBoxMetrics } from 'ink'
-import { savedApiKeys } from '../../lib/credentials.js'
+import { savedApiKeys, savedServiceAccountKeys } from '../../lib/credentials.js'
 import { projectBundleId } from '../../lib/apple.js'
+import { projectPackageName } from '../../lib/google.js'
 import { openBrowser } from '../../lib/browser.js'
 import { canReveal, reveal } from '../reveal.js'
 import { runUno } from '../runner.js'
@@ -39,19 +40,21 @@ const ACTIONS = ['version', 'action', 'reveal', 'key', 'log']
 // The step of uno submit that waits for Apple to process the build (see commands/submit/ios.mjs).
 const PROCESSING = 'Processing by Apple'
 
-// What App Store Connect has of the app of a project, by the folder of the project: { data, error,
-// loading, ended, at }, data being the result of uno submit --action list, error the event of its
-// error, ended the uploads that had ended when it asked, and at when it answered. Kept for the TUI,
-// so that the tab shows what it knew while it asks again.
+// What the store of a platform has of the app of a project, App Store Connect or Google Play, by the
+// platform and the folder of the project: { data, error, loading, ended, at }, data being the result
+// of uno submit --action list, error the event of its error, ended the uploads that had ended when it
+// asked, and at when it answered. Kept for the TUI, so that the tab shows what it knew while it asks
+// again.
 const UPLOADED = new Map()
-// How long what Apple said holds when the tab opens again.
+// How long what the store said holds when the tab opens again.
 const UPLOADED_FOR = 60_000
 
 // What the build of the session that goes to the store of a platform is doing: building, being
 // uploaded, processed or cancelled, uploaded, blocked, as App Store Connect would not take it (see
 // blockedBy), failed or cancelled, or ready to submit. upload is the
 // last upload of the platform when it is of this build.
-function stateOf(build, { submits, uploaded }) {
+function stateOf(build, context) {
+    const { submits } = context
     if (build.command) return { name: 'building' }
     const last = submits.find((target) => target.key === build.store)
     const upload = last?.build === build.key ? last : undefined
@@ -60,7 +63,7 @@ function stateOf(build, { submits, uploaded }) {
         return { name: upload.command.step === PROCESSING ? 'processing' : 'uploading', upload }
     }
     if (upload?.status === 'exited') return { name: 'uploaded', upload }
-    const blocked = blockedBy(build, uploaded)
+    const blocked = blockedBy(build, context)
     if (blocked) return { name: 'blocked', upload, reason: blocked }
     if (!upload) return { name: 'ready' }
     return { name: upload.status === 'failed' ? 'failed' : 'cancelled', upload }
@@ -76,12 +79,16 @@ function atLeast(version, other) {
     return true
 }
 
-// Why App Store Connect would not take an iOS build of the session, as what to do instead, from the
-// builds it has (see useUploaded): a version of the App Store approved or released that is the same
-// as its own or greater, which closes its version for new builds, or its build number for its
-// version, which it takes once. Undefined when it would, or before Apple has said.
-function blockedBy(build, uploaded) {
+// Why the store would not take a build of the session, as what to do instead, from what it has (see
+// useUploaded): on iOS, a version of the App Store approved or released that is the same as its own
+// or greater, which closes its version for new builds, or its build number for its version, which
+// App Store Connect takes once; on Android, its build number, the versionCode, which Google Play
+// takes once for the app, whatever the version. Undefined when it would, or before the store has said.
+function blockedBy(build, { uploaded, versionCodes }) {
     const data = commandOf(build, 'build')?.result
+    if (build.store === 'android') {
+        return versionCodes?.includes(data?.buildNumber) ? 'raise build in uno.config.json' : undefined
+    }
     if (build.store !== 'ios' || !uploaded || !data?.version) return undefined
     const closed = uploaded.find(
         (one) =>
@@ -319,6 +326,64 @@ function uploadedRow(build) {
     }
 }
 
+// The tracks of Google Play, as the Play Console names them; one of its own goes by its name.
+const TRACKS = {
+    production: 'Production',
+    beta: 'Open testing',
+    alpha: 'Closed testing',
+    internal: 'Internal testing',
+}
+
+// Where a release of Google Play is, as the status of its row and the colour of its mark: released
+// to everyone of its track, in production or in testing, rolling out to some of them, halted, or a
+// draft, which nobody gets until it is sent from the Play Console.
+function releaseState(release) {
+    const dot = (color) => <Text color={color}>•</Text>
+    const done = <Text color={theme.status.success}>✔</Text>
+    switch (release.status) {
+        case 'completed':
+            return {
+                mark: done,
+                status: release.track === 'production' ? 'Released' : 'In testing',
+            }
+        case 'inProgress':
+            return { mark: dot(theme.highlight), status: 'Rolling out' }
+        case 'halted':
+            return { mark: dot(theme.status.danger), status: 'Halted' }
+        case 'draft':
+            return { mark: dot(theme.text.disabled), status: 'Draft' }
+        default:
+            return { mark: dot(theme.text.disabled), status: release.status ?? '—' }
+    }
+}
+
+// What the rows of a release of Google Play show, like those of a build of App Store Connect (see
+// uploadedRow): its status, in bold, its version, the versionName that its name has after its
+// version code, as the Play Console names it, like 7 (1.1.0), or else its name, and its version
+// codes; and under them its track, with the share of its users it reaches while it rolls out.
+function releaseRow(release) {
+    const state = releaseState(release)
+    const share =
+        release.userFraction !== null && release.status !== 'completed'
+            ? ` · ${Math.round(release.userFraction * 100)}% of users`
+            : ''
+    return {
+        mark: state.mark,
+        cells: {
+            status: state.status,
+            version: release.name?.match(/^\d+ \((.+)\)$/)?.[1] ?? release.name ?? '—',
+            build: release.versionCodes.join(', ') || '—',
+            action: '',
+        },
+        colors: { status: theme.text.primary, build: theme.text.secondary },
+        bold: ['status'],
+        second: {
+            text: `${TRACKS[release.track] ?? release.track}${share}`,
+            color: theme.text.tertiary,
+        },
+    }
+}
+
 // What goes to a store, under a row of tabs of its own with a line under it, one for each platform,
 // App Store (iOS) and Play Store (Android), like the credentials of Account, in one table (see
 // JobList) with STATUS, VERSION and BUILD, with no line under it.
@@ -331,9 +396,11 @@ function uploadedRow(build) {
 // longer pending, and is one of those that App Store Connect has.
 // Under it, on iOS, the builds that App Store Connect has of the app, the newest first, with where
 // each one is, in bold, and when it was uploaded or why it went wrong, and its version, a link to it
-// there, which uno submit --action list gives with a team key (see useUploaded), and under them, on
-// iOS, what App Store Connect could not say yet, without a team key, while it is asked or when it
-// failed (see AskingUploaded). Over the table, while nothing is pending, what goes there (see
+// there, which uno submit --action list gives with a team key (see useUploaded); on Android, the
+// releases of the app in each track of Google Play, the newest first, with where each one is and its
+// track (see releaseRow), which it gives with the key of a Google service account. Under them, what
+// the store could not say yet, without a key, while it is asked or when it failed (see
+// AskingUploaded). Over the table, while nothing is pending, what goes there (see
 // NothingToSubmit).
 // builds: the targets of the builder, with store, the platform of the build that goes to a store,
 // for those that make one. submits: the targets of the uploads, by platform, each with the key of
@@ -358,21 +425,45 @@ export function SubmitTable({
     const listRef = useRef(null)
     const { height: listHeight } = useBoxMetrics(listRef)
     const [selected, setSelected] = useState(null)
-    // A team key of App Store Connect, which uploads the .ipa, kept by uno.
-    const hasKey = useMemo(() => savedApiKeys().length > 0, [inert])
-    const bundleId = useMemo(() => projectBundleId(dir), [dir])
-    // Asked again once an upload ends, which App Store Connect has then.
+    // The key of the store of the platform kept by uno: a team key of App Store Connect, which uploads
+    // the .ipa, or the key of a Google service account.
+    const hasKey = useMemo(
+        () =>
+            (platform === 'ios' ? savedApiKeys() : savedServiceAccountKeys()).length > 0,
+        [inert, platform],
+    )
+    // The app of the project in the store: its bundle id, or its package name.
+    const appId = useMemo(
+        () => (platform === 'ios' ? projectBundleId(dir) : projectPackageName(dir)),
+        [dir, platform],
+    )
+    // Asked again once an upload ends, which the store has then.
     const ended = submits.map((target) => target.ended ?? '').join(' ')
-    const store = useUploaded(dir, bundleId, hasKey, ended)
-    const uploaded = store?.data?.builds
-    // The same items while Apple says the same, which the list knows the chosen one by.
+    const store = useUploaded(dir, platform, appId, hasKey, ended)
+    const uploaded = platform === 'ios' ? store?.data?.builds : store?.data?.releases
+    const versionCodes = platform === 'android' ? store?.data?.versionCodes : undefined
+    // The same items while the store says the same, which the list knows the chosen one by.
     const uploadedItems = useMemo(
-        () => (uploaded ?? []).map((build) => ({ ...build, key: build.id })),
+        () =>
+            (uploaded ?? []).map((one, index) => ({
+                ...one,
+                key: one.id ?? `${one.track}:${one.versionCodes.join(',')}:${index}`,
+            })),
         [uploaded],
     )
-    const asks = platform === 'ios' && Boolean(bundleId)
+    const asks = Boolean(appId)
 
-    const context = { dir, submits, uploaded, hasKey, onSubmit, onCancel, onLogs, onAccount }
+    const context = {
+        dir,
+        submits,
+        uploaded: platform === 'ios' ? uploaded : undefined,
+        versionCodes,
+        hasKey,
+        onSubmit,
+        onCancel,
+        onLogs,
+        onAccount,
+    }
     const pending = pendingBuild(builds, platform, context)
     const items = [...(pending ? [pending] : []), ...(asks ? uploadedItems : [])]
     const current = items.find((item) => item.key === selected) ?? items[0]
@@ -414,13 +505,19 @@ export function SubmitTable({
                         columns={COLUMNS}
                         named
                         rowOf={(item) =>
-                            item === pending ? rowOf(item, context) : uploadedRow(item)
+                            item === pending
+                                ? rowOf(item, context)
+                                : platform === 'ios'
+                                  ? uploadedRow(item)
+                                  : releaseRow(item)
                         }
                         actions={ACTIONS}
                         actionsOf={(item) =>
                             item === pending
                                 ? actionsOf(item, context)
-                                : { version: { onPress: () => openBrowser(item.url) } }
+                                : item.url
+                                  ? { version: { onPress: () => openBrowser(item.url) } }
+                                  : {}
                         }
                         width={Math.max(0, width - 4)}
                         fits={Math.max(1, Math.floor((listHeight - LIST_CHROME + 1) / ROWS))}
@@ -428,7 +525,7 @@ export function SubmitTable({
                         inert={inert}
                     />
                     {asks && uploadedItems.length === 0 && (
-                        <AskingUploaded store={store} hasKey={hasKey} />
+                        <AskingUploaded store={store} hasKey={hasKey} platform={platform} />
                     )}
                 </Box>
             </Box>
@@ -436,39 +533,45 @@ export function SubmitTable({
     )
 }
 
-// What App Store Connect has of the app of a project (see UPLOADED), asked with uno submit --action
-// list, whose log is in the session, when the tab opens, at most once in UPLOADED_FOR, and again
-// once an upload ends, since ended, the uploads that have ended, changed; never without a team key.
-function useUploaded(dir, bundleId, hasKey, ended) {
+// What the store of a platform has of the app of a project (see UPLOADED), by its id, the bundle id
+// or the package name, asked with uno submit --action list, whose log is in the session, when the tab
+// opens, at most once in UPLOADED_FOR, and again once an upload ends, since ended, the uploads that
+// have ended, changed; never without a key of the store.
+function useUploaded(dir, platform, appId, hasKey, ended) {
     const [, setAnswered] = useState(0)
-    const known = UPLOADED.get(dir)
+    const id = `${platform}:${dir}`
+    const known = UPLOADED.get(id)
     useEffect(() => {
-        if (!bundleId || !hasKey || known?.loading) return
+        if (!appId || !hasKey || known?.loading) return
         if (known && known.ended === ended && Date.now() - known.at < UPLOADED_FOR) return
-        UPLOADED.set(dir, { ...known, loading: true, ended })
+        UPLOADED.set(id, { ...known, loading: true, ended })
         setAnswered((count) => count + 1)
-        runUno(['submit', '--platform', 'ios', '--action', 'list', '--bundle-id', bundleId])
-            .then(({ data }) => UPLOADED.set(dir, { data, ended, at: Date.now() }))
+        const app = platform === 'ios' ? ['--bundle-id', appId] : ['--package', appId]
+        runUno(['submit', '--platform', platform, '--action', 'list', ...app])
+            .then(({ data }) => UPLOADED.set(id, { data, ended, at: Date.now() }))
             .catch((error) =>
-                UPLOADED.set(dir, {
-                    data: UPLOADED.get(dir)?.data,
+                UPLOADED.set(id, {
+                    data: UPLOADED.get(id)?.data,
                     error: error.event ?? { message: error.message },
                     ended,
                     at: Date.now(),
                 }),
             )
             .finally(() => setAnswered((count) => count + 1))
-    }, [dir, bundleId, hasKey, ended, known?.loading])
+    }, [id, appId, hasKey, ended, known?.loading])
     return known
 }
 
-// Under the table, on iOS, before App Store Connect has said of a build: without a team key, which
-// asks it, while it is asked, or when it could not say. Nothing once it says it has none.
-function AskingUploaded({ store, hasKey }) {
+// Under the table, before the store has said of a build: without a key, which asks it, while it is
+// asked, or when it could not say. Nothing once it says it has none.
+function AskingUploaded({ store, hasKey, platform }) {
     const [title, ...lines] = !hasKey
         ? [
               {
-                  text: 'A team key of App Store Connect lists its builds',
+                  text:
+                      platform === 'ios'
+                          ? 'A team key of App Store Connect lists its builds'
+                          : 'A Google service account key lists its releases',
                   color: theme.text.secondary,
               },
               { text: 'Import one in ☰ uno, Credentials' },
@@ -480,7 +583,12 @@ function AskingUploaded({ store, hasKey }) {
             ]
           : store?.data
             ? []
-            : [{ text: 'Asking App Store Connect…', color: theme.text.secondary }]
+            : [
+                  {
+                      text: `Asking ${platform === 'ios' ? 'App Store Connect' : 'Google Play'}…`,
+                      color: theme.text.secondary,
+                  },
+              ]
     if (!title) return null
     return (
         <Box flexDirection="column" flexShrink={0} alignItems="center" paddingY={1} gap={1}>

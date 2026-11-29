@@ -8,9 +8,18 @@ import {
     apiKeyOptions,
     profileCertificateOptions,
 } from '../../commands/credentials/args.mjs'
-import { certificatePassword, keptCertificates } from '../../commands/credentials/ios/certificate.mjs'
+import {
+    certificatePassword,
+    keptCertificates,
+} from '../../commands/credentials/ios/certificate.mjs'
 import { keptProfiles } from '../../commands/credentials/ios/profile.mjs'
-import { DISTRIBUTIONS, IDENTITY_KINDS, certificateUrl, p12Opens, profileUrl } from '../../lib/apple.js'
+import {
+    DISTRIBUTIONS,
+    IDENTITY_KINDS,
+    certificateUrl,
+    p12Opens,
+    profileUrl,
+} from '../../lib/apple.js'
 import { openBrowser } from '../../lib/browser.js'
 import { projectConfig, recentProjects } from '../../lib/projects.js'
 import { downloadsFolder, tildePath } from '../paths.js'
@@ -29,6 +38,7 @@ const KEYSTORE = ['credentials', '--platform', 'android', '--type', 'keystore']
 const CERTIFICATE = ['credentials', '--platform', 'ios', '--type', 'certificate']
 const PROFILE = ['credentials', '--platform', 'ios', '--type', 'profile']
 const API_KEY = ['credentials', '--platform', 'ios', '--type', 'api-key']
+const SERVICE_ACCOUNT_KEY = ['credentials', '--platform', 'android', '--type', 'service-account-key']
 
 // The distributions of iOS, each with a profile of its own.
 const DISTRIBUTION_LABELS = {
@@ -94,7 +104,9 @@ function freeDistributions(row) {
 // The distributions a profile can be created for in a project: those it has no profile of, and that
 // uno keeps a certificate for, of their kind (see profileCertificateOptions).
 function creatableDistributions(row) {
-    return freeDistributions(row).filter((option) => profileCertificateOptions(option.value).length > 0)
+    return freeDistributions(row).filter(
+        (option) => profileCertificateOptions(option.value).length > 0,
+    )
 }
 
 // The questions of creating a provisioning profile: its distribution, among the ones given, and the
@@ -155,6 +167,18 @@ const retryApiKeyArgs = (given) => ({
     'issuer-id': { ...API_KEY_ARGS['issuer-id'], default: given['issuer-id'] },
 })
 
+// The question of importing the key of a Google service account: its .json, which says the rest.
+const SERVICE_ACCOUNT_KEY_ARGS = {
+    file: {
+        badge: 'file',
+        description: 'Which .json? The key of a Google service account',
+        placeholder: 'secret/my-project-0123456789ab.json, or drop it here',
+        path: true,
+        required: true,
+        validate: fileOf('.json', 'Key'),
+    },
+}
+
 // What removing a credential asks first: it is gone for good.
 const confirmArgs = (description, danger) => ({
     remove: {
@@ -213,8 +237,8 @@ const removeArgs = (key) =>
 
 // The tab of the credentials of Account, under a row of tabs of its own with a line under it, one
 // for each platform: ios and android, each with another row. Android has keystores, every project
-// and its keystore (see AndroidKeys), and google service account key, the key that uploads to Google
-// Play, which has nothing in it yet. iOS has provisioning profiles, every project and its profiles
+// and its keystore (see AndroidKeys), and google service account key, the keys that upload to Google
+// Play (see ServiceAccountKeys). iOS has provisioning profiles, every project and its profiles
 // (see IosProfiles), certificates, those of the account (see Certificates), and app store connect
 // api key, the team keys of the account (see ApiKeys). dir: the folder open, a project or not. onModal: called
 // with true while a dialog is open over it, and false after.
@@ -291,13 +315,8 @@ function Android({ dir, inert, onModal }) {
                 },
                 {
                     id: 'service-account',
-                    label: 'Google service account key',
-                    render: () => (
-                        <Text color={theme.text.tertiary}>
-                            The Google service account key, which uploads to Google Play, is coming
-                            soon.
-                        </Text>
-                    ),
+                    label: ' Google Service Account Key',
+                    render: () => <ServiceAccountKeys inert={inert} onModal={onModal} />,
                 },
             ]}
         />
@@ -430,7 +449,10 @@ function Status({ busy, message, note, inert }) {
                 <SelectableText
                     inert={inert}
                     lines={[
-                        { text: said, color: message.error ? theme.status.danger : theme.status.warning },
+                        {
+                            text: said,
+                            color: message.error ? theme.status.danger : theme.status.warning,
+                        },
                         message.hint && { text: message.hint, color: theme.text.tertiary },
                     ].filter(Boolean)}
                 />
@@ -447,11 +469,16 @@ function Exported({ exported, inert }) {
         <Box flexDirection="column">
             <Box>
                 <Text color={theme.status.success}>✔ Exported to </Text>
-                <PathLink label={tildePath(exported.file)} file={exported.file} inert={inert} color={theme.text.primary} />
+                <PathLink
+                    label={tildePath(exported.file)}
+                    file={exported.file}
+                    inert={inert}
+                    color={theme.text.primary}
+                />
             </Box>
             {exported.passwordFile && (
                 <Box>
-                    <Text color={theme.text.tertiary}>  with its password in </Text>
+                    <Text color={theme.text.tertiary}> with its password in </Text>
                     <PathLink
                         label={basename(exported.passwordFile)}
                         file={exported.passwordFile}
@@ -461,7 +488,10 @@ function Exported({ exported, inert }) {
                 </Box>
             )}
             {exported.type === 'apple.api-key' && (
-                <Text color={theme.text.tertiary}>  Its issuer id, which import asks: {exported.issuerId}</Text>
+                <Text color={theme.text.tertiary}>
+                    {' '}
+                    Its issuer id, which import asks: {exported.issuerId}
+                </Text>
             )}
         </Box>
     )
@@ -488,7 +518,12 @@ function projectRows(keys, dir) {
     }
     for (const key of keys) {
         if (!rows.has(key.project))
-            rows.set(key.project, { id: key.project, name: key.title ?? key.project, path: key.paths[0], key })
+            rows.set(key.project, {
+                id: key.project,
+                name: key.title ?? key.project,
+                path: key.paths[0],
+                key,
+            })
     }
     const open = projectConfig(dir)
     const isOpen = (row) => row.path === dir || (open?.id && row.id === open.id)
@@ -641,7 +676,12 @@ function AndroidKeys({ dir, inert, onModal }) {
                     title="Export keystore"
                     note={dialog.export.name}
                     onSubmit={({ dir }) =>
-                        exportTo(`Exporting the keystore of ${dialog.export.name}`, KEYSTORE, dialog.export.key.id, dir)
+                        exportTo(
+                            `Exporting the keystore of ${dialog.export.name}`,
+                            KEYSTORE,
+                            dialog.export.key.id,
+                            dir,
+                        )
                     }
                     onCancel={() => setDialog(null)}
                 />
@@ -817,7 +857,12 @@ function Certificates({ inert, onModal }) {
                     title="Export certificate"
                     note={dialog.export.name}
                     onSubmit={({ dir }) =>
-                        exportTo(`Exporting the certificate ${dialog.export.name}`, CERTIFICATE, dialog.export.id, dir)
+                        exportTo(
+                            `Exporting the certificate ${dialog.export.name}`,
+                            CERTIFICATE,
+                            dialog.export.id,
+                            dir,
+                        )
                     }
                     onCancel={() => setDialog(null)}
                 />
@@ -826,7 +871,7 @@ function Certificates({ inert, onModal }) {
                 <QuestionsDialog
                     ARGS={confirmArgs(
                         `Delete the certificate ${dialog.remove.name}?`,
-                        "Without a copy of its .p12 it no longer signs here, but you can create another one: the apps of the App Store are not affected. Revoking it in Apple stops the ad hoc builds it signed.",
+                        'Without a copy of its .p12 it no longer signs here, but you can create another one: the apps of the App Store are not affected. Revoking it in Apple stops the ad hoc builds it signed.',
                     )}
                     title="Remove certificate"
                     onSubmit={({ remove }) =>
@@ -962,7 +1007,12 @@ function ApiKeys({ inert, onModal }) {
                     title="Export App Store Connect API key"
                     note={dialog.export.keyId}
                     onSubmit={({ dir }) =>
-                        exportTo(`Exporting the key ${dialog.export.keyId}`, API_KEY, dialog.export.id, dir)
+                        exportTo(
+                            `Exporting the key ${dialog.export.keyId}`,
+                            API_KEY,
+                            dialog.export.id,
+                            dir,
+                        )
                     }
                     onCancel={() => setDialog(null)}
                 />
@@ -978,6 +1028,145 @@ function ApiKeys({ inert, onModal }) {
                         remove === 'delete'
                             ? act(`Deleting the key ${dialog.remove.keyId}`, [
                                   ...API_KEY,
+                                  '--action',
+                                  'remove',
+                                  '--id',
+                                  dialog.remove.id,
+                              ])
+                            : setDialog(null)
+                    }
+                    onCancel={() => setDialog(null)}
+                />
+            )}
+        </Box>
+    )
+}
+
+// The keys of the Google service accounts, one for each service account, like the keys of App Store
+// Connect (see ApiKeys), in a table (see Table): each by the email of its service account, the id of
+// the key, its first 12 digits, as Google Cloud shows it, and when it was added. + import, under
+// them, asks the .json, which Google is asked to take; export asks where its copy goes, and remove
+// asks first.
+function ServiceAccountKeys({ inert, onModal }) {
+    const {
+        data: keys,
+        busy,
+        message,
+        dialog,
+        setDialog,
+        act,
+        exportTo,
+    } = useCredentials(
+        () =>
+            runUno([...SERVICE_ACCOUNT_KEY, '--action', 'list']).then(
+                ({ data }) => data.serviceAccountKeys,
+            ),
+        onModal,
+    )
+    const quiet = inert || busy !== null || dialog !== null
+    const importButton = (
+        <Button
+            id="import-service-account-key"
+            label="+ Import"
+            variant="tinted"
+            inert={quiet}
+            onPress={() => setDialog({ import: true })}
+        />
+    )
+    return (
+        <Box flexGrow={1} flexBasis={0} flexDirection="column" gap={1} overflow="hidden">
+            {keys === null && !message?.error ? (
+                <Text color={theme.text.tertiary}>Reading the keys…</Text>
+            ) : keys?.length === 0 ? (
+                <>
+                    <Text color={theme.text.disabled}>
+                        No keys: make a service account in Google Cloud → IAM & Admin → Service
+                        Accounts, with a JSON key, invite its email in the Play Console → Users and
+                        permissions, and import its .json.
+                    </Text>
+                    <Box>{importButton}</Box>
+                </>
+            ) : (
+                <Table
+                    inert={quiet}
+                    footer={importButton}
+                    columns={[
+                        // As wide as the longest email, which goes up to 85 characters.
+                        {
+                            title: 'Service account',
+                            width: Math.max(
+                                'Service account'.length,
+                                ...(keys ?? []).map((key) => key.email.length),
+                            ),
+                        },
+                        { title: 'Key id', width: 12 },
+                        { title: 'Added', width: 10 },
+                    ]}
+                    groups={[
+                        {
+                            key: 'keys',
+                            rows: (keys ?? []).map((key) => ({
+                                key: key.id,
+                                cells: [
+                                    { text: key.email, color: theme.highlight, bold: true },
+                                    { text: key.keyId.slice(0, 12), value: key.keyId },
+                                    { text: key.created.slice(0, 10) },
+                                ],
+                                exportId: `export-${key.id}`,
+                                onExport: () => setDialog({ export: key }),
+                                removeId: `remove-${key.id}`,
+                                onRemove: () => setDialog({ remove: key }),
+                            })),
+                        },
+                    ]}
+                />
+            )}
+
+            <Status busy={busy} message={message} inert={inert || dialog !== null} />
+
+            {dialog?.import && (
+                <QuestionsDialog
+                    ARGS={SERVICE_ACCOUNT_KEY_ARGS}
+                    title="Import Google service account key"
+                    onSubmit={({ file }) =>
+                        act('Checking the key with Google', [
+                            ...SERVICE_ACCOUNT_KEY,
+                            '--action',
+                            'import',
+                            '--file',
+                            resolve(file),
+                        ])
+                    }
+                    onCancel={() => setDialog(null)}
+                />
+            )}
+            {dialog?.export && (
+                <QuestionsDialog
+                    ARGS={exportArgs()}
+                    title="Export Google service account key"
+                    note={dialog.export.email}
+                    onSubmit={({ dir }) =>
+                        exportTo(
+                            `Exporting the key of ${dialog.export.email}`,
+                            SERVICE_ACCOUNT_KEY,
+                            dialog.export.id,
+                            dir,
+                        )
+                    }
+                    onCancel={() => setDialog(null)}
+                />
+            )}
+            {dialog?.remove && (
+                <QuestionsDialog
+                    ARGS={confirmArgs(
+                        `Delete the key of ${dialog.remove.email}?`,
+                        'Google Cloud lets download a key only once: without a copy, you will have to create another key for the service account.',
+                    )}
+                    title="Remove Google service account key"
+                    onSubmit={({ remove }) =>
+                        remove === 'delete'
+                            ? act(`Deleting the key of ${dialog.remove.email}`, [
+                                  ...SERVICE_ACCOUNT_KEY,
                                   '--action',
                                   'remove',
                                   '--id',
@@ -1051,7 +1240,11 @@ function certificateIdCell({ id, status, imported = true }, inert) {
 function profileIdCell({ id, status }, inert) {
     const value = id ?? ''
     if (status === 'invalid' || status === 'deleted')
-        return { text: status === 'invalid' ? 'Invalid' : 'Deleted', color: theme.status.danger, value }
+        return {
+            text: status === 'invalid' ? 'Invalid' : 'Deleted',
+            color: theme.status.danger,
+            value,
+        }
     if (!value && status === 'no_key') return { text: 'No key', color: theme.text.disabled, value }
     if (!value) return { text: '–', color: theme.text.disabled, value }
     return {
@@ -1078,15 +1271,16 @@ function profileIdCell({ id, status }, inert) {
 // a profile, whose distribution it says; export asks where its copy goes, and remove asks first.
 function IosProfiles({ dir, inert, onModal }) {
     // The profiles as uno keeps them first, at once, and then with what Apple says of them.
-    const { data, note, busy, message, setMessage, dialog, setDialog, act, exportTo } = useCredentials(
-        async () => ({ profiles: keptProfiles() }),
-        onModal,
-        () =>
-            runUno([...PROFILE, '--action', 'list', '--all']).then(({ data, warnings }) => ({
-                data: { profiles: data.profiles },
-                warnings,
-            })),
-    )
+    const { data, note, busy, message, setMessage, dialog, setDialog, act, exportTo } =
+        useCredentials(
+            async () => ({ profiles: keptProfiles() }),
+            onModal,
+            () =>
+                runUno([...PROFILE, '--action', 'list', '--all']).then(({ data, warnings }) => ({
+                    data: { profiles: data.profiles },
+                    warnings,
+                })),
+        )
     // The distributions are found when it is pressed, so that a certificate made in its tab counts.
     // Without any, it says what is missing: a profile includes a certificate of its kind.
     const create = (row) => {
@@ -1148,7 +1342,10 @@ function IosProfiles({ dir, inert, onModal }) {
                                         ? { text: String(profile.devices.length) }
                                         : { text: '–', color: theme.text.disabled, value: '' },
                                     { text: profile.team },
-                                    profileIdCell({ id: profile.appleId, status: profile.status }, quiet),
+                                    profileIdCell(
+                                        { id: profile.appleId, status: profile.status },
+                                        quiet,
+                                    ),
                                     certificateIdCell(
                                         {
                                             id: profile.certificateAppleId,
