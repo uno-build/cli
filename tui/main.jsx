@@ -1015,13 +1015,9 @@ function ProjectScreen({
                 '--file',
                 relative(dir, file),
                 ...(platform === 'android'
-                    ? [
-                          ...(packageName ? ['--package', packageName] : []),
-                          '--track',
-                          'internal',
-                          '--status',
-                          'completed',
-                      ]
+                    ? packageName
+                        ? ['--package', packageName]
+                        : []
                     : ['--wait']),
             ],
             build: build.key,

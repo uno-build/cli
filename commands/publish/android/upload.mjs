@@ -1,9 +1,8 @@
-// Uploads an .aab to Google Play with the key of a Google service account, and releases it in a track: internal
-// testing, closed testing (alpha), open testing (beta) or production, to all of its users, to the share of them of
-// --rollout with --status inProgress, a staged rollout, which the Play Console raises, halts or completes, or as a
-// draft, which the Play Console sends. The .aab has to be of the app of --package, which Google Play has, made once in the Play Console
-// with its first .aab uploaded there by hand; signed with its upload key; and with a version code that the app does
-// not have, which Google Play takes once.
+// Uploads an .aab to Google Play with the key of a Google service account, and releases it in a track, to all of its
+// users: internal testing, which uno submit takes, closed testing (alpha), open testing (beta) or production. The .aab
+// has to be of the app of --package, which Google Play has, made once in the Play Console with its first .aab uploaded
+// there by hand; signed with its upload key; and with a version code that the app does not have, which Google Play
+// takes once.
 //
 // The API changes an app only through an edit: it opens one, uploads the .aab into it, makes the release of the track
 // the one of the .aab, in place of the one the track had, and commits it. An edit that fails is deleted, and changes
@@ -15,13 +14,11 @@
 //
 // Usage: node commands/publish/android/upload.mjs --key <service account key .json> --package <package name>
 //                                                 --aab <app.aab> --track <track>
-//                                                 [--status completed|draft | --status inProgress --rollout <0-1>]
 //
 // Its result:
 //   {
 //     "app": { "packageName" }, "aab": "<path>", "versionCode": "8",
-//     "track": "internal | alpha | beta | production | <a track of its own>",
-//     "status": "completed | inProgress | draft", "rollout": 0.1 | null, "sentForReview": true,
+//     "track": "internal | alpha | beta | production | <a track of its own>", "sentForReview": true,
 //     "message": "<what happened>"
 //   }
 import { readFileSync, realpathSync } from 'node:fs'
@@ -34,8 +31,7 @@ import { fail, run, step } from '../../../lib/output.js'
 
 const USAGE =
     'Usage: node commands/publish/android/upload.mjs --key <service account key .json> --package <package name> ' +
-    '--aab <app.aab> --track <track> [--status completed|draft | --status inProgress --rollout <0-1>]'
-const STATUSES = ['completed', 'inProgress', 'draft']
+    '--aab <app.aab> --track <track>'
 // The tracks of Google Play, as the Play Console names them.
 const TRACK_NAMES = {
     production: 'production',
@@ -54,8 +50,6 @@ function parseOptions() {
                 package: { type: 'string' },
                 aab: { type: 'string' },
                 track: { type: 'string' },
-                status: { type: 'string', default: 'completed' },
-                rollout: { type: 'string' },
             },
         }).values
     } catch (error) {
@@ -70,36 +64,7 @@ function parseOptions() {
             hint: USAGE,
         })
     }
-    if (!STATUSES.includes(options.status)) {
-        fail(`--status is ${STATUSES.join(' or ')}, not ${options.status}.`, {
-            code: 'invalid_arg',
-            exitCode: 2,
-            arg: 'status',
-            value: options.status,
-        })
-    }
-    // A staged rollout reaches a share of the users, and nothing else does: Google Play takes userFraction only then.
-    if (options.status === 'inProgress' && options.rollout === undefined) {
-        fail('--status inProgress needs --rollout, the share of the users it reaches first.', {
-            code: 'missing_arg',
-            exitCode: 2,
-            arg: 'rollout',
-            hint: USAGE,
-        })
-    }
-    if (options.status !== 'inProgress' && options.rollout !== undefined) {
-        fail('--rollout goes with --status inProgress only.', { code: 'arg_not_applicable', exitCode: 2, arg: 'rollout' })
-    }
-    const rollout = options.rollout === undefined ? null : Number(options.rollout)
-    if (rollout !== null && !(options.rollout.trim() !== '' && rollout > 0 && rollout < 1)) {
-        fail(`--rollout is a fraction of the users, more than 0 and less than 1, like 0.1 for 10%: not ${options.rollout}`, {
-            code: 'invalid_arg',
-            exitCode: 2,
-            arg: 'rollout',
-            value: options.rollout,
-        })
-    }
-    return { ...options, rollout }
+    return options
 }
 
 // A file of an option, or a usage error when it cannot be read.
@@ -112,15 +77,11 @@ function readOption(options, name) {
 }
 
 // What a release is once committed, as the result says it.
-function messageOf({ status, track, rollout, sentForReview }) {
-    const name = TRACK_NAMES[track] ?? `the track ${track}`
-    if (status === 'draft') return `It is a draft in ${name}: send it from the Play Console.`
-    const where =
-        status === 'inProgress' ? `It is rolling out to ${+(rollout * 100).toFixed(2)}% of the users of ${name}` : `It is in ${name}`
+function messageOf({ track, sentForReview }) {
+    const where = `It is in ${TRACK_NAMES[track] ?? `the track ${track}`}`
     if (!sentForReview) {
         return `${where}, but its changes are not sent for review: send them from the Play Console, in Publishing overview.`
     }
-    if (status === 'inProgress') return `${where}: the Play Console raises, halts or completes it.`
     return track === 'internal' ? `${where}: its testers get it in minutes.` : `${where}.`
 }
 
@@ -143,15 +104,12 @@ async function main() {
             playUpload(token, `${at}/bundles`, data, { key }),
         )
         const versionCode = String(bundle.versionCode)
-        const { track, status, rollout } = options
+        const { track } = options
         let sentForReview = true
         await step(`Releasing ${versionCode} in ${TRACK_NAMES[track] ?? track}`, async () => {
             await playApi(token, 'PUT', `${at}/tracks/${encodeURIComponent(track)}`, {
                 key,
-                body: {
-                    track,
-                    releases: [{ versionCodes: [versionCode], status, ...(rollout === null ? {} : { userFraction: rollout }) }],
-                },
+                body: { track, releases: [{ versionCodes: [versionCode], status: 'completed' }] },
             })
             try {
                 await playApi(token, 'POST', `${at}:commit`, { key })
@@ -167,10 +125,8 @@ async function main() {
             aab,
             versionCode,
             track,
-            status,
-            rollout,
             sentForReview,
-            message: messageOf({ status, track, rollout, sentForReview }),
+            message: messageOf({ track, sentForReview }),
         }
     } finally {
         // An edit not committed changes nothing: deleted, or else left to expire.

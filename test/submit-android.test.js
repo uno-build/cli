@@ -135,7 +135,6 @@ describe('uno submit --action upload of Android', () => {
         assert.equal(submit([]).data.arg, 'file')
         assert.equal(submit(['--file', aab]).data.arg, 'package')
         assert.equal(submit(['--file', join(import.meta.dirname, 'fake-google.mjs')]).data.code, 'invalid_arg')
-        assert.equal(upload(['--track', 'nightly']).data.code, 'invalid_arg')
         assert.equal(upload(['--wait']).data.code, 'arg_not_applicable')
         assert.equal(upload().data.code, 'no_service_account_key')
 
@@ -149,8 +148,6 @@ describe('uno submit --action upload of Android', () => {
             aab,
             versionCode: '9',
             track: 'internal',
-            status: 'completed',
-            rollout: null,
             sentForReview: true,
             serviceAccount: 'uno-play@my-game-123.iam.gserviceaccount.com',
         })
@@ -166,26 +163,8 @@ describe('uno submit --action upload of Android', () => {
             'POST /com.example.game/edits/EDIT1:commit',
         ])
 
-        // A staged rollout reaches the share of the users of --rollout, which it needs, and which nothing else takes.
-        assert.equal(upload(['--track', 'production', '--status', 'inProgress']).data.arg, 'rollout')
-        assert.equal(upload(['--rollout', '0.1']).data.code, 'arg_not_applicable')
-        for (const bad of ['0', '1', '10%', 'x']) {
-            assert.equal(upload(['--status', 'inProgress', '--rollout', bad]).data.code, 'invalid_arg', bad)
-        }
-        rmSync(log, { force: true })
-        const staged = upload(['--track', 'production', '--status', 'inProgress', '--rollout', '0.1'])
-        assert.equal(staged.code, 0, JSON.stringify(staged.data))
-        assert.equal(staged.data.rollout, 0.1)
-        assert.match(staged.data.message, /^It is rolling out to 10% of the users of production/)
-        assert.equal(
-            calls()[2],
-            'PUT /com.example.game/edits/EDIT1/tracks/production {"track":"production","releases":[{"versionCodes":["9"],"status":"inProgress","userFraction":0.1}]}',
-        )
-
-        const draft = upload(['--track', 'production', '--status', 'draft'])
-        assert.equal(draft.code, 0, JSON.stringify(draft.data))
-        assert.equal(draft.data.track, 'production')
-        assert.match(draft.data.message, /^It is a draft in production/)
+        // It always goes to internal testing, as a build to TestFlight: the Play Console promotes it from there.
+        for (const flag of ['--track', '--status', '--rollout']) assert.equal(upload([flag, 'x']).data.code, 'usage', flag)
 
         // An app that does not let the API send its changes for review has them committed, not sent.
         rmSync(log, { force: true })
@@ -214,11 +193,10 @@ describe('uno submit --action upload of Android', () => {
         assert.equal(upload([], { FAKE_GOOGLE_WRONG_KEY: '1' }).data.code, 'wrong_key')
         assert.equal(upload([], { FAKE_GOOGLE_NO_PERMISSION: '1' }).data.code, 'no_permission')
         assert.equal(upload(['--package', 'com.example.other']).data.code, 'app_missing')
-        // An app never published takes drafts only.
+        // An app never published takes drafts only, which the Play Console uploads.
         rmSync(log, { force: true })
         assert.equal(upload([], { FAKE_GOOGLE_DRAFT_APP: '1' }).data.code, 'draft_app')
         assert.equal(calls().at(-1), 'DELETE /com.example.game/edits/EDIT1')
-        assert.equal(upload(['--status', 'draft'], { FAKE_GOOGLE_DRAFT_APP: '1' }).code, 0)
     })
 
     test('with several keys, it uploads with the first whose service account sees the app', () => {

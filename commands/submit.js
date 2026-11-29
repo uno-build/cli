@@ -1,13 +1,12 @@
 // Uploads a build to the store of its platform: an .ipa of iOS to App Store Connect, for TestFlight and the App Store,
-// with the team key that uno keeps for its team, or an .aab of Android to a track of Google Play, with the key of a
-// Google service account that uno keeps (see uno credentials); or lists the builds the store has of an app.
+// with the team key that uno keeps for its team, or an .aab of Android to internal testing in Google Play, with the key
+// of a Google service account that uno keeps (see uno credentials); or lists the builds the store has of an app.
 // "uno submit --help" lists the options, generated from ARGS.
 //
 // Usage: uno submit --platform ios [--action upload] [--file <App.ipa>] [--issuer-id <id>] [--wait]
 //        uno submit --platform ios --action list [--bundle-id <id>] [--issuer-id <id>]
 //        uno submit --platform android [--action upload] [--file <app>.aab] [--package <name>]
-//                   [--track internal|alpha|beta|production]
-//                   [--status completed|draft | --status inProgress --rollout <0-1>] [--service-account <email>]
+//                   [--service-account <email>]
 //        uno submit --platform android --action list [--package <name>] [--service-account <email>]
 //
 // The .ipa is, by default, the one uno build makes of the project of the folder for a device; it has to be signed for
@@ -22,10 +21,9 @@
 //
 // On Android, the .aab is, by default, the one uno build makes of the project, signed with its upload key, of an app
 // that Google Play has, made once in the Play Console with its first .aab uploaded there by hand, and with a version
-// code that the app does not have. It goes to --track, internal testing by default, as its release, for all of its
-// users; with --status inProgress, as a staged rollout, for the share of them of --rollout, like 0.1 for 10%, which the
-// Play Console raises, halts or completes; or with --status draft as a draft, which the Play Console sends, the only
-// release that Google Play takes of an app never published (see publish/android/upload.mjs).
+// code that the app does not have. It goes to internal testing, as its release, for its testers, who get it in minutes,
+// as a build goes to TestFlight on iOS: the Play Console promotes it to the other tracks, and to production (see
+// publish/android/upload.mjs).
 import { parseFlags, resolveArgs, run } from '../lib/args.js'
 import { ARGS } from './submit/args.mjs'
 import { listAndroid, uploadAndroid } from './submit/android.mjs'

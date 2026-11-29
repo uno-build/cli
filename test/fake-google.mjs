@@ -15,8 +15,7 @@
 //                                      FAKE_GOOGLE_WRONG_KEY
 //   PUT <app>/edits/<id>/tracks/<track>
 //                                      the track with the releases given, or 400 for one not a draft with
-//                                      FAKE_GOOGLE_DRAFT_APP, as for an app never published, and for a userFraction
-//                                      out of 0 to 1, or of a release not inProgress, or one inProgress without it
+//                                      FAKE_GOOGLE_DRAFT_APP, as for an app never published
 //   POST <app>/edits/<id>:commit       commits it, or 400 with FAKE_GOOGLE_NOT_SENT unless changesNotSentForReview=true,
 //                                      as for an app with managed publishing
 //   DELETE <app>/edits/<id>            deletes it
@@ -87,13 +86,6 @@ function play(method, route, token, { upload, body, query }) {
             return answer(400, {
                 error: { code: 400, message: 'Only releases with status draft may be created on draft app.', status: 'INVALID_ARGUMENT' },
             })
-        }
-        const fractionBad = (release) =>
-            release.status === 'inProgress'
-                ? !(release.userFraction > 0 && release.userFraction < 1)
-                : release.userFraction !== undefined
-        if (sent.releases.some(fractionBad)) {
-            return answer(400, { error: { code: 400, message: 'Invalid userFraction.', status: 'INVALID_ARGUMENT' } })
         }
         return answer(200, { ...sent, track })
     }
