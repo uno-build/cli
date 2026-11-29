@@ -9,7 +9,7 @@ import { palette, theme } from "../theme.js"
 // reveal.js): its label underlined, in the cyan of the links of the web (see the url Button), which
 // lightens to mist under the pointer, and bold with the focus once a key was pressed (see focus.js).
 // A click on it shows it, once released over it, like a Button; not a drag, which selects the cells
-// it is in (see BuildTable and Table). Where there is no desktop to show it on, like over SSH, it is
+// it is in (see BuildTable and Table), nor a click while it is selected, which copies it. Where there is no desktop to show it on, like over SSH, it is
 // only its label, in color.
 // label: what it shows, the path of the file, or what the file is named after, like the name of an
 // .ipa. focused: whether it has the focus, which the component it
@@ -38,7 +38,7 @@ export function PathLink({
         if (event.type === "move" || event.type === "drag") {
             if (event.type === "drag") pressed.current = false
             if (inside !== hovered) setHovered(inside)
-        } else if (event.type === "down" && event.button === "left" && inside) {
+        } else if (event.type === "down" && event.button === "left" && inside && !event.consumed) {
             pressed.current = true
         } else if (event.type === "up" && pressed.current) {
             pressed.current = false

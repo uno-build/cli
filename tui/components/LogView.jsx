@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { Box, Text, useBoxMetrics, useFocus, useFocusManager, useInput } from "ink"
-import { copyToClipboard } from "../clipboard.js"
+import { copyToClipboard, holdSelection } from "../clipboard.js"
 import { useFocusVisible } from "../focus.js"
 import { boxOf, isInside, useMouse } from "../mouse.js"
 import { palette, theme } from "../theme.js"
@@ -30,9 +30,10 @@ const KIND_COLORS = {
 // It takes the focus, with Tab or a click, which dashes the line under the title once a key is
 // pressed (see focus.js): with it, ↑ ↓ scroll a line at a time.
 // Mouse: the wheel over it, a click or a drag on the scrollbar, and a drag over the lines, which
-// selects them and copies them when the button is released, which the bar at the bottom says (see
-// clipboard.js): the terminal cannot select while the TUI takes the mouse. Esc or a click lets the
-// selection go.
+// selects them, as the rest of the screen is selected (see Selectable): the terminal cannot select
+// while the TUI takes the mouse. A click on the selection copies it and lets it go, which the bar at
+// the bottom says, as it says meanwhile how to copy it (see clipboard.js). Esc, a click anywhere
+// else, or a dialog over it let it go.
 // When there are no lines, `empty` shows instead. inert: it takes no focus, keys nor clicks.
 // source: what it shows, like the key of a target; another one starts again at its end.
 // id: to give it the focus from outside, and to tell it from another log on screen.
@@ -49,10 +50,17 @@ export function LogView({ id = "logs", lines, empty, title, note, right, source,
     // Kept in a ref too: the release of the button may come before the last drag is drawn.
     const [selection, setSelectionState] = useState(null)
     const selectionRef = useRef(null)
+    const holder = `log:${useId()}`
     const setSelection = (next) => {
         selectionRef.current = next
         setSelectionState(next)
+        holdSelection(holder, Boolean(next))
     }
+    // Where the drag over the lines started, whether it moved, and whether it started on the
+    // selection, which a click copies.
+    const anchorRef = useRef(null)
+    const movedRef = useRef(false)
+    const copyingRef = useRef(false)
     const viewport = useBoxMetrics(viewportRef)
 
     const height = viewport.height
@@ -67,6 +75,12 @@ export function LogView({ id = "logs", lines, empty, title, note, right, source,
         setOffset(0)
         setSelection(null)
     }, [source])
+
+    useEffect(() => {
+        if (inert) setSelection(null)
+    }, [inert])
+
+    useEffect(() => () => holdSelection(holder, false), [])
 
     const scrollTo = (next) => {
         const clamped = Math.max(0, Math.min(maxOffset, Math.round(next)))
@@ -109,31 +123,42 @@ export function LogView({ id = "logs", lines, empty, title, note, right, source,
             setDragging(false)
             if (selectingRef.current) {
                 selectingRef.current = false
-                const text = selectionRef.current && selectedText(lines, selectionRef.current)
-                if (text) {
-                    const count = text.split("\n").length
-                    copyToClipboard(text, `Copied ${count} line${count === 1 ? "" : "s"}`)
-                } else setSelection(null)
+                const text = selectionRef.current ? selectedText(lines, selectionRef.current) : ""
+                if (movedRef.current) {
+                    if (!text) setSelection(null)
+                } else if (copyingRef.current) {
+                    if (text) {
+                        const count = text.split("\n").length
+                        copyToClipboard(text, `Copied ${count} line${count === 1 ? "" : "s"}`)
+                    }
+                    setSelection(null)
+                }
             }
             return
         }
         if (event.type === "drag") {
             if (draggingRef.current) scrollToPointer(event.y)
-            else if (selectingRef.current && selectionRef.current) setSelection({ ...selectionRef.current, head: textAt(event) })
+            else if (selectingRef.current) {
+                movedRef.current = true
+                setSelection({ anchor: anchorRef.current, head: textAt(event) })
+            }
             return
         }
         if (event.type === "down" && event.button === "left") {
-            setSelection(null)
+            const at = lines.length > 0 && isInside(viewportRef, event) ? textAt(event) : null
+            const copying = Boolean(at && selectionRef.current && covers(selectionRef.current, at))
+            if (!copying) setSelection(null)
             if (!isInside(bodyRef, event)) return
             focus(id)
             if (maxOffset > 0 && isInside(scrollbarRef, event)) {
                 draggingRef.current = true
                 setDragging(true)
                 scrollToPointer(event.y)
-            } else if (lines.length > 0 && isInside(viewportRef, event)) {
-                const at = textAt(event)
+            } else if (at) {
                 selectingRef.current = true
-                setSelection({ anchor: at, head: at })
+                movedRef.current = false
+                copyingRef.current = copying
+                anchorRef.current = at
             }
             return
         }
@@ -227,6 +252,12 @@ function rangeOf(selection, index) {
     if (start.line === end.line && start.column === end.column) return null
     if (index < start.line || index > end.line) return null
     return [index === start.line ? start.column : 0, index === end.line ? end.column + 1 : Infinity]
+}
+
+// Whether the selection covers a point of the text, { line, column }.
+function covers(selection, { line, column }) {
+    const range = rangeOf(selection, line)
+    return Boolean(range) && column >= range[0] && column < range[1]
 }
 
 // The text the selection covers, without colours, a line each, without the spaces at their ends.

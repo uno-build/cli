@@ -67,7 +67,8 @@ function Mark({ command, fresh = false, bar = false }) {
 
 // The bar at the bottom of the TUI, between two lines: the command that goes on, as it was run (see
 // shownCommand), with its mark, cut at the end where it does not fit, and on the right Copied, in
-// green, for a moment, when anything in the TUI copies (see clipboard.js), how many others run, how
+// green, for a moment, when anything in the TUI copies (see clipboard.js), or else, while something
+// is selected, that a click on it copies it, how many others run, how
 // long it has run or how it ended, and ↑ Logs, which opens the panel, or ↓ Close, which closes it,
 // once open. Its background is raised, like that of the panel. A click anywhere
 // on it opens or closes it, and so do Enter and Space with the focus, which it takes with Tab,
@@ -85,11 +86,16 @@ export function CommandBar({ open, onToggle, inert = false }) {
     const [hovered, setHovered] = useState(false)
     const [, setTick] = useState(0)
     const [copied, setCopied] = useState(null)
+    const [selecting, setSelecting] = useState(false)
 
     useEffect(() => {
         const hear = (said) => setCopied({ said })
         copies.on("copy", hear)
-        return () => copies.off("copy", hear)
+        copies.on("selection", setSelecting)
+        return () => {
+            copies.off("copy", hear)
+            copies.off("selection", setSelecting)
+        }
     }, [])
 
     useEffect(() => {
@@ -141,7 +147,11 @@ export function CommandBar({ open, onToggle, inert = false }) {
                     </Box>
                 </Box>
                 <Box flexShrink={0} gap={2}>
-                    {copied && <Text color={theme.status.success}>{copied.said}</Text>}
+                    {copied ? (
+                        <Text color={theme.status.success}>{copied.said}</Text>
+                    ) : (
+                        selecting && <Text color={theme.text.secondary}>Click the selection to copy</Text>
+                    )}
                     {others > 0 && <Text color={theme.highlight}>+{others} running</Text>}
                     {status && <Text color={status.color}>{status.text}</Text>}
                     <Text

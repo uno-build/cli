@@ -109,7 +109,8 @@ export function Button({
         const inside = isInside(ref, event)
         if (event.type === "move" || event.type === "drag") setHovered(inside)
 
-        if (event.type === "down" && event.button === "left" && inside) {
+        // Not when the click is on what is selected, which copies it (see Selectable).
+        if (event.type === "down" && event.button === "left" && inside && !event.consumed) {
             pressedRef.current = true
             setPressed(true)
             if (focusable) focus(id)

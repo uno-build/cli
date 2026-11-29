@@ -105,7 +105,7 @@ export function DeviceList({ targets, selected, onSelect, onStop, onStart, inert
         if (event.type === "move") {
             const key = at(event)
             if (key !== hovered) setHovered(key)
-        } else if (event.type === "down" && event.button === "left") {
+        } else if (event.type === "down" && event.button === "left" && !event.consumed) {
             const key = at(event)
             if (key === null) return
             onSelect(key)

@@ -1,15 +1,17 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react"
-import { Box, Text, measureElement, useBoxMetrics } from "ink"
-import { copyToClipboard } from "../clipboard.js"
+import { Box, Text, measureElement, useBoxMetrics, useInput } from "ink"
+import { copyToClipboard, holdSelection } from "../clipboard.js"
 import { useMouse } from "../mouse.js"
 import { palette } from "../theme.js"
 
 // What the mouse selects, as a terminal would, which it cannot while the TUI takes the mouse: one
 // selection for every Selectable and SelectableCell on screen, which a drag makes that starts on one
-// of them, on the brand colour, and copies when the button is released, which the bar at the bottom
-// says (see clipboard.js). A click lets it go. What is not content, like the header, the tabs, the
-// bar at the bottom or the buttons, is not one of them, and neither are the lines of a log, which
-// select apart (see LogView), since they go on past what is in view.
+// of them, on the brand colour. A click on it copies it and lets it go, which the bar at the bottom
+// says, as it says meanwhile how to copy it (see clipboard.js): the click is its own, and what it
+// falls on, like a link in a cell, does nothing (see useMouse, consumed). A click anywhere else, or
+// Esc, lets it go. What is not content, like the header, the tabs, the bar at the bottom or the
+// buttons, is not one of them, and neither are the lines of a log, which select apart, in the same
+// way (see LogView), since they go on past what is in view.
 //
 // The selection does not go past the SelectionGroup it started in, like a table, and nothing in an
 // inert group is selected, like a screen under the account or under a dialog. In a group, it goes
@@ -26,31 +28,66 @@ const Group = createContext({ id: "root", inert: false, grid: false })
 
 // At the root of what the TUI draws, under the MouseContext.
 export function SelectionProvider({ children }) {
-    // Every Selectable and SelectableCell on screen, by its id (see register).
+    // Every Selectable and SelectableCell on screen, by its id (see useRegister).
     const spans = useRef(new Map())
-    const [selection, setSelection] = useState(null)
+    // Kept in a ref too, for the events that come before it is drawn.
+    const [selection, setSelectionState] = useState(null)
+    const selectionRef = useRef(null)
+    // The drag the button went down for, until it is released: { group, grid, anchor, head, moved,
+    // copy }, copy being whether it went down on what is selected.
     const drag = useRef(null)
 
-    useMouse((event) => {
-        if (event.type === "down" && event.button === "left") {
-            setSelection(null)
-            const span = spanAt(spans.current, event)
-            drag.current = span && { group: span.group, grid: span.grid, anchor: event, head: event, moved: false }
-        } else if (event.type === "drag" && drag.current) {
-            drag.current = { ...drag.current, head: event, moved: true }
-            setSelection(areaOf(drag.current))
-        } else if (event.type === "up" && drag.current) {
-            const { moved } = drag.current
-            const area = areaOf(drag.current)
-            drag.current = null
-            if (!moved) return
-            const text = selectedText(spans.current, area)
-            if (text.trim()) copyToClipboard(text)
-            else setSelection(null)
-        }
+    const setSelection = (next) => {
+        selectionRef.current = next
+        setSelectionState(next)
+        holdSelection("screen", Boolean(next))
+    }
+
+    useEffect(() => () => holdSelection("screen", false), [])
+
+    useInput((_input, key) => {
+        if (key.escape && selectionRef.current) setSelection(null)
     })
 
-    const value = useMemo(() => ({ spans: spans.current, selection, clear: () => setSelection(null) }), [selection])
+    useMouse(
+        (event) => {
+            if (event.type === "down" && event.button === "left") {
+                const copy = Boolean(selectionRef.current && isSelectedAt(spans.current, selectionRef.current, event))
+                if (copy) event.consumed = true
+                else setSelection(null)
+                const span = spanAt(spans.current, event)
+                drag.current = span && { group: span.group, grid: span.grid, anchor: event, head: event, moved: false, copy }
+            } else if (event.type === "drag" && drag.current) {
+                drag.current = { ...drag.current, head: event, moved: true }
+                setSelection(areaOf(drag.current))
+            } else if (event.type === "up" && drag.current) {
+                const { moved, copy } = drag.current
+                drag.current = null
+                const text = selectionRef.current ? selectedText(spans.current, selectionRef.current) : ""
+                if (moved) {
+                    if (!text.trim()) setSelection(null)
+                } else if (copy) {
+                    if (text.trim()) copyToClipboard(text)
+                    setSelection(null)
+                }
+            }
+        },
+        { first: true },
+    )
+
+    // Lets the selection go once nothing of its group is on screen to show it, like when its tab
+    // closes or a dialog opens over it.
+    const forget = (group) => {
+        const current = selectionRef.current
+        if (!current || current.group !== group) return
+        for (const span of spans.current.values()) if (span.group === group && !span.inert) return
+        setSelection(null)
+    }
+
+    const value = useMemo(
+        () => ({ spans: spans.current, selection, clear: () => setSelection(null), forget }),
+        [selection],
+    )
     return <Selection.Provider value={value}>{children}</Selection.Provider>
 }
 
@@ -137,7 +174,19 @@ function useRegister(span, inert) {
     const id = useId()
     const off = inert || group.inert
     context?.spans.set(id, { ...span, group: group.id, grid: group.grid, inert: off })
-    useEffect(() => () => context?.spans.delete(id), [context?.spans])
+    // forget changes with the selection, which these effects must not follow.
+    const forget = useRef(null)
+    forget.current = context?.forget
+    useEffect(() => {
+        if (off) forget.current?.(group.id)
+    }, [off])
+    useEffect(
+        () => () => {
+            context?.spans.delete(id)
+            forget.current?.(group.id)
+        },
+        [context?.spans],
+    )
     return !off && context?.selection?.group === group.id ? context.selection : null
 }
 
@@ -244,6 +293,24 @@ function piecesOf(pieces, row, range) {
 function placesOf(span) {
     if (span.kind === "cell") return span.ref.current ? [{ node: span.ref.current }] : []
     return span.rows.flatMap((row, index) => (span.nodes.has(index) ? [{ node: span.nodes.get(index), row }] : []))
+}
+
+// Whether the pointer is on what the selection covers: on the characters of a row it covers, or on
+// a cell it covers.
+function isSelectedAt(spans, area, { x, y }) {
+    for (const span of spans.values()) {
+        if (span.inert || span.group !== area.group) continue
+        for (const { node, row } of placesOf(span)) {
+            const place = placeOf(node)
+            if (y < place.y || y >= place.y + place.height) continue
+            const cut = row && row.end - row.start > place.width
+            const columns = coverOf(area, place, span.wide)
+            if (!columns) continue
+            const [from, to] = !row || cut || area.grid ? [0, place.width] : columns
+            if (x >= place.x + from && x < place.x + to) return true
+        }
+    }
+    return false
 }
 
 // The span whose text or box is under the pointer, or null.

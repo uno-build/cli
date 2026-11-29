@@ -94,9 +94,12 @@ export function createMouseInput({ stdin = process.stdin, stdout = process.stdou
 
 export const MouseContext = createContext(null)
 
-// Calls `handler` with every mouse event: { type, button, x, y, shift, meta, ctrl }.
+// Calls `handler` with every mouse event: { type, button, x, y, shift, meta, ctrl, consumed }.
 // type is down, up, drag, move, wheelUp or wheelDown; x and y are 0-based terminal cells.
-export function useMouse(handler) {
+// consumed: what heard it first took it, like a click on what is selected, which copies it (see
+// Selectable), and what it fell on, like a button, lets it be. first: it hears every event before
+// the handlers without it.
+export function useMouse(handler, { first = false } = {}) {
     const events = useContext(MouseContext)
     const handlerRef = useRef(handler)
     handlerRef.current = handler
@@ -104,7 +107,8 @@ export function useMouse(handler) {
     useEffect(() => {
         if (!events) return
         const listener = (event) => handlerRef.current(event)
-        events.on("mouse", listener)
+        if (first) events.prependListener("mouse", listener)
+        else events.on("mouse", listener)
         return () => events.off("mouse", listener)
     }, [events])
 }

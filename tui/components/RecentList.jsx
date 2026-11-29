@@ -81,7 +81,8 @@ export function RecentList({ projects, rows = projects.length, onOpen, onRemove,
             const next = at(event)
             if (next?.path !== hovered?.path || next?.remove !== hovered?.remove) setHovered(next)
         } else if (event.type === "down" && event.button === "left") {
-            pressed.current = at(event)
+            // Not on what is selected, which the click copies (see Selectable).
+            pressed.current = event.consumed ? null : at(event)
         } else if (event.type === "up" && pressed.current) {
             const target = at(event)
             const down = pressed.current
