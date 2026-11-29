@@ -171,12 +171,10 @@ const confirmArgs = (description, danger) => ({
 
 // The question of exporting a credential: the folder its copy goes to, the one of the downloads of the
 // system by default (see downloadsFolder), which may be dropped onto the terminal or chosen in a window
-// of the system, with what it writes there in yellow when it is a secret (see uno credentials --action export).
-const exportArgs = (warning) => ({
-    dir: { ...CREDENTIALS_ARGS.dir, when: undefined, default: tildePath(downloadsFolder()), warning },
+// of the system (see uno credentials --action export).
+const exportArgs = () => ({
+    dir: { ...CREDENTIALS_ARGS.dir, when: undefined, default: tildePath(downloadsFolder()) },
 })
-// What exporting a credential that has a password says: it goes next to it.
-const PASSWORD_NEXT_TO_IT = 'Its password goes next to it, in a .password file: with both, anyone signs as you.'
 
 // The questions of importing a keystore: the file, which may be dropped onto the terminal, and its
 // password, asked only when the .password file next to it, if any, does not open it, and checked as
@@ -639,7 +637,7 @@ function AndroidKeys({ dir, inert, onModal }) {
             )}
             {dialog?.export && (
                 <QuestionsDialog
-                    ARGS={exportArgs(PASSWORD_NEXT_TO_IT)}
+                    ARGS={exportArgs()}
                     title="Export keystore"
                     note={dialog.export.name}
                     onSubmit={({ dir }) =>
@@ -815,7 +813,7 @@ function Certificates({ inert, onModal }) {
             )}
             {dialog?.export && (
                 <QuestionsDialog
-                    ARGS={exportArgs(PASSWORD_NEXT_TO_IT)}
+                    ARGS={exportArgs()}
                     title="Export certificate"
                     note={dialog.export.name}
                     onSubmit={({ dir }) =>
@@ -960,7 +958,7 @@ function ApiKeys({ inert, onModal }) {
             )}
             {dialog?.export && (
                 <QuestionsDialog
-                    ARGS={exportArgs('Anyone with the .p8 acts as your team in App Store Connect.')}
+                    ARGS={exportArgs()}
                     title="Export App Store Connect API key"
                     note={dialog.export.keyId}
                     onSubmit={({ dir }) =>
