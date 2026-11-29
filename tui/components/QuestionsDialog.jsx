@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Box, Text, useBoxMetrics, useInput, useWindowSize } from "ink"
 import { CommandError, check, toOptions } from "../../lib/args.js"
 import { relative, sep } from "node:path"
@@ -42,14 +42,14 @@ function optionsOf(arg, answers) {
 // back a question, or closes the dialog from the first one. onSubmit gets the answers.
 // title and note name the dialog and the command, like Run and uno run, in its first row: the
 // dialog is a box over the screen, like the menus of pine, with nothing in its line, raised over
-// it in the background of the panel of the logs (see Session.jsx), line and all.
+// it in the background of the panel of the logs (see Session.jsx), line and all. It is centred in
+// the window wherever it is used, like position: fixed: it is drawn at the root of what Ink draws
+// (see Fixed), so that no box around it moves it, nor cuts it with overflow="hidden".
 // prepare: what a question needs before it is asked, by its name, as { text, run }: run, async,
 // is called with the answers above it each time the dialog reaches it, with text and three dots
 // meanwhile.
 export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onCancel }) {
-    const { columns: windowColumns, rows: windowRows } = useWindowSize()
-    const columns = Math.max(0, windowColumns - SCREEN_MARGIN * 2)
-    const rows = Math.max(0, windowRows - SCREEN_MARGIN * 2)
+    const { columns, rows } = useWindowSize()
     const ref = useRef(null)
     const { height } = useBoxMetrics(ref)
     const [answers, setAnswers] = useState({})
@@ -107,83 +107,105 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
         setOrder([...order, step.name])
     }
 
-    const width = Math.max(0, Math.min(76, columns - 4))
+    const width = Math.max(0, Math.min(76, columns - SCREEN_MARGIN * 2 - 4))
     const failure = error ?? step.failed
     return (
-        <Box
-            ref={ref}
-            position="absolute"
-            width={width}
-            left={Math.max(0, Math.floor((columns - width) / 2))}
-            top={Math.max(0, Math.floor((rows - (height || 14)) / 2))}
-        >
-            <Frame
-                borderColor={theme.border.strong}
-                backgroundColor={theme.bg.raised}
-                lineBackground={theme.bg.raised}
-                flexGrow={1}
+        <Fixed>
+            <Box
+                ref={ref}
+                position="absolute"
+                width={width}
+                left={Math.max(0, Math.floor((columns - width) / 2))}
+                top={Math.max(0, Math.floor((rows - (height || 14)) / 2))}
             >
-                <Box flexDirection="column" paddingX={2} paddingY={1} gap={1}>
-                    <Box justifyContent="space-between" gap={2}>
-                        <Text color={theme.text.primary} bold>
-                            {title}
-                        </Text>
-                        <Text color={theme.text.tertiary}>{note}</Text>
-                    </Box>
+                <Frame
+                    borderColor={theme.border.strong}
+                    backgroundColor={theme.bg.raised}
+                    lineBackground={theme.bg.raised}
+                    flexGrow={1}
+                >
+                    <Box flexDirection="column" paddingX={2} paddingY={1} gap={1}>
+                        <Box justifyContent="space-between" gap={2}>
+                            <Text color={theme.text.primary} bold>
+                                {title}
+                            </Text>
+                            <Text color={theme.text.tertiary}>{note}</Text>
+                        </Box>
 
-                    {order.map((name) => (
-                        <Answered key={name} ARGS={ARGS} gutter={gutter} name={name} answers={step.all ?? answers} />
-                    ))}
+                        {order.map((name) => (
+                            <Answered key={name} ARGS={ARGS} gutter={gutter} name={name} answers={step.all ?? answers} />
+                        ))}
 
-                    {failure ? (
-                        <Text color={theme.status.danger}>{failure}</Text>
-                    ) : step.done ? null : (
-                        <Question ARGS={ARGS} gutter={gutter} name={step.name} placeholder={step.initial ? undefined : step.placeholder} answers={step.all}>
-                            {step.preparing ? (
-                                <Dots text={step.preparing} />
-                            ) : step.options ? (
-                                <Select key={step.name} options={step.options} initial={step.initial} onChoose={answer} />
-                            ) : (
-                                <TextInput
-                                    key={step.name}
-                                    initial={step.initial}
-                                    clean={ARGS[step.name].path ? droppedPath : ARGS[step.name].secret ? (text) => text : undefined}
-                                    secret={ARGS[step.name].secret}
-                                    browse={ARGS[step.name].path && canPickFile() ? resolveValue(ARGS[step.name].description, step.all) : null}
-                                    folder={Boolean(ARGS[step.name].folder)}
-                                    validate={(value) => check(step.name, ARGS[step.name], value, step.all)}
-                                    onSubmit={answer}
-                                />
+                        {failure ? (
+                            <Text color={theme.status.danger}>{failure}</Text>
+                        ) : step.done ? null : (
+                            <Question ARGS={ARGS} gutter={gutter} name={step.name} placeholder={step.initial ? undefined : step.placeholder} answers={step.all}>
+                                {step.preparing ? (
+                                    <Dots text={step.preparing} />
+                                ) : step.options ? (
+                                    <Select key={step.name} options={step.options} initial={step.initial} onChoose={answer} />
+                                ) : (
+                                    <TextInput
+                                        key={step.name}
+                                        initial={step.initial}
+                                        clean={ARGS[step.name].path ? droppedPath : ARGS[step.name].secret ? (text) => text : undefined}
+                                        secret={ARGS[step.name].secret}
+                                        browse={ARGS[step.name].path && canPickFile() ? resolveValue(ARGS[step.name].description, step.all) : null}
+                                        folder={Boolean(ARGS[step.name].folder)}
+                                        validate={(value) => check(step.name, ARGS[step.name], value, step.all)}
+                                        onSubmit={answer}
+                                    />
+                                )}
+                            </Question>
+                        )}
+
+                        <Text color={theme.text.tertiary}>
+                            {!failure && step.options && (
+                                <>
+                                    <Text color={theme.text.secondary}>Enter</Text> choose ·{" "}
+                                </>
                             )}
-                        </Question>
-                    )}
+                            {!failure && step.text && (
+                                <>
+                                    <Text color={theme.text.secondary}>Enter</Text> accept ·{" "}
+                                    {step.initial && (
+                                        <>
+                                            <Text color={theme.text.secondary}>Tab</Text> edit the default ·{" "}
+                                        </>
+                                    )}
+                                    {ARGS[step.name].path && canPickFile() && (
+                                        <>
+                                            <Text color={theme.text.secondary}>Ctrl+O</Text> browse ·{" "}
+                                        </>
+                                    )}
+                                </>
+                            )}
+                            <Text color={theme.text.secondary}>Esc</Text> {order.length === 0 ? "close" : "back"}
+                        </Text>
+                    </Box>
+                </Frame>
+            </Box>
+        </Fixed>
+    )
+}
 
-                    <Text color={theme.text.tertiary}>
-                        {!failure && step.options && (
-                            <>
-                                <Text color={theme.text.secondary}>Enter</Text> choose ·{" "}
-                            </>
-                        )}
-                        {!failure && step.text && (
-                            <>
-                                <Text color={theme.text.secondary}>Enter</Text> accept ·{" "}
-                                {step.initial && (
-                                    <>
-                                        <Text color={theme.text.secondary}>Tab</Text> edit the default ·{" "}
-                                    </>
-                                )}
-                                {ARGS[step.name].path && canPickFile() && (
-                                    <>
-                                        <Text color={theme.text.secondary}>Ctrl+O</Text> browse ·{" "}
-                                    </>
-                                )}
-                            </>
-                        )}
-                        <Text color={theme.text.secondary}>Esc</Text> {order.length === 0 ? "close" : "back"}
-                    </Text>
-                </Box>
-            </Frame>
-        </Box>
+// What it is given, drawn at the root of what Ink draws instead of where it is, like position: fixed:
+// a box in it with position="absolute" is placed from the top left of the window, and no box around
+// where it is used cuts it, with overflow="hidden", nor goes over it. It is a portal of React into the
+// root node, which a box of no size where it is used finds, and it is drawn after the rest, on top.
+function Fixed({ children }) {
+    const anchor = useRef(null)
+    const [root, setRoot] = useState(null)
+    useLayoutEffect(() => {
+        let node = anchor.current
+        while (node && node.nodeName !== "ink-root") node = node.parentNode
+        setRoot(node ?? null)
+    }, [])
+    return (
+        <>
+            <Box ref={anchor} position="absolute" width={0} height={0} />
+            {root && { $$typeof: Symbol.for("react.portal"), key: null, children, containerInfo: root, implementation: null }}
+        </>
     )
 }
 

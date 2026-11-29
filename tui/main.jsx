@@ -42,7 +42,12 @@ import { Tab, Tabs } from './components/Tab.jsx'
 import { FocusVisibility } from './focus.js'
 import { MouseContext, createMouseInput } from './mouse.js'
 import { toOptions } from '../lib/args.js'
-import { IOS_DISTRIBUTIONS, savedCertificates, savedKeystore, savedProfile } from '../lib/credentials.js'
+import {
+    IOS_DISTRIBUTIONS,
+    savedCertificates,
+    savedKeystore,
+    savedProfile,
+} from '../lib/credentials.js'
 import { DISTRIBUTIONS, IDENTITY_KINDS } from '../lib/apple.js'
 import {
     forgetRecent,
@@ -71,7 +76,9 @@ const countText = ({ apps, builds, uploads }) => {
         builds && `${builds} build${builds === 1 ? '' : 's'}`,
         uploads && `${uploads} upload${uploads === 1 ? '' : 's'}`,
     ].filter(Boolean)
-    return words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words.join('')
+    return words.length > 1
+        ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`
+        : words.join('')
 }
 
 // What the questions of uno run need before they are asked: the devices of the platform, looked up
@@ -379,7 +386,12 @@ function iosSigningOptions(options, distribution) {
     return options.flatMap((option) => {
         if (option.value !== 'managed') return [option]
         if (profile)
-            return [{ ...option, hint: `(the ${name} profile, expires ${profile.expires.slice(0, 10)})` }]
+            return [
+                {
+                    ...option,
+                    hint: `(the ${name} profile, expires ${profile.expires.slice(0, 10)})`,
+                },
+            ]
         if (!id) return [{ ...option, hint: '(the project has no id in uno.config.json)' }]
         const kind = IDENTITY_KINDS[DISTRIBUTIONS[distribution].identity].name
         return [
@@ -415,7 +427,17 @@ function askApple() {
     appleSays = new Map()
     asking =
         id && IOS_DISTRIBUTIONS.some((distribution) => savedProfile(id, distribution))
-            ? runUno(['credentials', '--platform', 'ios', '--type', 'profile', '--action', 'list', '--project', id])
+            ? runUno([
+                  'credentials',
+                  '--platform',
+                  'ios',
+                  '--type',
+                  'profile',
+                  '--action',
+                  'list',
+                  '--project',
+                  id,
+              ])
                   .then(({ data }) => {
                       appleSays = new Map(data.profiles.map((profile) => [profile.id, profile]))
                   })
@@ -427,7 +449,10 @@ const BUILD_PREPARE = {
         text: 'Asking Apple about the profiles',
         run: ({ platform }) =>
             platform === 'ios'
-                ? Promise.race([asking, new Promise((resolve) => setTimeout(resolve, ASK_APPLE_FOR))])
+                ? Promise.race([
+                      asking,
+                      new Promise((resolve) => setTimeout(resolve, ASK_APPLE_FOR)),
+                  ])
                 : Promise.resolve(),
     },
 }
@@ -456,9 +481,13 @@ function profileProblem(distribution) {
 // Apple, or else the start of its SHA-1.
 function certificateOptions(args) {
     const kind = DISTRIBUTIONS[args.distribution]?.identity
-    const profile = args.profile || args.signing === 'create' ? undefined : projectProfile(args.distribution)
+    const profile =
+        args.profile || args.signing === 'create' ? undefined : projectProfile(args.distribution)
     return savedCertificates()
-        .filter((certificate) => certificate.kind === kind && new Date(certificate.expires) > new Date())
+        .filter(
+            (certificate) =>
+                certificate.kind === kind && new Date(certificate.expires) > new Date(),
+        )
         .filter((certificate) => !profile || profile.certificates.includes(certificate.sha1))
         .map((certificate) => ({
             value: certificate.id,
@@ -562,7 +591,13 @@ function App() {
     const logsHeight = panelHeight(height, screenHeight)
 
     return (
-        <Box width={columns} height={rows} padding={SCREEN_MARGIN} paddingBottom={0} backgroundColor={theme.bg.page}>
+        <Box
+            width={columns}
+            height={rows}
+            padding={SCREEN_MARGIN}
+            paddingBottom={0}
+            backgroundColor={theme.bg.page}
+        >
             <Box width={width} height={height} flexDirection="column" overflow="hidden">
                 <FocusVisibility />
                 <Box width={width} height={screenHeight} flexShrink={0} flexDirection="column">
@@ -890,7 +925,16 @@ function NoProjectScreen({
 // which it uploads (see SubmitTable), whose logs open in the panel of the session. onLogs(id): opens
 // that panel on a command. onAccount: opens the screen of the account, which Submit opens too for a
 // team key.
-function ProjectScreen({ dir, width: columns, height: rows, quitting, covered, onAccount, onModal, onLogs }) {
+function ProjectScreen({
+    dir,
+    width: columns,
+    height: rows,
+    quitting,
+    covered,
+    onAccount,
+    onModal,
+    onLogs,
+}) {
     const { focus } = useFocusManager()
     const runner = useMemo(() => new Runner(dir), [dir])
     const builder = useMemo(() => new Runner(dir), [dir])
@@ -1142,7 +1186,7 @@ function AccountScreen({ dir, width: columns, height: rows, quitting, covered, o
                     ) : (
                         <Button
                             id="account-close"
-                            label="[×] Close"
+                            label="× Close"
                             variant="link"
                             inert={inert}
                             onPress={onClose}
