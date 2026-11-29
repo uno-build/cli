@@ -153,12 +153,11 @@ export function Selectable({ lines, wrap = "truncate", align = "left", inert = f
 // Something the selection takes whole, like a cell of a table or a link, with the brand colour behind
 // it while it is selected: a Box, which the rest goes to, around what it shows.
 // value: what it copies, its whole text even when it shows cut; nothing when null or empty.
-// wide: in a grid, it is under every column, like the second row of an item of a JobList, and any
-// rectangle over its rows takes it. inert: it is not selected.
-export function SelectableCell({ value, wide = false, inert = false, children, ...box }) {
+// inert: it is not selected.
+export function SelectableCell({ value, inert = false, children, ...box }) {
     const ref = useRef(null)
-    const selection = useRegister({ kind: "cell", value, wide, ref }, inert)
-    const selected = Boolean(selection && ref.current && coverOf(selection, placeOf(ref.current), wide))
+    const selection = useRegister({ kind: "cell", value, ref }, inert)
+    const selected = Boolean(selection && ref.current && coverOf(selection, placeOf(ref.current)))
     return (
         <Box ref={ref} backgroundColor={selected ? SELECTION : undefined} {...box}>
             {children}
@@ -242,12 +241,12 @@ function placeOf(node) {
 }
 
 // The columns of a place that the selection covers, [from, to), or null. In a grid, all of them, of
-// what has a row in the rectangle and a column in it, or is wide. Else those that are read between
-// its points: all of them on the rows between.
-function coverOf(area, place, wide = false) {
+// what has a row and a column in the rectangle. Else those that are read between its points: all of
+// them on the rows between.
+function coverOf(area, place) {
     if (place.y + place.height - 1 < area.start.y || place.y > area.end.y) return null
     if (area.grid) {
-        if (!wide && (place.x + place.width - 1 < area.left || place.x > area.right)) return null
+        if (place.x + place.width - 1 < area.left || place.x > area.right) return null
         return [0, place.width]
     }
     const clamp = (value) => Math.max(0, Math.min(place.width, value))
@@ -304,7 +303,7 @@ function isSelectedAt(spans, area, { x, y }) {
             const place = placeOf(node)
             if (y < place.y || y >= place.y + place.height) continue
             const cut = row && row.end - row.start > place.width
-            const columns = coverOf(area, place, span.wide)
+            const columns = coverOf(area, place)
             if (!columns) continue
             const [from, to] = !row || cut || area.grid ? [0, place.width] : columns
             if (x >= place.x + from && x < place.x + to) return true
@@ -334,7 +333,7 @@ function selectedText(spans, area) {
         if (span.kind === "cell") {
             const node = span.ref.current
             const place = node && placeOf(node)
-            if (!place || !span.value || !coverOf(area, place, span.wide)) continue
+            if (!place || !span.value || !coverOf(area, place)) continue
             parts.push({ x: place.x, y: place.y, end: { x: place.x + place.width, y: place.y + place.height - 1 }, text: String(span.value) })
             continue
         }

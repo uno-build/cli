@@ -21,8 +21,9 @@ import { SelectableCell, SelectionGroup } from "./Selectable.jsx"
 // { text, color, bold }, or { node } to show something else, and value, what it copies when it is
 // not its text. The last cell of the header takes what the others leave.
 //
-// Mouse: a drag over the cells selects them, like a spreadsheet does, and so the headers of the groups
-// and what they say without rows, whole even when they show cut (see Selectable, a grid).
+// Mouse: a drag over the cells selects them, like a spreadsheet does, and so the titles of the
+// columns, the headers of the groups and what they say without rows, whole even when they show cut
+// (see Selectable, a grid).
 // inert: the buttons take no clicks, and nothing is selected.
 export function Table({ columns, groups, footer, inert }) {
     return (
@@ -31,9 +32,7 @@ export function Table({ columns, groups, footer, inert }) {
                 <Box height={1}>
                     {columns.map((column, index) => (
                         <Cell key={column.title} column={column} shrinks={index === columns.length - 1}>
-                            <Text color={theme.text.tertiary} wrap="truncate-end">
-                                {column.title.toUpperCase()}
-                            </Text>
+                            <Content cell={{ text: column.title.toUpperCase(), color: theme.text.tertiary }} />
                         </Cell>
                     ))}
                 </Box>

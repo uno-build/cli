@@ -38,7 +38,13 @@ import { QuestionsDialog } from './components/QuestionsDialog.jsx'
 import { RecentList, recentListFits, recentListHeight } from './components/RecentList.jsx'
 import { Selectable, SelectionGroup, SelectionProvider } from './components/Selectable.jsx'
 import { Rule, VerticalRule } from './components/Rule.jsx'
-import { BAR_ROWS, CommandBar, SessionPanel, panelHeight } from './components/Session.jsx'
+import {
+    BAR_ROWS,
+    CommandBar,
+    SelectionToast,
+    SessionPanel,
+    panelHeight,
+} from './components/Session.jsx'
 import { Tab, Tabs } from './components/Tab.jsx'
 import { FocusVisibility } from './focus.js'
 import { MouseContext, createMouseInput } from './mouse.js'
@@ -671,6 +677,11 @@ function App() {
                         onClose={() => setLogs(null)}
                     />
                 )}
+                {/* Over the bar, or over the panel while it is open, over everything. */}
+                <SelectionToast
+                    top={Math.max(0, screenHeight - (logs ? logsHeight : 0) - 1)}
+                    width={width}
+                />
             </Box>
         </Box>
     )

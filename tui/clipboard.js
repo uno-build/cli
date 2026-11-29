@@ -2,19 +2,24 @@
 // escape code that asks the terminal itself to copy, which most terminals understand. Each copy is
 // said by the bar at the bottom of the TUI, whatever copied it (see CommandBar), which hears copies,
 // and so is that something is selected, to say how to copy it (see holdSelection).
-// said: what the bar says, Copied unless told otherwise, like the lines of a log.
+// said: what it says, Copied for a line, or Copied 3 lines for more, unless told otherwise.
 import { spawn } from "node:child_process"
 import { EventEmitter } from "node:events"
 
 export const copies = new EventEmitter()
 
-export function copyToClipboard(text, said = "Copied") {
+export function copyToClipboard(text, said = saidOf(text)) {
     if (process.platform === "darwin") {
         const child = spawn("pbcopy", [], { stdio: ["pipe", "ignore", "ignore"] })
         child.on("error", () => osc52(text))
         child.stdin.end(text)
     } else osc52(text)
     copies.emit("copy", said)
+}
+
+function saidOf(text) {
+    const lines = text.split("\n").length
+    return lines > 1 ? `Copied ${lines} lines` : "Copied"
 }
 
 // Who holds a selection not copied yet, like the screen or a log: copies emits "selection" with

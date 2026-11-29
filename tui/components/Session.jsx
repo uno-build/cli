@@ -13,6 +13,7 @@ import { Button } from "./Button.jsx"
 import { Spinner } from "./DeviceList.jsx"
 import { LogView } from "./LogView.jsx"
 import { Rule, VerticalRule } from "./Rule.jsx"
+import { Selectable } from "./Selectable.jsx"
 
 // The rows of the bar: the command between two lines, the last of which takes the margin of the
 // screen, at the bottom of the window.
@@ -66,9 +67,8 @@ function Mark({ command, fresh = false, bar = false }) {
 }
 
 // The bar at the bottom of the TUI, between two lines: the command that goes on, as it was run (see
-// shownCommand), with its mark, cut at the end where it does not fit, and on the right Copied, in
-// green, for a moment, when anything in the TUI copies (see clipboard.js), or else, while something
-// is selected, that a click on it copies it, how many others run, how
+// shownCommand), with its mark, cut at the end where it does not fit, and on the right how many
+// others run, how
 // long it has run or how it ended, and ↑ Logs, which opens the panel, or ↓ Close, which closes it,
 // once open. Its background is raised, like that of the panel. A click anywhere
 // on it opens or closes it, and so do Enter and Space with the focus, which it takes with Tab,
@@ -85,24 +85,6 @@ export function CommandBar({ open, onToggle, inert = false }) {
     const pressedRef = useRef(false)
     const [hovered, setHovered] = useState(false)
     const [, setTick] = useState(0)
-    const [copied, setCopied] = useState(null)
-    const [selecting, setSelecting] = useState(false)
-
-    useEffect(() => {
-        const hear = (said) => setCopied({ said })
-        copies.on("copy", hear)
-        copies.on("selection", setSelecting)
-        return () => {
-            copies.off("copy", hear)
-            copies.off("selection", setSelecting)
-        }
-    }, [])
-
-    useEffect(() => {
-        if (!copied) return
-        const timer = setTimeout(() => setCopied(null), COPIED_FOR)
-        return () => clearTimeout(timer)
-    }, [copied])
 
     // It counts every second while the command runs.
     useEffect(() => {
@@ -147,11 +129,6 @@ export function CommandBar({ open, onToggle, inert = false }) {
                     </Box>
                 </Box>
                 <Box flexShrink={0} gap={2}>
-                    {copied ? (
-                        <Text color={theme.status.success}>{copied.said}</Text>
-                    ) : (
-                        selecting && <Text color={theme.text.secondary}>Click the selection to copy</Text>
-                    )}
                     {others > 0 && <Text color={theme.highlight}>+{others} running</Text>}
                     {status && <Text color={status.color}>{status.text}</Text>}
                     <Text
@@ -163,6 +140,42 @@ export function CommandBar({ open, onToggle, inert = false }) {
                 </Box>
             </Box>
             <Rule marginX={1} />
+        </Box>
+    )
+}
+
+// What the selection says, on a row of its own over the bar, or over the panel while it is open,
+// centred, over what is there, which it hides only while it shows: while something is selected,
+// that a click on it copies it, in grey, and once anything in the TUI copies, what it copied, in
+// green, for a moment (see clipboard.js), like a toast.
+// top: the row it goes on. width: of the screen, which it is centred in.
+export function SelectionToast({ top, width }) {
+    const [copied, setCopied] = useState(null)
+    const [selecting, setSelecting] = useState(false)
+
+    useEffect(() => {
+        const hear = (said) => setCopied({ said })
+        copies.on("copy", hear)
+        copies.on("selection", setSelecting)
+        return () => {
+            copies.off("copy", hear)
+            copies.off("selection", setSelecting)
+        }
+    }, [])
+
+    useEffect(() => {
+        if (!copied) return
+        const timer = setTimeout(() => setCopied(null), COPIED_FOR)
+        return () => clearTimeout(timer)
+    }, [copied])
+
+    const toast = copied
+        ? { text: `✔ ${copied.said}`, color: theme.status.success }
+        : selecting && { text: "Click the selection to copy", color: theme.text.secondary }
+    if (!toast) return null
+    return (
+        <Box position="absolute" top={top} left={0} width={width} height={1} justifyContent="center">
+            <Text color={toast.color}>{toast.text}</Text>
         </Box>
     )
 }
@@ -221,10 +234,16 @@ export function SessionPanel({ top, width, height, initial, onClose }) {
                     right={
                         current && (
                             <Box gap={2}>
-                                <Text color={status.color}>
-                                    {current.status === "running" ? "Running" : status.text}
-                                    <Text color={theme.text.tertiary}> · {clock(current.started)}</Text>
-                                </Text>
+                                <Selectable
+                                    lines={[
+                                        {
+                                            pieces: [
+                                                { text: current.status === "running" ? "Running" : status.text, color: status.color },
+                                                { text: ` · ${clock(current.started)}`, color: theme.text.tertiary },
+                                            ],
+                                        },
+                                    ]}
+                                />
                                 {current.status === "running" && (
                                     <Button id="session-stop" label="Stop" variant="tinted" onPress={() => current.stop()} />
                                 )}
@@ -244,7 +263,7 @@ export function SessionPanel({ top, width, height, initial, onClose }) {
 // its mark, when it started, and its summary, with its command in white (see summaryOf). The chosen
 // one has a lighter background than the panel, which takes the brand tint while the list has the
 // focus and a key was pressed (see focus.js), and the one under the pointer lightens less. A click chooses one, and so
-// do ↑ ↓ with the focus. The wheel scrolls it; it follows the end unless scrolled up.
+// do ↑ ↓ with the focus; a drag selects what they say (see Selectable). The wheel scrolls it; it follows the end unless scrolled up.
 function CommandList({ commands, selected, onSelect, width }) {
     const { isFocused } = useFocus({ id: "session-list", isActive: commands.length > 0 })
     const focusVisible = useFocusVisible()
@@ -288,7 +307,7 @@ function CommandList({ commands, selected, onSelect, width }) {
         if (event.type === "move") {
             const id = at(event)
             if (id !== hovered) setHovered(id)
-        } else if (event.type === "down" && event.button === "left") {
+        } else if (event.type === "down" && event.button === "left" && !event.consumed) {
             const id = at(event)
             if (id === null) return
             onSelect(id)
@@ -302,9 +321,7 @@ function CommandList({ commands, selected, onSelect, width }) {
     return (
         <Box width={width} flexShrink={0} flexDirection="column">
             <Box height={1} flexShrink={0} overflow="hidden">
-                <Text color={theme.text.primary} bold>
-                    Commands
-                </Text>
+                <Selectable lines={[{ text: "Commands", color: theme.text.primary, bold: true }]} />
             </Box>
             <Rule dashed={showsFocus} />
             <Box ref={viewportRef} flexGrow={1} flexBasis={0} flexDirection="column" overflow="hidden">
@@ -329,14 +346,18 @@ function CommandList({ commands, selected, onSelect, width }) {
                             backgroundColor={background}
                         >
                             <Mark command={command} fresh={fresh} />
-                            <Text color={theme.text.tertiary}>{clock(command.started)}</Text>
+                            <Selectable lines={[{ text: clock(command.started), color: theme.text.tertiary }]} flexShrink={0} />
                             <Box flexGrow={1} flexShrink={1} flexBasis={0} overflow="hidden">
-                                <Text wrap="truncate-end">
-                                    <Text color={theme.text.primary} bold={isSelected}>
-                                        {command.args[0]}
-                                    </Text>
-                                    <Text color={theme.text.secondary}> {summaryOf(command.args)}</Text>
-                                </Text>
+                                <Selectable
+                                    lines={[
+                                        {
+                                            pieces: [
+                                                { text: command.args[0], color: theme.text.primary, bold: isSelected },
+                                                { text: ` ${summaryOf(command.args)}`, color: theme.text.secondary },
+                                            ],
+                                        },
+                                    ]}
+                                />
                             </Box>
                         </Box>
                     )
@@ -351,11 +372,14 @@ function CommandList({ commands, selected, onSelect, width }) {
 function NothingRan() {
     return (
         <Box flexDirection="column" flexGrow={1} alignItems="center" justifyContent="center" gap={1}>
-            <Text color={theme.text.secondary}>Nothing has run yet</Text>
-            <Box flexDirection="column" alignItems="center">
-                <Text color={theme.text.tertiary}>Each command of uno the TUI runs</Text>
-                <Text color={theme.text.tertiary}>shows here, with its log</Text>
-            </Box>
+            <Selectable align="center" lines={[{ text: "Nothing has run yet", color: theme.text.secondary }]} />
+            <Selectable
+                align="center"
+                lines={[
+                    { text: "Each command of uno the TUI runs", color: theme.text.tertiary },
+                    { text: "shows here, with its log", color: theme.text.tertiary },
+                ]}
+            />
         </Box>
     )
 }

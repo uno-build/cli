@@ -46,9 +46,9 @@ function layoutOf(columns, drops, width) {
 // focus, Enter or Space press the action. The actions of the others take clicks only. With no items
 // it takes no focus. The wheel scrolls, and so do a click and a drag on the scrollbar on its right,
 // like that of a log (see LogView), which shows once they do not fit; a drag over the cells selects
-// them as in Table, like a spreadsheet (see Selectable, a grid). The second row of an item is one cell
-// under all the columns, which copies the whole path of the file it made. What empty says is selected
-// as any text.
+// them as in Table, like a spreadsheet (see Selectable, a grid). The second row of an item is a cell,
+// which copies the whole path of the file it made, and its size another. The titles of the columns
+// are selected too, and what empty says as any text.
 // columns: { name, title, width, right }, the first being the status; the one without a width takes
 // what the others leave, from its min to its max. drops: the names of the columns to leave out, in
 // order, when that one would have less than its min.
@@ -179,6 +179,7 @@ export function JobList({
                             layout={layout}
                             color={theme.text.tertiary}
                             cells={Object.fromEntries(columns.map((column) => [column.name, column.title]))}
+                            selectable
                         />
                     </Box>
                     <Box width={1} flexShrink={0} />
@@ -216,32 +217,28 @@ export function JobList({
                                         <Box height={1} paddingLeft={1 + MARK} paddingRight={1} overflow="hidden">
                                             <SelectableCell
                                                 value={row.second.file ?? row.second.text}
-                                                wide
                                                 flexShrink={1}
                                                 minWidth={0}
                                                 overflow="hidden"
-                                                gap={2}
                                             >
                                                 {row.second.path !== undefined ? (
-                                                    <>
-                                                        <PathLink
-                                                            label={row.second.path}
-                                                            file={row.second.file}
-                                                            focused={focusedOn(own.reveal)}
-                                                            inert={inert}
-                                                        />
-                                                        {row.second.size && (
-                                                            <Box flexShrink={0}>
-                                                                <Text color={theme.text.tertiary}>{row.second.size}</Text>
-                                                            </Box>
-                                                        )}
-                                                    </>
+                                                    <PathLink
+                                                        label={row.second.path}
+                                                        file={row.second.file}
+                                                        focused={focusedOn(own.reveal)}
+                                                        inert={inert}
+                                                    />
                                                 ) : (
                                                     <Text color={row.second.color} wrap="truncate-end">
                                                         {row.second.text}
                                                     </Text>
                                                 )}
                                             </SelectableCell>
+                                            {row.second.path !== undefined && row.second.size && (
+                                                <SelectableCell value={row.second.size} flexShrink={0} marginLeft={2}>
+                                                    <Text color={theme.text.tertiary}>{row.second.size}</Text>
+                                                </SelectableCell>
+                                            )}
                                             <Box flexGrow={1} minWidth={2} />
                                             <Box flexShrink={0} gap={2}>
                                                 {row.note && <Selectable lines={[{ text: row.note.text, color: row.note.color }]} />}
@@ -304,8 +301,8 @@ function Scrollbar({ height, top, fits, total, active }) {
 // the status on the left, and the rest on the right. The one without a width takes up to its max,
 // and loses its end with less room. bold: the names of the cells in bold. links: the actions of the
 // cells that are links to a web page, by their name, focused when focusedOn(action) says so.
-// selectable: for the rows of items, each cell is selected as wide as its text (see SelectableCell),
-// and copies it, but a dash.
+// selectable: each cell is selected as wide as its text (see SelectableCell), and copies it, but a
+// dash.
 function Columns({
     layout,
     mark = null,

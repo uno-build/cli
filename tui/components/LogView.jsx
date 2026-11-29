@@ -5,6 +5,7 @@ import { useFocusVisible } from "../focus.js"
 import { boxOf, isInside, useMouse } from "../mouse.js"
 import { palette, theme } from "../theme.js"
 import { Rule } from "./Rule.jsx"
+import { Selectable, SelectionGroup } from "./Selectable.jsx"
 
 const WHEEL_STEP = 3
 const SELECTION = palette.brand[800]
@@ -34,6 +35,8 @@ const KIND_COLORS = {
 // while the TUI takes the mouse. A click on the selection copies it and lets it go, which the bar at
 // the bottom says, as it says meanwhile how to copy it (see clipboard.js). Esc, a click anywhere
 // else, or a dialog over it let it go.
+// Its title, its note and `right` when it is a text are selected as the rest of the screen, and so is
+// what `empty` says, apart from what is next to it (see SelectionGroup).
 // When there are no lines, `empty` shows instead. inert: it takes no focus, keys nor clicks.
 // source: what it shows, like the key of a target; another one starts again at its end.
 // id: to give it the focus from outside, and to tell it from another log on screen.
@@ -127,10 +130,7 @@ export function LogView({ id = "logs", lines, empty, title, note, right, source,
                 if (movedRef.current) {
                     if (!text) setSelection(null)
                 } else if (copyingRef.current) {
-                    if (text) {
-                        const count = text.split("\n").length
-                        copyToClipboard(text, `Copied ${count} line${count === 1 ? "" : "s"}`)
-                    }
+                    if (text) copyToClipboard(text)
                     setSelection(null)
                 }
             }
@@ -168,38 +168,44 @@ export function LogView({ id = "logs", lines, empty, title, note, right, source,
     })
 
     return (
-        <Box flexDirection="column" {...box}>
-            <Box height={1} flexShrink={0} justifyContent="space-between" gap={2}>
-                <Box flexShrink={1} overflow="hidden">
-                    <Text wrap="truncate-end">
-                        <Text color={theme.text.primary} bold>
-                            {title}
-                        </Text>
-                        {note && <Text color={theme.text.tertiary}> · {note}</Text>}
-                    </Text>
-                </Box>
-                {right && (
-                    <Box flexShrink={0}>
-                        {typeof right === "string" ? <Text color={theme.text.tertiary}>{right}</Text> : right}
+        <SelectionGroup inert={inert}>
+            <Box flexDirection="column" {...box}>
+                <Box height={1} flexShrink={0} justifyContent="space-between" gap={2}>
+                    <Box flexShrink={1} overflow="hidden">
+                        <Selectable
+                            lines={[
+                                {
+                                    pieces: [
+                                        { text: title, color: theme.text.primary, bold: true },
+                                        note && { text: ` · ${note}`, color: theme.text.tertiary },
+                                    ],
+                                },
+                            ]}
+                        />
                     </Box>
-                )}
-            </Box>
-            <Rule dashed={isFocused && focusVisible} />
-            <Box ref={bodyRef} flexGrow={1} flexBasis={0} flexDirection="row" overflow="hidden">
-                <Box ref={viewportRef} flexGrow={1} flexDirection="column" overflow="hidden">
-                    {lines.length === 0
-                        ? empty
-                        : rows
-                              .slice(y, y + height)
-                              .map((row, i) => (
-                                  <LogLine key={y + i} line={lines[row.line]} row={row} range={rangeOf(selection, row.line)} />
-                              ))}
+                    {right && (
+                        <Box flexShrink={0}>
+                            {typeof right === "string" ? <Selectable lines={[{ text: right, color: theme.text.tertiary }]} /> : right}
+                        </Box>
+                    )}
                 </Box>
-                <Box ref={scrollbarRef} width={1} flexDirection="column">
-                    <Scrollbar height={height} offset={y} total={rows.length} active={dragging} />
+                <Rule dashed={isFocused && focusVisible} />
+                <Box ref={bodyRef} flexGrow={1} flexBasis={0} flexDirection="row" overflow="hidden">
+                    <Box ref={viewportRef} flexGrow={1} flexDirection="column" overflow="hidden">
+                        {lines.length === 0
+                            ? empty
+                            : rows
+                                  .slice(y, y + height)
+                                  .map((row, i) => (
+                                      <LogLine key={y + i} line={lines[row.line]} row={row} range={rangeOf(selection, row.line)} />
+                                  ))}
+                    </Box>
+                    <Box ref={scrollbarRef} width={1} flexDirection="column">
+                        <Scrollbar height={height} offset={y} total={rows.length} active={dragging} />
+                    </Box>
                 </Box>
             </Box>
-        </Box>
+        </SelectionGroup>
     )
 }
 
