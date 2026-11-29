@@ -9,8 +9,6 @@ import { PathLabel } from "./PathLabel.jsx"
 import { Rule } from "./Rule.jsx"
 
 const NOT_FOUND = "Not found: its folder is gone, or has no uno.config.json."
-// The columns the path keeps after the name of its project, which is cut to leave them.
-const MIN_PATH = 12
 
 // The rows of the list that are not projects: its title and a row under it.
 export const RECENT_TITLE_ROWS = 2
@@ -91,7 +89,7 @@ export function RecentList({ projects, rows = projects.length, onOpen, onRemove,
     return (
         <Box flexDirection="column" {...box}>
             <Box height={RECENT_TITLE_ROWS} flexShrink={0}>
-                <Text color={theme.text.primary} bold>
+                <Text color={theme.text.tertiary} bold>
                     Recent projects
                 </Text>
             </Box>
@@ -100,9 +98,9 @@ export function RecentList({ projects, rows = projects.length, onOpen, onRemove,
                     const isSelected = showsFocus && i === selected
                     const isHovered = hovered?.path === project.path
                     const name = project.name ?? basename(project.path)
-                    // What the path leaves on its row: ›, the name, × and their spaces.
-                    const nameWidth = Math.min(name.length, Math.max(1, width - 2 - 2 - MIN_PATH - 2))
-                    const pathWidth = Math.max(0, width - 2 - nameWidth - 2 - 2)
+                    const opened = project.found ? `Opened ${ago(project.opened)}` : NOT_FOUND
+                    // What the name leaves on its row: ›, when it was opened, × and their spaces.
+                    const nameWidth = Math.max(1, width - 2 - 2 - opened.length - 1 - 2)
                     return [
                         i > 0 && <Rule key={`rule-${project.path}`} />,
                         <Box
@@ -114,22 +112,20 @@ export function RecentList({ projects, rows = projects.length, onOpen, onRemove,
                         >
                             <Box gap={1}>
                                 <Text color={theme.brand.text}>{isSelected ? "›" : " "}</Text>
-                                <Box flexShrink={0} width={nameWidth}>
-                                    <Text color={project.found ? theme.text.primary : theme.text.disabled} bold wrap="truncate-end">
+                                <Box flexGrow={1} flexShrink={1} width={nameWidth}>
+                                    <Text color={project.found ? theme.highlight : theme.text.disabled} bold wrap="truncate-end">
                                         {name}
                                     </Text>
                                 </Box>
-                                <Box flexGrow={1} flexShrink={1} marginLeft={1}>
-                                    <PathLabel path={project.path} width={pathWidth} dim={!project.found} muted color={project.found ? theme.highlight : undefined} />
+                                <Box flexShrink={0}>
+                                    <Text color={project.found ? theme.text.tertiary : theme.status.warning}>{opened}</Text>
                                 </Box>
                                 <Box ref={place(removeRefs, project.path)} flexShrink={0}>
                                     <Text color={isHovered && hovered.remove ? theme.status.danger : theme.text.tertiary}>×</Text>
                                 </Box>
                             </Box>
                             <Box marginLeft={2}>
-                                <Text color={project.found ? theme.text.tertiary : theme.status.warning}>
-                                    {project.found ? `Opened ${ago(project.opened)}` : NOT_FOUND}
-                                </Text>
+                                <PathLabel path={project.path} width={Math.max(0, width - 2 - 1)} dim={!project.found} muted color={project.found ? theme.text.primary : undefined} />
                             </Box>
                         </Box>,
                     ]

@@ -697,7 +697,7 @@ function Header({ path, name, note, tab, onTab, onAccount, inert = false }) {
                     )}
                     {onTab && name && (
                         <Box flexShrink={0} width={nameWidth} marginRight={2}>
-                            <Text color={theme.text.primary} bold wrap="truncate-end">
+                            <Text color={theme.highlight} bold wrap="truncate-end">
                                 {name}
                             </Text>
                         </Box>
@@ -707,6 +707,7 @@ function Header({ path, name, note, tab, onTab, onAccount, inert = false }) {
                             path={path}
                             width={width - (name ? nameWidth + 2 : 0)}
                             muted={Boolean(name)}
+                            color={name ? theme.text.primary : undefined}
                         />
                     )}
                 </Box>
@@ -898,15 +899,15 @@ function NoProjectScreen({
                             flexShrink={0}
                         />
                     )}
-                    {/* Under the list, in line with the paths of its projects, after their ›. */}
+                    {/* Under the list, in line with the paths of its projects, after their ›, its label after the cell of its fill. */}
                     <Box
                         width={recentRows > 0 ? startWidth : undefined}
-                        paddingLeft={recentRows > 0 ? 2 : 0}
+                        paddingLeft={recentRows > 0 ? 1 : 0}
                     >
                         <Button
                             id="create"
                             label={CREATE_LABEL}
-                            variant="link"
+                            variant="tinted"
                             inert={inert}
                             onPress={() => setMode('dialog')}
                         />
