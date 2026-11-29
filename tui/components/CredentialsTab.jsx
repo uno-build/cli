@@ -83,13 +83,18 @@ const createCertificateArgs = (keys) => ({
     },
 })
 
+// The distributions a project has no profile of, among those the TUI offers (see
+// CREDENTIALS_ARGS.distribution): + Create and + Import show only while there is one, as a project
+// has one profile of each, which uno credentials never writes over.
+function freeDistributions(row) {
+    const taken = new Set((row.key?.profiles ?? []).map((profile) => profile.distribution))
+    return CREDENTIALS_ARGS.distribution.options.filter((option) => !taken.has(option.value))
+}
+
 // The distributions a profile can be created for in a project: those it has no profile of, and that
 // uno keeps a certificate for, of their kind (see profileCertificateOptions).
 function creatableDistributions(row) {
-    const taken = new Set((row.key?.profiles ?? []).map((profile) => profile.distribution))
-    return CREDENTIALS_ARGS.distribution.options.filter(
-        (option) => !taken.has(option.value) && profileCertificateOptions(option.value).length > 0,
-    )
+    return freeDistributions(row).filter((option) => profileCertificateOptions(option.value).length > 0)
 }
 
 // The questions of creating a provisioning profile: its distribution, among the ones given, and the
@@ -145,17 +150,17 @@ const retryApiKeyArgs = (given) => ({
         ...API_KEY_ARGS['key-id'],
         default: given['key-id'],
         ask: true,
-        warning: 'App Store Connect did not take the key: check its key id and the issuer id.',
+        danger: 'App Store Connect did not take the key: check its key id and the issuer id.',
     },
     'issuer-id': { ...API_KEY_ARGS['issuer-id'], default: given['issuer-id'] },
 })
 
 // What removing a credential asks first: it is gone for good.
-const confirmArgs = (description, warning) => ({
+const confirmArgs = (description, danger) => ({
     remove: {
         badge: 'confirm',
         description,
-        warning,
+        danger,
         options: [
             { value: 'cancel', label: 'Cancel' },
             { value: 'delete', label: 'Yes, delete it' },
@@ -166,7 +171,7 @@ const confirmArgs = (description, warning) => ({
 
 // The question of exporting a credential: the folder its copy goes to, the one of the downloads of the
 // system by default (see downloadsFolder), which may be dropped onto the terminal or chosen in a window
-// of the system, with what it writes there in red when it is a secret (see uno credentials --action export).
+// of the system, with what it writes there in yellow when it is a secret (see uno credentials --action export).
 const exportArgs = (warning) => ({
     dir: { ...CREDENTIALS_ARGS.dir, when: undefined, default: tildePath(downloadsFolder()), warning },
 })
@@ -1070,8 +1075,9 @@ function profileIdCell({ id, status }, inert) {
 // profileIdCell), and the id in Apple of the
 // certificate that signs with them, the one uno keeps, or else another they include, with No .p12,
 // or Revoked (see certificateIdCell);
-// or that it has none, or no id. + import, under them, asks a profile, whose distribution it says,
-// export asks where its copy goes, and remove asks first.
+// or that it has none, or no id. + create and + import, under them while it lacks the profile of a
+// distribution (see freeDistributions), and until one is removed once it has them all: + import asks
+// a profile, whose distribution it says; export asks where its copy goes, and remove asks first.
 function IosProfiles({ dir, inert, onModal }) {
     // The profiles as uno keeps them first, at once, and then with what Apple says of them.
     const { data, note, busy, message, setMessage, dialog, setDialog, act, exportTo } = useCredentials(
@@ -1089,8 +1095,7 @@ function IosProfiles({ dir, inert, onModal }) {
         const distributions = creatableDistributions(row)
         if (distributions.length > 0) return setDialog({ create: { row, distributions } })
         // The profiles it lacks, and the kinds of certificate they take, which uno keeps none of.
-        const taken = new Set((row.key?.profiles ?? []).map((profile) => profile.distribution))
-        const missing = CREDENTIALS_ARGS.distribution.options.filter((option) => !taken.has(option.value))
+        const missing = freeDistributions(row)
         const kinds = [...new Set(missing.map((option) => DISTRIBUTIONS[option.value].identity))]
         const list = (items) => items.join(' and ')
         setMessage({
@@ -1162,17 +1167,15 @@ function IosProfiles({ dir, inert, onModal }) {
                             }
                         }),
                         empty: !row.id && <NoId />,
-                        footer: row.id && (
+                        footer: row.id && freeDistributions(row).length > 0 && (
                             <>
-                                {(row.key?.profiles ?? []).length < CREDENTIALS_ARGS.distribution.options.length && (
-                                    <Button
-                                        id={`create-profile-${row.id}`}
-                                        label="+ Create"
-                                        variant="tinted"
-                                        inert={quiet}
-                                        onPress={() => create(row)}
-                                    />
-                                )}
+                                <Button
+                                    id={`create-profile-${row.id}`}
+                                    label="+ Create"
+                                    variant="tinted"
+                                    inert={quiet}
+                                    onPress={() => create(row)}
+                                />
                                 <Button
                                     id={`import-profile-${row.id}`}
                                     label="+ Import"

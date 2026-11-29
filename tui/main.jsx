@@ -347,7 +347,7 @@ const SIGNING_ARG = {
         })
     },
     // What is wrong with the profile of the project for iOS, in red, when it would not sign.
-    warning: (args) => (args.platform === 'ios' ? profileProblem(args.distribution) : undefined),
+    danger: (args) => (args.platform === 'ios' ? profileProblem(args.distribution) : undefined),
     default: (args, given) => {
         const way = BUILD_ARGS.signing.default(args, given)
         if (args.platform === 'ios') {

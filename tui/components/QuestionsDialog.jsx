@@ -201,11 +201,13 @@ function Badge({ ARGS, gutter, name, done }) {
 }
 
 // The placeholder is an example, shown only when the default is empty, like on the command line.
-// The question is a text, or a function of the answers above it that gives one. The warning of a
-// question, if any, goes under it in red, like what deleting something loses: a text, or a function
-// of the answers above it that gives one or nothing.
+// The question is a text, or a function of the answers above it that gives one. Under it go its
+// danger, if any, in red, like what deleting something loses, and its warning, in yellow, like a
+// secret that answering it writes out: each a text, or a function of the answers above it that
+// gives one or nothing.
 function Question({ ARGS, gutter, name, placeholder, answers, children }) {
     const arg = ARGS[name]
+    const danger = resolveValue(arg.danger, answers ?? {})
     const warning = resolveValue(arg.warning, answers ?? {})
     return (
         <Box flexDirection="column">
@@ -223,9 +225,14 @@ function Question({ ARGS, gutter, name, placeholder, answers, children }) {
                     </Text>
                 </Box>
             </Box>
+            {danger && (
+                <Box marginLeft={gutter + 4}>
+                    <Text color={theme.status.danger}>{danger}</Text>
+                </Box>
+            )}
             {warning && (
                 <Box marginLeft={gutter + 4}>
-                    <Text color={theme.status.danger}>{warning}</Text>
+                    <Text color={theme.status.warning}>{warning}</Text>
                 </Box>
             )}
             <Box marginLeft={gutter + 4}>{children}</Box>
