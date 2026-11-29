@@ -54,13 +54,16 @@ export async function listAndroid({ package: packageName, 'service-account': ser
 // Uploads an .aab to Google Play and releases it in a track, as upload.mjs does, with the key of serviceAccount, or
 // else the one kept, or with several, the first whose service account sees the app, which listing its releases says
 // before a long upload. Its result is the one of upload.mjs, with the email of the service account.
-export async function uploadAndroid({ file, package: packageName, track, status, 'service-account': serviceAccount }) {
+export async function uploadAndroid({ file, package: packageName, track, status, rollout, 'service-account': serviceAccount }) {
     const keys = keysOf(serviceAccount, 'uploads the .aab')
     const email = keys.length === 1 ? keys[0].email : (await listAndroid({ package: packageName })).serviceAccount
     const key = keys.find((one) => one.email === email)
     const uploaded = await forward(
         UPLOAD,
-        ['--key', key.file, '--package', packageName, '--aab', path.resolve(file), '--track', track, '--status', status],
+        [
+            ...['--key', key.file, '--package', packageName, '--aab', path.resolve(file), '--track', track],
+            ...['--status', status, ...(rollout === undefined ? [] : ['--rollout', rollout])],
+        ],
         { failure: 'The upload to Google Play failed.' },
     )
     return { ...uploaded, serviceAccount: key.email }

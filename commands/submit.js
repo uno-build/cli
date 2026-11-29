@@ -6,7 +6,8 @@
 // Usage: uno submit --platform ios [--action upload] [--file <App.ipa>] [--issuer-id <id>] [--wait]
 //        uno submit --platform ios --action list [--bundle-id <id>] [--issuer-id <id>]
 //        uno submit --platform android [--action upload] [--file <app>.aab] [--package <name>]
-//                   [--track internal|alpha|beta|production] [--status completed|draft] [--service-account <email>]
+//                   [--track internal|alpha|beta|production]
+//                   [--status completed|draft | --status inProgress --rollout <0-1>] [--service-account <email>]
 //        uno submit --platform android --action list [--package <name>] [--service-account <email>]
 //
 // The .ipa is, by default, the one uno build makes of the project of the folder for a device; it has to be signed for
@@ -21,9 +22,10 @@
 //
 // On Android, the .aab is, by default, the one uno build makes of the project, signed with its upload key, of an app
 // that Google Play has, made once in the Play Console with its first .aab uploaded there by hand, and with a version
-// code that the app does not have. It goes to --track, internal testing by default, as its release, for its users, or
-// with --status draft as a draft, which the Play Console sends, the only release that Google Play takes of an app never
-// published (see publish/android/upload.mjs).
+// code that the app does not have. It goes to --track, internal testing by default, as its release, for all of its
+// users; with --status inProgress, as a staged rollout, for the share of them of --rollout, like 0.1 for 10%, which the
+// Play Console raises, halts or completes; or with --status draft as a draft, which the Play Console sends, the only
+// release that Google Play takes of an app never published (see publish/android/upload.mjs).
 import { parseFlags, resolveArgs, run } from '../lib/args.js'
 import { ARGS } from './submit/args.mjs'
 import { listAndroid, uploadAndroid } from './submit/android.mjs'

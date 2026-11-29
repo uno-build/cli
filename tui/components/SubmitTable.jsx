@@ -379,7 +379,7 @@ function releaseRow(release) {
 // JobList) with STATUS, VERSION and BUILD, with no line under it.
 // On top, the build of the session that is pending on the platform (see pendingBuild): on iOS, one
 // for the App Store, which Submit uploads to App Store Connect, for TestFlight, with uno submit, and
-// on Android an AAB, which Submit uploads to the track of Google Play that it asks. Its first row has its mark and its status on the
+// on Android an AAB, which Submit uploads to internal testing in Google Play, for its testers. Its first row has its mark and its status on the
 // left, and its version and build number on the right; the second, its file, relative to the
 // project, as a link that shows it (see PathLink), with its size, or what it is doing, or why its
 // upload failed, in red, and on its right its actions (see actionsOf). Once uploaded, it is no

@@ -82,18 +82,35 @@ export const ARGS = defineArgs({
         default: 'internal',
         when: (args) => android(args) && args.action === 'upload',
     },
-    // What the release of the track is: completed, the default, for its users, or a draft, which the Play Console
-    // sends, as for an app never published, which Google Play takes only drafts of.
+    // What the release of the track is: completed, the default, for all of its users; inProgress, a staged rollout,
+    // for the share of them of rollout; or a draft, which the Play Console sends, as for an app never published, which
+    // Google Play takes only drafts of.
     status: {
         badge: 'status',
-        description: 'Release it, or leave it as a draft for the Play Console?',
+        description: 'Release it to everyone, roll it out to some, or leave it as a draft?',
         options: [
-            { value: 'completed', label: 'Release', hint: '(to the users of the track)' },
+            { value: 'completed', label: 'Release', hint: '(to all the users of the track)' },
+            { value: 'inProgress', label: 'Roll out', hint: '(to a share of them, which the Play Console raises)' },
             { value: 'draft', label: 'Draft', hint: '(sent from the Play Console)' },
         ],
         default: 'completed',
         ask: false,
         when: (args) => android(args) && args.action === 'upload',
+    },
+    // The share of the users of the track that a staged rollout reaches first, as a fraction, like 0.1 for 10%.
+    rollout: {
+        badge: 'rollout',
+        description: 'To what share of its users? A fraction, like 0.1 for 10%',
+        placeholder: '0.1',
+        required: true,
+        validate: (value) => {
+            const fraction = Number(value)
+            return (
+                (value.trim() !== '' && fraction > 0 && fraction < 1) ||
+                `The rollout is a fraction of the users, more than 0 and less than 1, like 0.1 for 10%: not ${value}`
+            )
+        },
+        when: (args) => android(args) && args.action === 'upload' && args.status === 'inProgress',
     },
     // The key that lists them or uploads it, by the email of its service account: by default the first whose service
     // account sees the app.

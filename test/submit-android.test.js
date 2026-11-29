@@ -150,6 +150,7 @@ describe('uno submit --action upload of Android', () => {
             versionCode: '9',
             track: 'internal',
             status: 'completed',
+            rollout: null,
             sentForReview: true,
             serviceAccount: 'uno-play@my-game-123.iam.gserviceaccount.com',
         })
@@ -161,9 +162,25 @@ describe('uno submit --action upload of Android', () => {
         assert.deepEqual(calls(), [
             'POST /com.example.game/edits',
             'UPLOAD /com.example.game/edits/EDIT1/bundles',
-            'PUT /com.example.game/edits/EDIT1/tracks/internal',
+            'PUT /com.example.game/edits/EDIT1/tracks/internal {"track":"internal","releases":[{"versionCodes":["9"],"status":"completed"}]}',
             'POST /com.example.game/edits/EDIT1:commit',
         ])
+
+        // A staged rollout reaches the share of the users of --rollout, which it needs, and which nothing else takes.
+        assert.equal(upload(['--track', 'production', '--status', 'inProgress']).data.arg, 'rollout')
+        assert.equal(upload(['--rollout', '0.1']).data.code, 'arg_not_applicable')
+        for (const bad of ['0', '1', '10%', 'x']) {
+            assert.equal(upload(['--status', 'inProgress', '--rollout', bad]).data.code, 'invalid_arg', bad)
+        }
+        rmSync(log, { force: true })
+        const staged = upload(['--track', 'production', '--status', 'inProgress', '--rollout', '0.1'])
+        assert.equal(staged.code, 0, JSON.stringify(staged.data))
+        assert.equal(staged.data.rollout, 0.1)
+        assert.match(staged.data.message, /^It is rolling out to 10% of the users of production/)
+        assert.equal(
+            calls()[2],
+            'PUT /com.example.game/edits/EDIT1/tracks/production {"track":"production","releases":[{"versionCodes":["9"],"status":"inProgress","userFraction":0.1}]}',
+        )
 
         const draft = upload(['--track', 'production', '--status', 'draft'])
         assert.equal(draft.code, 0, JSON.stringify(draft.data))

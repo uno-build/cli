@@ -15,13 +15,15 @@
 //                                      FAKE_GOOGLE_WRONG_KEY
 //   PUT <app>/edits/<id>/tracks/<track>
 //                                      the track with the releases given, or 400 for one not a draft with
-//                                      FAKE_GOOGLE_DRAFT_APP, as for an app never published
+//                                      FAKE_GOOGLE_DRAFT_APP, as for an app never published, and for a userFraction
+//                                      out of 0 to 1, or of a release not inProgress, or one inProgress without it
 //   POST <app>/edits/<id>:commit       commits it, or 400 with FAKE_GOOGLE_NOT_SENT unless changesNotSentForReview=true,
 //                                      as for an app with managed publishing
 //   DELETE <app>/edits/<id>            deletes it
 //
 // <app> is androidpublisher.googleapis.com/androidpublisher/v3/applications/<package name>. FAKE_GOOGLE_LOG is a file
-// where each call to it is a line, "<method> <route>", "UPLOAD <route>" for the bytes of a file. FAKE_GOOGLE_UNREACHABLE fails every call, as without a network. Any other URL goes to the real fetch. node --test
+// where each call to it is a line, "<method> <route>", with the JSON it sent after it for a PUT, and "UPLOAD <route>"
+// for the bytes of a file. FAKE_GOOGLE_UNREACHABLE fails every call, as without a network. Any other URL goes to the real fetch. node --test
 // also loads this file as a test file; it has no tests, and patches nothing without FAKE_GOOGLE.
 import { appendFileSync } from 'node:fs'
 import process from 'node:process'
@@ -86,6 +88,13 @@ function play(method, route, token, { upload, body, query }) {
                 error: { code: 400, message: 'Only releases with status draft may be created on draft app.', status: 'INVALID_ARGUMENT' },
             })
         }
+        const fractionBad = (release) =>
+            release.status === 'inProgress'
+                ? !(release.userFraction > 0 && release.userFraction < 1)
+                : release.userFraction !== undefined
+        if (sent.releases.some(fractionBad)) {
+            return answer(400, { error: { code: 400, message: 'Invalid userFraction.', status: 'INVALID_ARGUMENT' } })
+        }
         return answer(200, { ...sent, track })
     }
     if (method === 'POST' && edit === 'EDIT1:commit') {
@@ -129,7 +138,8 @@ if (process.env.FAKE_GOOGLE) {
             const method = options.method ?? 'GET'
             const query = searchParams.get('uploadType') ? '' : search
             if (process.env.FAKE_GOOGLE_LOG) {
-                appendFileSync(process.env.FAKE_GOOGLE_LOG, `${upload ? 'UPLOAD' : method} ${route}${query}\n`)
+                const sent = method === 'PUT' ? ` ${options.body}` : ''
+                appendFileSync(process.env.FAKE_GOOGLE_LOG, `${upload ? 'UPLOAD' : method} ${route}${query}${sent}\n`)
             }
             return play(method, route, options.headers?.Authorization ?? '', { upload, body: options.body, query: searchParams })
         }
