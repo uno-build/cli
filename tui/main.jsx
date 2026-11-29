@@ -24,6 +24,7 @@ import { P12_PASSWORD_ARG, asFlags as buildFlags } from '../commands/build/ios/a
 import { ARGS as CREATE_ARGS } from '../commands/create/args.mjs'
 import { apiKeyOptions, profileCertificateOptions } from '../commands/credentials/args.mjs'
 import { ARGS as RUN_ARGS, findDevice, setDevices } from '../commands/run/args.mjs'
+import { ARGS as SUBMIT_ARGS } from '../commands/submit/args.mjs'
 import { Button } from './components/Button.jsx'
 import { CredentialsTab } from './components/CredentialsTab.jsx'
 import { BuildTable, builtFile } from './components/BuildTable.jsx'
@@ -49,6 +50,7 @@ import {
     savedProfile,
 } from '../lib/credentials.js'
 import { DISTRIBUTIONS, IDENTITY_KINDS } from '../lib/apple.js'
+import { projectPackageName } from '../lib/google.js'
 import {
     forgetRecent,
     projectConfig,
@@ -540,6 +542,12 @@ const BUILD_DIALOG_ARGS = Object.fromEntries(
     }).flatMap(([name, arg]) => [[name, arg], ...(AFTER[name] ?? [])]),
 )
 
+// The question of Submit on Android, as uno submit asks it: the track of Google Play that the .aab goes to, internal
+// testing by default. Its label is the detail of the upload.
+const { when: _trackWhen, ...TRACK_ARG } = SUBMIT_ARGS.track
+const SUBMIT_DIALOG_ARGS = { track: TRACK_ARG }
+const trackLabel = (track) => TRACK_ARG.options.find((option) => option.value === track)?.label ?? track
+
 // The answers of a dialog as the flags of their command.
 
 const asFlags = (answers) =>
@@ -951,6 +959,8 @@ function ProjectScreen({
     const [submitPlatform, setSubmitPlatform] = useState('ios')
     // The dialog open: null, "run" or "build".
     const [dialog, setDialog] = useState(null)
+    // The build of Android whose track the dialog of Submit asks.
+    const [submitting, setSubmitting] = useState(null)
     const inert = dialog !== null || quitting || covered
 
     useEffect(() => {
@@ -990,17 +1000,24 @@ function ProjectScreen({
     }
 
     // A build of the session that goes to a store, uploaded with uno submit: an .ipa to App Store
-    // Connect, followed until it is in TestFlight. One upload of each platform at a time, which the
-    // target of the platform is, with the key of the build, so that the table knows it is the upload
-    // of that build (see SubmitTable).
-    const submit = (build) => {
+    // Connect, followed until it is in TestFlight, or an .aab to the track of Google Play that the
+    // dialog of Submit asks first. One upload of each platform at a time, which the target of the
+    // platform is, with the key of the build, so that the table knows it is the upload of that build
+    // (see SubmitTable).
+    const submit = (build, { track } = {}) => {
         const platform = build.store
         const file = builtFile(build)
         if (!file || submitter.targets.get(platform)?.command) return
+        if (platform === 'android' && !track) {
+            setSubmitting(build)
+            setDialog('submit')
+            return
+        }
+        const packageName = platform === 'android' ? projectPackageName(dir) : undefined
         submitter.start({
             key: platform,
             label: PLATFORM_NAMES[platform],
-            detail: 'App Store',
+            detail: platform === 'android' ? trackLabel(track) : 'App Store',
             args: [
                 'submit',
                 '--platform',
@@ -1009,10 +1026,22 @@ function ProjectScreen({
                 'upload',
                 '--file',
                 relative(dir, file),
-                '--wait',
+                ...(platform === 'android'
+                    ? [
+                          ...(packageName ? ['--package', packageName] : []),
+                          '--track',
+                          track,
+                          '--status',
+                          'completed',
+                      ]
+                    : ['--wait']),
             ],
             build: build.key,
         })
+    }
+    const closeSubmit = () => {
+        setDialog(null)
+        setSubmitting(null)
     }
 
     const stoppingCounts = counts()
@@ -1127,6 +1156,19 @@ function ProjectScreen({
                     prepare={BUILD_PREPARE}
                     onSubmit={startBuild}
                     onCancel={() => setDialog(null)}
+                />
+            )}
+
+            {dialog === 'submit' && submitting && (
+                <QuestionsDialog
+                    ARGS={SUBMIT_DIALOG_ARGS}
+                    title="Submit"
+                    note="uno submit"
+                    onSubmit={(answers) => {
+                        closeSubmit()
+                        submit(submitting, answers)
+                    }}
+                    onCancel={closeSubmit}
                 />
             )}
         </Box>

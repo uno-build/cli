@@ -213,6 +213,24 @@ describe('resultLines', () => {
         assert.equal(text(lines[0]), '✔ 2 releases of com.example.game in Google Play')
     })
 
+    test('an .aab uploaded to Google Play says its app, its version code and where it is', () => {
+        const lines = resultLines(
+            ['submit', '--platform', 'android', '--action', 'upload'],
+            {
+                app: { packageName: 'com.example.game' },
+                aab: '/game/dist/build/android/game.aab',
+                versionCode: '9',
+                track: 'internal',
+                message: 'It is in internal testing: its testers get it in minutes.',
+            },
+            '/game',
+        )
+        assert.deepEqual(lines.slice(0, 2).map(text), [
+            '✔ Uploaded dist/build/android/game.aab  com.example.game (9)',
+            '  It is in internal testing: its testers get it in minutes.',
+        ])
+    })
+
     test('devices are a line each, with all they say, and nothing more under them', () => {
         const lines = resultLines(
             ['devices'],

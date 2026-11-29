@@ -175,20 +175,12 @@ function rowOf(build, context) {
                     second: shownFile,
                 }
             default:
-                // Only iOS uploads for now: Android shows its .aab, which Google Play will take.
-                return build.store === 'ios'
-                    ? {
-                          mark: <Text color={theme.brand.text}>•</Text>,
-                          status: 'Ready',
-                          color: theme.text.primary,
-                          second: shownFile,
-                      }
-                    : {
-                          mark: <Text color={theme.text.disabled}>•</Text>,
-                          status: 'Built',
-                          color: theme.text.secondary,
-                          second: shownFile,
-                      }
+                return {
+                    mark: <Text color={theme.brand.text}>•</Text>,
+                    status: 'Ready',
+                    color: theme.text.primary,
+                    second: shownFile,
+                }
         }
     })()
     return {
@@ -201,21 +193,18 @@ function rowOf(build, context) {
         },
         colors: { status: shown.color, version: theme.text.secondary, build: theme.text.secondary },
         second: shown.second,
-        note:
-            build.store === 'android' && state.name === 'ready'
-                ? { text: 'Google Play is coming soon', color: theme.text.disabled }
-                : undefined,
     }
 }
 
 // The actions of a pending build: in its column on the right of its first row, Submit, a tinted
-// button like + Build, which uploads an .ipa to App Store Connect with a team key that uno keeps,
-// ready, or again after it failed or was cancelled, but not when App Store Connect would not take
-// it, which its status says instead (see rowOf), and Cancel while it uploads, a danger button like
-// Remove; and on the right of
-// its second row Import a team key instead of Submit, which opens the credentials of the account,
-// when uno keeps none, and Log, which opens the last command of the build while it builds, and then that
-// of its upload, in the panel of the session. reveal: the link of its file (see PathLink), once built.
+// button like + Build, which uploads an .ipa to App Store Connect with a team key that uno keeps, or
+// an .aab to a track of Google Play with the key of a Google service account, ready, or again after
+// it failed or was cancelled, but not when the store would not take it, which its status says
+// instead (see rowOf), and Cancel while it uploads, a danger button like Remove; and on the right of
+// its second row Import a team key, or a service account key, instead of Submit, which opens the
+// credentials of the account, when uno keeps none, and Log, which opens the last command of the
+// build while it builds, and then that of its upload, in the panel of the session. reveal: the link
+// of its file (see PathLink), once built.
 function actionsOf(build, context) {
     const { hasKey, onSubmit, onCancel, onLogs, onAccount } = context
     const state = stateOf(build, context)
@@ -233,12 +222,13 @@ function actionsOf(build, context) {
             log,
         }
     const file = builtFile(build)
-    const submits = build.store === 'ios' && state.name !== 'blocked'
+    const submits = state.name !== 'blocked'
+    const keyLabel = build.store === 'ios' ? 'Import a team key' : 'Import a service account key'
     return {
         reveal: file && canReveal() && { onPress: () => reveal(file) },
         action: submits &&
             hasKey && { label: 'Submit', variant: 'tinted', onPress: () => onSubmit(build) },
-        key: submits && !hasKey && { label: 'Import a team key', onPress: onAccount },
+        key: submits && !hasKey && { label: keyLabel, onPress: onAccount },
         log,
     }
 }
@@ -389,7 +379,7 @@ function releaseRow(release) {
 // JobList) with STATUS, VERSION and BUILD, with no line under it.
 // On top, the build of the session that is pending on the platform (see pendingBuild): on iOS, one
 // for the App Store, which Submit uploads to App Store Connect, for TestFlight, with uno submit, and
-// on Android an AAB, which Google Play will take. Its first row has its mark and its status on the
+// on Android an AAB, which Submit uploads to the track of Google Play that it asks. Its first row has its mark and its status on the
 // left, and its version and build number on the right; the second, its file, relative to the
 // project, as a link that shows it (see PathLink), with its size, or what it is doing, or why its
 // upload failed, in red, and on its right its actions (see actionsOf). Once uploaded, it is no

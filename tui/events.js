@@ -153,13 +153,18 @@ const RESULTS = {
     build: (data, cwd) => ({
         lines: [line("success", `✔ Built ${shortPath(cwd, data.ipa ?? data.app ?? data.aab ?? data.apk ?? data.dir)}`)],
     }),
-    // Where the build went, and whether Apple has processed it, with --wait, or still is; or, with
-    // --action list, how many builds App Store Connect has of the app, or releases Google Play has.
+    // Where the build went, and whether Apple has processed it, with --wait, or still is, or the track of Google Play
+    // it is in; or, with --action list, how many builds App Store Connect has of the app, or releases Google Play has.
     submit: (data, cwd) => ({
         lines: data.releases
             ? [line("success", `✔ ${plural(data.releases.length, "release")} of ${data.app.packageName} in Google Play`)]
             : data.builds
             ? [line("success", `✔ ${plural(data.builds.length, "build")} of ${data.app.name} in App Store Connect`)]
+            : data.versionCode
+            ? [
+                  line("success", `✔ Uploaded ${shortPath(cwd, data.aab)}`, muted(`  ${data.app.packageName} (${data.versionCode})`)),
+                  line("note", `  ${data.message}`),
+              ]
             : [
                   line("success", `✔ Uploaded ${shortPath(cwd, data.ipa)}`, muted(`  ${data.bundleId} ${data.version} (${data.buildNumber})`)),
                   line(

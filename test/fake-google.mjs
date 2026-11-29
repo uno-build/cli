@@ -9,10 +9,19 @@
 //   GET <app>/edits/<id>/tracks        production with 5 completed, internal with 7 completed and 6, alpha with 6
 //                                      rolling out to 20%, or none with FAKE_GOOGLE_NO_RELEASES
 //   GET <app>/edits/<id>/bundles       version codes 5, 6, 7 and 8, or none with FAKE_GOOGLE_NO_RELEASES
+//   POST upload/<app>/edits/<id>/bundles
+//                                      the bundle of an .aab, whose bytes are "versionCode=<n>", 9 without it; 403 for
+//                                      the version codes it has, and as for one signed with another key with
+//                                      FAKE_GOOGLE_WRONG_KEY
+//   PUT <app>/edits/<id>/tracks/<track>
+//                                      the track with the releases given, or 400 for one not a draft with
+//                                      FAKE_GOOGLE_DRAFT_APP, as for an app never published
+//   POST <app>/edits/<id>:commit       commits it, or 400 with FAKE_GOOGLE_NOT_SENT unless changesNotSentForReview=true,
+//                                      as for an app with managed publishing
 //   DELETE <app>/edits/<id>            deletes it
 //
 // <app> is androidpublisher.googleapis.com/androidpublisher/v3/applications/<package name>. FAKE_GOOGLE_LOG is a file
-// where each call to it is a line, "<method> <route>". FAKE_GOOGLE_UNREACHABLE fails every call, as without a network. Any other URL goes to the real fetch. node --test
+// where each call to it is a line, "<method> <route>", "UPLOAD <route>" for the bytes of a file. FAKE_GOOGLE_UNREACHABLE fails every call, as without a network. Any other URL goes to the real fetch. node --test
 // also loads this file as a test file; it has no tests, and patches nothing without FAKE_GOOGLE.
 import { appendFileSync } from 'node:fs'
 import process from 'node:process'
@@ -30,9 +39,10 @@ const TRACKS = [
     { track: 'alpha', releases: [{ name: '6 (1.1.0)', versionCodes: ['6'], status: 'inProgress', userFraction: 0.2 }] },
 ]
 
-// What Google Play answers a call to an app, as its API does.
-function play(method, route, token) {
-    const [, packageName, , edit, what] = route.split('/')
+// What Google Play answers a call to an app, as its API does. upload: whether it is an upload of the bytes of a file,
+// body. query: the parameters of its URL.
+function play(method, route, token, { upload, body, query }) {
+    const [, packageName, , edit, what, track] = route.split('/')
     if (process.env.FAKE_GOOGLE_API_DISABLED) {
         return answer(403, {
             error: {
@@ -53,6 +63,44 @@ function play(method, route, token) {
     }
     const none = Boolean(process.env.FAKE_GOOGLE_NO_RELEASES)
     if (method === 'POST' && !edit) return answer(200, { id: 'EDIT1', expiryTimeSeconds: '1999999999' })
+    if (upload && method === 'POST' && what === 'bundles') {
+        const versionCode = Number(Buffer.from(body).toString().match(/versionCode=(\d+)/)?.[1] ?? 9)
+        if ([5, 6, 7, 8].includes(versionCode)) {
+            return answer(403, { error: { code: 403, message: `Version code ${versionCode} has already been used.`, status: 'PERMISSION_DENIED' } })
+        }
+        if (process.env.FAKE_GOOGLE_WRONG_KEY) {
+            return answer(403, {
+                error: {
+                    code: 403,
+                    message: 'The Android App Bundle was signed with the wrong key. Found: SHA1: AA:BB, expected: SHA1: CC:DD.',
+                    status: 'PERMISSION_DENIED',
+                },
+            })
+        }
+        return answer(200, { versionCode, sha1: 'ab'.repeat(20), sha256: 'ab'.repeat(32) })
+    }
+    if (method === 'PUT' && what === 'tracks' && track) {
+        const sent = JSON.parse(body)
+        if (process.env.FAKE_GOOGLE_DRAFT_APP && sent.releases.some((release) => release.status !== 'draft')) {
+            return answer(400, {
+                error: { code: 400, message: 'Only releases with status draft may be created on draft app.', status: 'INVALID_ARGUMENT' },
+            })
+        }
+        return answer(200, { ...sent, track })
+    }
+    if (method === 'POST' && edit === 'EDIT1:commit') {
+        if (process.env.FAKE_GOOGLE_NOT_SENT && query.get('changesNotSentForReview') !== 'true') {
+            return answer(400, {
+                error: {
+                    code: 400,
+                    message:
+                        'Changes cannot be sent for review automatically. Please set the query parameter changesNotSentForReview to true. Once committed, the changes in this edit can be sent for review from the Google Play Console UI.',
+                    status: 'INVALID_ARGUMENT',
+                },
+            })
+        }
+        return answer(200, { id: 'EDIT1' })
+    }
     if (method === 'DELETE' && edit && !what) return new Response(null, { status: 204 })
     if (method === 'GET' && what === 'tracks') return answer(200, { kind: 'androidpublisher#tracksListResponse', ...(none ? {} : { tracks: TRACKS }) })
     if (method === 'GET' && what === 'bundles') {
@@ -70,15 +118,20 @@ const answer = (status, body) =>
 if (process.env.FAKE_GOOGLE) {
     const real = globalThis.fetch
     globalThis.fetch = async (url, options = {}) => {
-        const { hostname, pathname } = new URL(url)
+        const { hostname, pathname, search, searchParams } = new URL(url)
         if (hostname !== 'oauth2.googleapis.com' && hostname !== 'androidpublisher.googleapis.com') return real(url, options)
         if (process.env.FAKE_GOOGLE_UNREACHABLE) {
             throw new TypeError('fetch failed', { cause: new Error(`getaddrinfo ENOTFOUND ${hostname}`) })
         }
         if (hostname === 'androidpublisher.googleapis.com') {
-            const route = pathname.replace('/androidpublisher/v3/applications', '')
-            if (process.env.FAKE_GOOGLE_LOG) appendFileSync(process.env.FAKE_GOOGLE_LOG, `${options.method ?? 'GET'} ${route}\n`)
-            return play(options.method ?? 'GET', route, options.headers?.Authorization ?? '')
+            const upload = pathname.startsWith('/upload/')
+            const route = pathname.replace(/^(\/upload)?\/androidpublisher\/v3\/applications/, '')
+            const method = options.method ?? 'GET'
+            const query = searchParams.get('uploadType') ? '' : search
+            if (process.env.FAKE_GOOGLE_LOG) {
+                appendFileSync(process.env.FAKE_GOOGLE_LOG, `${upload ? 'UPLOAD' : method} ${route}${query}\n`)
+            }
+            return play(method, route, options.headers?.Authorization ?? '', { upload, body: options.body, query: searchParams })
         }
         if (options.method !== 'POST' || pathname !== '/token') return answer(404, { error: 'not_found' })
         const params = new URLSearchParams(options.body)

@@ -1,51 +1,51 @@
-// The questions of uno submit: the platform, whether to upload or to list what is uploaded, the file to upload and
-// whether to wait for the store to process it, or the app whose builds to list, and the key that does it. commands/submit.js reads them as flags,
+// The questions of uno submit: the platform, whether to upload or to list what is uploaded, the file to upload and,
+// on iOS, whether to wait for the store to process it, or on Android the track it goes to, the app whose builds to
+// list, and the key that does it. commands/submit.js reads them as flags,
 // and the TUI passes them from the tab of Submit (see tui/components/SubmitTable.jsx).
 import { existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineArgs } from '../../lib/args.js'
 import { projectBundleId, projectIpa } from '../../lib/apple.js'
 import { savedApiKeys, savedServiceAccountKeys } from '../../lib/credentials.js'
-import { projectPackageName } from '../../lib/google.js'
+import { projectAab, projectPackageName } from '../../lib/google.js'
 
-// For an option: parseFlags checks a flag before the arguments above it are known, and resolveArgs with them, so it
-// holds while the platform is not known.
-const onPlatform = (platform) => (args) => !args.platform || args.platform === platform
 const ios = (args) => args.platform === 'ios'
 const android = (args) => args.platform === 'android'
 
 export const ARGS = defineArgs({
-    // Android only lists for now: it will upload its .aab to Google Play with the key of a service account.
     platform: {
         badge: 'platform',
         description: 'Which platform?',
         options: [
             { value: 'ios', label: 'iOS', hint: '(an .ipa to App Store Connect, for TestFlight)' },
-            { value: 'android', label: 'Android', hint: '(Google Play, whose releases it lists)' },
+            { value: 'android', label: 'Android', hint: '(an .aab to Google Play)' },
         ],
     },
-    // Upload a build, or list the builds that the store has of the app, the newest first. Upload, the default, only on
-    // iOS for now.
+    // Upload a build, the default, or list the builds that the store has of the app, the newest first.
     action: {
         badge: 'do',
         description: 'What should we do?',
         options: [
-            { value: 'upload', label: 'Upload', hint: '(a build to the store)', when: onPlatform('ios') },
+            { value: 'upload', label: 'Upload', hint: '(a build to the store)' },
             { value: 'list', label: 'List', hint: '(the builds the store has)' },
         ],
-        default: (args) => (ios(args) ? 'upload' : undefined),
+        default: 'upload',
     },
-    // The .ipa, by default the one uno build makes of the project for the App Store.
+    // The build, by default the one uno build makes of the project for the store: an .ipa for the App Store, or a
+    // signed .aab.
     file: {
         badge: 'file',
-        description: 'Which .ipa? By default the one uno build makes for the App Store',
-        placeholder: 'dist/build/ios/App.ipa',
+        description: 'Which file? By default the one uno build makes for the store, an .ipa or an .aab',
+        placeholder: (args) => (android(args) ? 'dist/build/android/my-game.aab' : 'dist/build/ios/App.ipa'),
         path: true,
         required: true,
-        default: () => projectIpa() ?? '',
-        validate: (file) => {
+        default: (args) => (android(args) ? projectAab() : projectIpa()) ?? '',
+        // parseFlags checks a flag before the arguments above it are known, and resolveArgs with them: either file
+        // holds while the platform is not known.
+        validate: (file, args) => {
             if (!existsSync(resolve(file)) || !statSync(resolve(file)).isFile()) return `File not found: ${file}`
-            return file.endsWith('.ipa') || `Not an .ipa file: ${file}`
+            const extensions = args.platform ? [android(args) ? '.aab' : '.ipa'] : ['.ipa', '.aab']
+            return extensions.some((extension) => file.endsWith(extension)) || `Not an ${extensions.join(' or ')} file: ${file}`
         },
         when: (args) => args.action === 'upload',
     },
@@ -58,18 +58,45 @@ export const ARGS = defineArgs({
         default: () => projectBundleId() ?? '',
         when: (args) => ios(args) && args.action === 'list',
     },
-    // The app whose releases to list in Google Play, by its package name, by default the applicationId of the Android
-    // project of the folder.
+    // The app in Google Play whose releases to list, or which the .aab is of, by its package name, by default the
+    // applicationId of the Android project of the folder.
     package: {
         badge: 'app',
         description: 'Of which app? Its package name, by default the one of the project',
         placeholder: 'com.example.game',
         required: true,
         default: () => projectPackageName() ?? '',
-        when: (args) => android(args) && args.action === 'list',
+        when: android,
     },
-    // The key that lists them, by the email of its service account: by default the first whose service account sees
-    // the app.
+    // The track of Google Play that the .aab goes to, as the API names it: internal testing, the default, which its
+    // testers get in minutes, closed testing, open testing or production.
+    track: {
+        badge: 'track',
+        description: 'To which track of Google Play?',
+        options: [
+            { value: 'internal', label: 'Internal testing', hint: '(its testers get it in minutes)' },
+            { value: 'alpha', label: 'Closed testing', hint: '(the testers of its lists)' },
+            { value: 'beta', label: 'Open testing', hint: '(anyone who joins)' },
+            { value: 'production', label: 'Production', hint: '(everyone, once reviewed)' },
+        ],
+        default: 'internal',
+        when: (args) => android(args) && args.action === 'upload',
+    },
+    // What the release of the track is: completed, the default, for its users, or a draft, which the Play Console
+    // sends, as for an app never published, which Google Play takes only drafts of.
+    status: {
+        badge: 'status',
+        description: 'Release it, or leave it as a draft for the Play Console?',
+        options: [
+            { value: 'completed', label: 'Release', hint: '(to the users of the track)' },
+            { value: 'draft', label: 'Draft', hint: '(sent from the Play Console)' },
+        ],
+        default: 'completed',
+        ask: false,
+        when: (args) => android(args) && args.action === 'upload',
+    },
+    // The key that lists them or uploads it, by the email of its service account: by default the first whose service
+    // account sees the app.
     'service-account': {
         badge: 'key',
         description: 'With the key of which service account? By default the first one that sees the app',
@@ -100,6 +127,6 @@ export const ARGS = defineArgs({
         type: 'boolean',
         default: false,
         ask: false,
-        when: (args) => args.action === 'upload',
+        when: (args) => ios(args) && args.action === 'upload',
     },
 })
