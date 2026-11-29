@@ -394,19 +394,33 @@ function iosSigningOptions(options, distribution) {
 }
 
 // What Apple says of the profiles of the project open, by their id, as uno credentials lists them:
-// asked when the Build dialog opens (see askApple), and read by profileProblem.
+// asked when the Build dialog opens (see askApple), and read by profileProblem; and the status in
+// Apple of the certificates uno keeps, by their id, read by certificateOptions.
 let appleSays = new Map()
+let certificateStatus = new Map()
 let asking = null
 
-// Asks Apple, with uno credentials, what it says of the profiles of the project open, once for each
-// time the Build dialog opens, in the background: the dialog waits for it only if it reaches the
-// signing before Apple answers, and for no longer than ASK_APPLE_FOR. Without an answer, as
-// without a network, there is no warning but the one of a profile expired.
+// Asks Apple, with uno credentials, what it says of the profiles of the project open, and of the
+// certificates uno keeps, once for each time the Build dialog opens, in the background: the dialog
+// waits for it only if it reaches the signing before Apple answers, and for no longer than
+// ASK_APPLE_FOR. Without an answer, as without a network, there is no warning but the one of a
+// profile expired, and no certificate is left out but the expired ones.
 const ASK_APPLE_FOR = 8000
 function askApple() {
     const id = projectConfig(process.cwd())?.id
     appleSays = new Map()
-    asking =
+    certificateStatus = new Map()
+    const certificates =
+        savedCertificates().length > 0
+            ? runUno(['credentials', '--platform', 'ios', '--type', 'certificate', '--action', 'list'])
+                  .then(({ data }) => {
+                      certificateStatus = new Map(
+                          data.certificates.map((certificate) => [certificate.id, certificate.status]),
+                      )
+                  })
+                  .catch(() => {})
+            : Promise.resolve()
+    const profiles =
         id && IOS_DISTRIBUTIONS.some((distribution) => savedProfile(id, distribution))
             ? runUno([
                   'credentials',
@@ -424,10 +438,11 @@ function askApple() {
                   })
                   .catch(() => {})
             : Promise.resolve()
+    asking = Promise.all([profiles, certificates])
 }
 const BUILD_PREPARE = {
     signing: {
-        text: 'Asking Apple about the profiles',
+        text: 'Asking Apple about the profiles and certificates',
         run: ({ platform }) =>
             platform === 'ios'
                 ? Promise.race([
@@ -456,10 +471,21 @@ function profileProblem(distribution) {
     return undefined
 }
 
+// The holder of a certificate, as its name says it after its kind, without the team: Jose Mariano
+// Gonzalez Hernandez of Apple Distribution: Jose Mariano Gonzalez Hernandez (45YS5T7MMZ), cut with
+// … after HOLDER_WIDTH characters, so that the rest of the option fits.
+const HOLDER_WIDTH = 13
+function certificateHolder(name) {
+    const holder = name.replace(/^[^:]*:\s*/, '').replace(/\s*\([^)]*\)$/, '')
+    return holder.length > HOLDER_WIDTH ? `${holder.slice(0, HOLDER_WIDTH - 1).trimEnd()}…` : holder
+}
+
 // The certificates uno keeps that may sign a build of Project credentials, or the profile created
-// for it, by their id: of the kind of the distribution, not expired and, when the profile is the one
-// of the project, among the ones it includes; each by its name, with when it expires and its id in
-// Apple, or else the start of its SHA-1.
+// for it, by their id: of the kind of the distribution, not expired nor revoked in Apple, as it said
+// when the dialog opened, and, when the profile is the one of the project, among the ones it
+// includes. Each as its holder, its id in Apple, or else the start of its SHA-1, and when it
+// expires, since their names, of their kind, holder and team, are often the same; the kind is in
+// the question. They come the one that expires last first, which is newest, and the default.
 function certificateOptions(args) {
     const kind = DISTRIBUTIONS[args.distribution]?.identity
     const profile =
@@ -467,13 +493,19 @@ function certificateOptions(args) {
     return savedCertificates()
         .filter(
             (certificate) =>
-                certificate.kind === kind && new Date(certificate.expires) > new Date(),
+                certificate.kind === kind &&
+                new Date(certificate.expires) > new Date() &&
+                !['revoked', 'expired'].includes(certificateStatus.get(certificate.id)),
         )
         .filter((certificate) => !profile || profile.certificates.includes(certificate.sha1))
-        .map((certificate) => ({
+        .map((certificate, index) => ({
             value: certificate.id,
-            label: certificate.name,
-            hint: `(expires ${certificate.expires.slice(0, 10)} · ${certificate.appleId ?? `${certificate.sha1.slice(0, 8)}…`})`,
+            label: [
+                certificateHolder(certificate.name),
+                certificate.appleId ?? `${certificate.sha1.slice(0, 8)}…`,
+                `exp: ${certificate.expires.slice(0, 10)}`,
+            ].join(' · '),
+            hint: index === 0 ? '(newest)' : undefined,
         }))
 }
 
@@ -482,7 +514,8 @@ function certificateOptions(args) {
 // what to import, or, when the profile is created, a certificate is created first.
 const CERTIFICATE_ARG = {
     ...BUILD_ARGS.certificate,
-    description: 'Which certificate should sign it?',
+    description: (args) =>
+        `Which ${IDENTITY_KINDS[DISTRIBUTIONS[args.distribution].identity].name} certificate?`,
     options: certificateOptions,
     default: (args) => certificateOptions(args)[0]?.value ?? '',
     ask: (args) => certificateOptions(args).length > 1,
