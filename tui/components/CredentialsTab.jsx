@@ -2,7 +2,7 @@ import { existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { useEffect, useRef, useState } from 'react'
-import { Box, Text } from 'ink'
+import { Box, Text, useBoxMetrics } from 'ink'
 import { keystoreOpens, keystorePassword } from '../../commands/build/android/sign.mjs'
 import {
     ARGS as CREDENTIALS_ARGS,
@@ -503,26 +503,24 @@ function projectRows(keys, dir) {
         .sort((a, b) => b.open - a.open)
 }
 
-// The first column of the tables of projects: the project, as wide as most folders need.
-const PROJECT_COLUMN = { title: 'Project', width: 42 }
-
-// What a project shows in the first column of its group: its name, in orange, and under it the
-// folder it is in, in white, losing its start when it does not fit.
-function projectLead(row) {
+// The header of a project in its group: its name, in orange, and after it the folder it is in, in
+// white, losing its start when it does not fit (see FittedPath).
+function projectHeader(row) {
     return [
         { text: row.name, color: theme.highlight, bold: true },
-        row.path && {
-            node: (
-                <PathLabel
-                    path={row.path}
-                    width={PROJECT_COLUMN.width}
-                    muted
-                    color={theme.text.primary}
-                />
-            ),
-            value: row.path,
-        },
+        row.path && { node: <FittedPath path={row.path} />, value: row.path },
     ].filter(Boolean)
+}
+
+// The path of a folder in the width it is given, all of it in white (see PathLabel).
+function FittedPath({ path }) {
+    const ref = useRef(null)
+    const { width } = useBoxMetrics(ref)
+    return (
+        <Box ref={ref} flexGrow={1} minWidth={0} overflow="hidden">
+            <PathLabel path={path} width={width} muted color={theme.text.primary} />
+        </Box>
+    )
 }
 
 // What a project without an id says, which its credentials are kept by.
@@ -566,14 +564,13 @@ function AndroidKeys({ dir, inert, onModal }) {
                 <Table
                     inert={quiet}
                     columns={[
-                        PROJECT_COLUMN,
                         { title: 'Keystore', width: 12 },
                         { title: 'Expires', width: 10 },
                         { title: 'SHA-256', width: 95 },
                     ]}
                     groups={rows.map((row) => ({
                         key: row.id ?? row.path,
-                        lead: projectLead(row),
+                        header: projectHeader(row),
                         rows: row.key
                             ? [
                                   {
@@ -590,7 +587,7 @@ function AndroidKeys({ dir, inert, onModal }) {
                                   },
                               ]
                             : [],
-                        empty: row.id ? <></> : <NoId />,
+                        empty: !row.id && <NoId />,
                         footer: !row.key && row.id && (
                             <>
                                 <Button
@@ -750,7 +747,6 @@ function Certificates({ inert, onModal }) {
                     inert={quiet}
                     footer={buttons}
                     columns={[
-                        { title: 'Team', width: 30 },
                         { title: 'Kind', width: 12 },
                         { title: 'Expires', width: 10 },
                         { title: 'Certificate id', width: 14 },
@@ -758,7 +754,7 @@ function Certificates({ inert, onModal }) {
                     ]}
                     groups={certificateTeams(certificates ?? []).map((team) => ({
                         key: team.id,
-                        lead: [
+                        header: [
                             { text: team.name ?? team.id, color: theme.highlight, bold: true },
                             team.name && { text: team.id, color: theme.text.primary },
                         ].filter(Boolean),
@@ -910,13 +906,13 @@ function ApiKeys({ inert, onModal }) {
                         { title: 'Issuer', width: 36 },
                         { title: 'Added', width: 10 },
                     ]}
-                    groups={(keys ?? []).map((key) => ({
-                        key: key.id,
-                        lead: [{ text: key.keyId, color: theme.highlight, bold: true }],
-                        rows: [
-                            {
-                                key: 'key',
+                    groups={[
+                        {
+                            key: 'keys',
+                            rows: (keys ?? []).map((key) => ({
+                                key: key.id,
                                 cells: [
+                                    { text: key.keyId, color: theme.highlight, bold: true },
                                     key.team
                                         ? { text: key.team }
                                         : { text: '–', color: theme.text.disabled, value: '' },
@@ -927,9 +923,9 @@ function ApiKeys({ inert, onModal }) {
                                 onExport: () => setDialog({ export: key }),
                                 removeId: `remove-${key.id}`,
                                 onRemove: () => setDialog({ remove: key }),
-                            },
-                        ],
-                    }))}
+                            })),
+                        },
+                    ]}
                 />
             )}
 
@@ -1135,7 +1131,6 @@ function IosProfiles({ dir, inert, onModal }) {
                 <Table
                     inert={quiet}
                     columns={[
-                        PROJECT_COLUMN,
                         { title: 'Profile', width: 11 },
                         { title: 'Expires', width: 10 },
                         { title: 'Devices', width: 7 },
@@ -1145,7 +1140,7 @@ function IosProfiles({ dir, inert, onModal }) {
                     ]}
                     groups={rows.map((row) => ({
                         key: row.id ?? row.path,
-                        lead: projectLead(row),
+                        header: projectHeader(row),
                         rows: (row.key?.profiles ?? []).map((profile) => {
                             const devices =
                                 profile.distribution === 'development' ||
@@ -1175,7 +1170,7 @@ function IosProfiles({ dir, inert, onModal }) {
                                 onRemove: () => setDialog({ remove: { row, profile } }),
                             }
                         }),
-                        empty: row.id ? <></> : <NoId />,
+                        empty: !row.id && <NoId />,
                         footer: row.id && (
                             <>
                                 {(row.key?.profiles ?? []).length < CREDENTIALS_ARGS.distribution.options.length && (

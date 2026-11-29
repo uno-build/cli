@@ -8,17 +8,19 @@ import { Rule } from "./Rule.jsx"
 
 // A table like one of a web page, of rows of text in columns: their titles on top, in grey capitals,
 // with a line under them, and then the groups, with a line between them. A group is something with
-// rows of its own, like a project and its profiles: what it is goes in the first column, its lead,
-// on the first row of the group only, and as many rows as it has under it, like a cell with rowspan;
-// then its rows, each with Export and Remove at the end, buttons like + Import, Remove in red; or, without rows, what it says in their place, empty;
-// and under them its footer, like + Import. Under the groups, after a line, the footer of the table.
+// rows of its own, like a project and its profiles: what it is goes on a row of its own on top, its
+// header, across the columns, which leaves them the whole width, and a row of air under it; then its
+// rows, each with Export and Remove at the end, buttons like + Import, Remove in red; or, without
+// rows, what it says in their place, empty; and under them its footer, like + Import. Under the
+// groups, after a line, the footer of the table.
 //
-// columns: [{ title, width }], the first the lead. Each is as wide as its width and the gutter
-// after it, and the last one gives up cells when the terminal is narrow, with Export and Remove
-// right after it, near what they act on, and not at the far end of a wide terminal.
-// groups: [{ key, lead: [cells, a row each], rows: [{ key, cells, onExport, exportId, onRemove, removeId }], empty,
-// footer }], where a cell is { text, color, bold }, or { node } to show something else, and value,
-// what it copies when it is not its text.
+// columns: [{ title, width }]. Each is as wide as its width and the gutter after it, and the last one
+// gives up cells when the terminal is narrow, with Export and Remove right after it, near what they
+// act on, and not at the far end of a wide terminal, and never cut.
+// groups: [{ key, header: [cells, two columns apart], rows: [{ key, cells, onExport, exportId,
+// onRemove, removeId }], empty, footer }], without a header for a list of rows alone, where a cell is
+// { text, color, bold }, or { node } to show something else, and value, what it copies when it is
+// not its text. The last cell of the header takes what the others leave.
 //
 // Mouse: a drag over the cells selects them, from the one it starts in to the one under the pointer,
 // like a spreadsheet does, and copies them when the button is released, whole even when they show
@@ -26,7 +28,6 @@ import { Rule } from "./Rule.jsx"
 // clipboard.js). The terminal cannot select while the TUI takes the mouse. A click lets the selection go.
 // inert: the buttons take no clicks, and nothing is selected.
 export function Table({ columns, groups, footer, inert }) {
-    const [lead, ...rest] = columns
     const cells = useRef(new Map())
     const [selection, setSelection] = useState(null)
     const drag = useRef(null)
@@ -65,20 +66,22 @@ export function Table({ columns, groups, footer, inert }) {
     let top = 0
     const placed = groups.map((group) => {
         const at = top
-        top += Math.max(group.lead.length, group.rows.length, 1)
+        top += (group.header ? 1 : 0) + Math.max(group.rows.length, 1)
         return { group, top: at }
     })
     const selectable = { cells: cells.current, selection }
 
     return (
         <Box flexDirection="column">
-            <Line lead={lead} columns={rest} last={rest.length - 1}>
-                {[lead, ...rest].map((column) => (
-                    <Text key={column.title} color={theme.text.tertiary} wrap="truncate-end">
-                        {column.title.toUpperCase()}
-                    </Text>
+            <Box height={1}>
+                {columns.map((column, index) => (
+                    <Cell key={column.title} column={column} shrinks={index === columns.length - 1}>
+                        <Text color={theme.text.tertiary} wrap="truncate-end">
+                            {column.title.toUpperCase()}
+                        </Text>
+                    </Cell>
                 ))}
-            </Line>
+            </Box>
             <Rule />
             {placed.map(({ group, top }, index) => (
                 <Fragment key={group.key}>
@@ -86,8 +89,7 @@ export function Table({ columns, groups, footer, inert }) {
                     <Group
                         group={group}
                         top={top}
-                        lead={lead}
-                        columns={rest}
+                        columns={columns}
                         inert={inert}
                         selectable={selectable}
                     />
@@ -132,21 +134,6 @@ const within = (selection, { row, column }) =>
 // The cells between columns.
 const GUTTER = 3
 
-// A row of cells, the lead first, each as wide as its column.
-function Line({ lead, columns, last, children }) {
-    const [first, ...cells] = children
-    return (
-        <Box height={1}>
-            <Cell column={lead}>{first}</Cell>
-            {cells.map((cell, index) => (
-                <Cell key={index} column={columns[index]} shrinks={index === last}>
-                    {cell}
-                </Cell>
-            ))}
-        </Box>
-    )
-}
-
 function Cell({ column, shrinks = false, children }) {
     return (
         <Box
@@ -162,8 +149,9 @@ function Cell({ column, shrinks = false, children }) {
 }
 
 // The content of a cell, as wide as what it shows, which the table knows by where it is, to select
-// it: on the brand colour while it is selected.
-function Content({ cell, row, column, selectable }) {
+// it: on the brand colour while it is selected. grow: it takes the width left, like the last cell of
+// a header.
+function Content({ cell, row, column, selectable, grow = false }) {
     const id = `${row}:${column}`
     const value = cell.value ?? cell.text
     return (
@@ -174,6 +162,7 @@ function Content({ cell, row, column, selectable }) {
                     : selectable.cells.delete(id)
             }
             flexShrink={1}
+            flexGrow={grow ? 1 : 0}
             minWidth={0}
             overflow="hidden"
             backgroundColor={within(selectable.selection, { row, column }) ? palette.brand[700] : undefined}
@@ -187,75 +176,67 @@ function Content({ cell, row, column, selectable }) {
     )
 }
 
-// A group, with a row of air above it and under it, and its footer a row apart from its rows, or
-// right under what it says without them. top: the row of the grid of the table it starts at.
-function Group({ group, top, lead, columns, inert, selectable }) {
+// A group, with a row of air above it and under it: its header, and a row of air under it, its rows,
+// and its footer a row apart from its rows, or right under what it says without them. top: the row of
+// the grid of the table it starts at.
+function Group({ group, top, columns, inert, selectable }) {
+    const first = top + (group.header ? 1 : 0)
     return (
-        <Box paddingY={1}>
-            <Box
-                width={lead.width + GUTTER}
-                flexShrink={0}
-                paddingRight={GUTTER}
-                flexDirection="column"
-                overflow="hidden"
-            >
-                {group.lead.map((cell, index) => (
-                    <Box key={index} height={1} overflow="hidden">
-                        <Content cell={cell} row={top + index} column={0} selectable={selectable} />
-                    </Box>
-                ))}
-            </Box>
-            <Box flexGrow={1} flexShrink={1} flexBasis={0} flexDirection="column" overflow="hidden">
-                {group.rows.length > 0
-                    ? group.rows.map((row, index) => (
-                          <Box key={row.key} height={1}>
-                              {row.cells.map((cell, column) => (
-                                  <Cell
-                                      key={column}
-                                      column={columns[column]}
-                                      shrinks={column === columns.length - 1}
-                                  >
-                                      <Content
-                                          cell={cell}
-                                          row={top + index}
-                                          column={column + 1}
-                                          selectable={selectable}
-                                      />
-                                  </Cell>
-                              ))}
-                              {row.onExport && (
-                                  <Box marginRight={row.onRemove ? 1 : 0}>
-                                      <Button
-                                          id={row.exportId}
-                                          label="Export"
-                                          variant="tinted"
-                                          inert={inert}
-                                          onPress={row.onExport}
-                                      />
-                                  </Box>
-                              )}
-                              {row.onRemove && (
+        <Box paddingY={1} flexDirection="column" overflow="hidden">
+            {group.header && (
+                <Box height={1} gap={2} marginBottom={1} overflow="hidden">
+                    {group.header.map((cell, index) => (
+                        <Content
+                            key={index}
+                            cell={cell}
+                            row={top}
+                            column={index}
+                            selectable={selectable}
+                            grow={index === group.header.length - 1}
+                        />
+                    ))}
+                </Box>
+            )}
+            {group.rows.length > 0
+                ? group.rows.map((row, index) => (
+                      <Box key={row.key} height={1}>
+                          {row.cells.map((cell, column) => (
+                              <Cell key={column} column={columns[column]} shrinks={column === columns.length - 1}>
+                                  <Content cell={cell} row={first + index} column={column} selectable={selectable} />
+                              </Cell>
+                          ))}
+                          {row.onExport && (
+                              <Box flexShrink={0} marginRight={row.onRemove ? 1 : 0}>
                                   <Button
-                                      id={row.removeId}
-                                      label="Remove"
-                                      variant="danger"
+                                      id={row.exportId}
+                                      label="Export"
+                                      variant="tinted"
                                       inert={inert}
-                                      onPress={row.onRemove}
+                                      onPress={row.onExport}
                                   />
-                              )}
-                          </Box>
-                      ))
-                    : group.empty && (
-                          <Box height={1} overflow="hidden">
-                              {group.empty}
-                          </Box>
-                      )}
-                {group.footer && (
-                    <Box marginTop={group.rows.length > 0 ? 1 : 0} gap={2}>
-                        {group.footer}
-                    </Box>
-                )}
-            </Box>
+                              </Box>
+                          )}
+                          {row.onRemove && (
+                              <Button
+                                  id={row.removeId}
+                                  label="Remove"
+                                  variant="danger"
+                                  inert={inert}
+                                  onPress={row.onRemove}
+                              />
+                          )}
+                      </Box>
+                  ))
+                : group.empty && (
+                      <Box height={1} overflow="hidden">
+                          {group.empty}
+                      </Box>
+                  )}
+            {group.footer && (
+                <Box marginTop={group.rows.length > 0 ? 1 : 0} gap={2}>
+                    {group.footer}
+                </Box>
+            )}
         </Box>
     )
 }
