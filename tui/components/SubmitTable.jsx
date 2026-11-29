@@ -12,6 +12,7 @@ import { builtFile, commandOf, shownPath, sizeOf } from './BuildTable.jsx'
 import { Spinner } from './DeviceList.jsx'
 import { JobList, LIST_CHROME, ROWS } from './JobList.jsx'
 import { Rule } from './Rule.jsx'
+import { Selectable } from './Selectable.jsx'
 import { Tab, Tabs } from './Tab.jsx'
 
 // The columns of what goes to a store, on its first row, each with its width, which takes 2 for the
@@ -582,17 +583,13 @@ function AskingUploaded({ store, hasKey, platform }) {
     if (!title) return null
     return (
         <Box flexDirection="column" flexShrink={0} alignItems="center" paddingY={1} gap={1}>
-            <Text color={title.color} wrap="wrap">
-                {title.text}
-            </Text>
+            <Selectable wrap="wrap" align="center" lines={[title]} />
             {lines.length > 0 && (
-                <Box flexDirection="column" alignItems="center">
-                    {lines.map((line) => (
-                        <Text key={line.text} color={theme.text.tertiary} wrap="wrap">
-                            {line.text}
-                        </Text>
-                    ))}
-                </Box>
+                <Selectable
+                    wrap="wrap"
+                    align="center"
+                    lines={lines.map((line) => ({ text: line.text, color: theme.text.tertiary }))}
+                />
             )}
         </Box>
     )
@@ -603,12 +600,22 @@ function AskingUploaded({ store, hasKey, platform }) {
 function NothingToSubmit({ platform }) {
     return (
         <Box flexDirection="column" flexShrink={0} alignItems="center" marginBottom={1} gap={1}>
-            <Text color={theme.text.secondary}>Nothing to submit yet</Text>
-            <Text color={theme.text.tertiary}>
-                {platform === 'ios'
-                    ? 'A build for the App Store: go to Build, then it shows here'
-                    : 'A build as an AAB: go to Build, then it shows here'}
-            </Text>
+            <Selectable
+                align="center"
+                lines={[{ text: 'Nothing to submit yet', color: theme.text.secondary }]}
+            />
+            <Selectable
+                align="center"
+                lines={[
+                    {
+                        text:
+                            platform === 'ios'
+                                ? 'A build for the App Store: go to Build, then it shows here'
+                                : 'A build as an AAB: go to Build, then it shows here',
+                        color: theme.text.tertiary,
+                    },
+                ]}
+            />
         </Box>
     )
 }

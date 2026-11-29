@@ -4,6 +4,7 @@ import { useFocusVisible } from "../focus.js"
 import { isInside, useMouse } from "../mouse.js"
 import { palette, theme } from "../theme.js"
 import { Button } from "./Button.jsx"
+import { Selectable } from "./Selectable.jsx"
 
 // Each status of a target (see Runner): the colour of its dot, the word for it and its colour,
 // and the action it shows: stop while it runs, start once stopped or exited, and retry once
@@ -136,9 +137,7 @@ export function DeviceList({ targets, selected, onSelect, onStop, onStart, inert
                         <Box gap={1} paddingRight={1}>
                             {status.spin ? <Spinner color={status.dot} /> : <Text color={status.dot}>•</Text>}
                             <Box flexGrow={1} flexShrink={1}>
-                                <Text color={theme.text.primary} bold={isSelected} wrap="truncate-end">
-                                    {target.label}
-                                </Text>
+                                <Selectable lines={[{ text: target.label, color: theme.text.primary, bold: isSelected }]} />
                             </Box>
                             {status.action && (
                                 <Button
@@ -152,9 +151,7 @@ export function DeviceList({ targets, selected, onSelect, onStop, onStart, inert
                             )}
                         </Box>
                         <Box paddingLeft={2}>
-                            <Text color={theme.text.tertiary} wrap="truncate-end">
-                                {capitalized(target.detail)} · {status.word}
-                            </Text>
+                            <Selectable lines={[{ text: `${capitalized(target.detail)} · ${status.word}`, color: theme.text.tertiary }]} />
                         </Box>
                     </Box>
                 )

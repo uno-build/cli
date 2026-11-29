@@ -7,6 +7,7 @@ import { ago } from "../recent.js"
 import { palette, theme } from "../theme.js"
 import { PathLabel } from "./PathLabel.jsx"
 import { Rule } from "./Rule.jsx"
+import { Selectable, SelectableCell } from "./Selectable.jsx"
 
 const NOT_FOUND = "Not found: its folder is gone, or has no uno.config.json."
 
@@ -24,7 +25,9 @@ export const recentListFits = (rows) => Math.max(0, Math.floor((rows - RECENT_TI
 // folder for one without a name in its uno.config.json, the path of its folder in orange, and × to
 // take it out of the list; then when it was opened, in grey. A path that does not fit loses its
 // start, and a name that leaves it no room is cut at the end. A click on a project opens it, and a
-// click on × takes it out; the project under the pointer lightens. With focus (Tab), ↑ ↓ choose
+// click on × takes it out, once released over what it went down on, so that a drag selects what they
+// say instead (see Selectable), the whole path when it takes it; the project under the pointer
+// lightens. With focus (Tab), ↑ ↓ choose
 // one, going round, from the first to the last and from the last to the first; it takes › and the
 // brand tint once a key is pressed (see focus.js), Enter opens it and Delete or Backspace take it
 // out.
@@ -42,6 +45,8 @@ export function RecentList({ projects, rows = projects.length, onOpen, onRemove,
     const removeRefs = useRef(new Map())
     const [index, setIndex] = useState(0)
     const [hovered, setHovered] = useState(null)
+    // What the button went down on, { path, remove }, until it is released, or a drag selects.
+    const pressed = useRef(null)
 
     const shown = projects.slice(0, rows)
     const selected = Math.min(index, shown.length - 1)
@@ -71,12 +76,17 @@ export function RecentList({ projects, rows = projects.length, onOpen, onRemove,
             if (hovered) setHovered(null)
             return
         }
-        if (event.type === "move") {
+        if (event.type === "move" || event.type === "drag") {
+            if (event.type === "drag") pressed.current = null
             const next = at(event)
             if (next?.path !== hovered?.path || next?.remove !== hovered?.remove) setHovered(next)
         } else if (event.type === "down" && event.button === "left") {
+            pressed.current = at(event)
+        } else if (event.type === "up" && pressed.current) {
             const target = at(event)
-            if (!target) return
+            const down = pressed.current
+            pressed.current = null
+            if (target?.path !== down.path || target.remove !== down.remove) return
             const project = shown.find((project) => project.path === target.path)
             setIndex(shown.indexOf(project))
             focus("recent")
@@ -89,9 +99,7 @@ export function RecentList({ projects, rows = projects.length, onOpen, onRemove,
     return (
         <Box flexDirection="column" {...box}>
             <Box height={RECENT_TITLE_ROWS} flexShrink={0}>
-                <Text color={theme.text.tertiary} bold>
-                    Recent projects
-                </Text>
+                <Selectable inert={inert} lines={[{ text: "Recent projects", color: theme.text.tertiary, bold: true }]} />
             </Box>
             <Box ref={listRef} flexDirection="column">
                 {shown.map((project, i) => {
@@ -113,19 +121,25 @@ export function RecentList({ projects, rows = projects.length, onOpen, onRemove,
                             <Box gap={1}>
                                 <Text color={theme.brand.text}>{isSelected ? "›" : " "}</Text>
                                 <Box flexGrow={1} flexShrink={1} width={nameWidth}>
-                                    <Text color={project.found ? theme.highlight : theme.text.disabled} bold wrap="truncate-end">
-                                        {name}
-                                    </Text>
+                                    <Selectable
+                                        inert={inert}
+                                        lines={[{ text: name, color: project.found ? theme.highlight : theme.text.disabled, bold: true }]}
+                                    />
                                 </Box>
                                 <Box flexShrink={0}>
-                                    <Text color={project.found ? theme.text.tertiary : theme.status.warning}>{opened}</Text>
+                                    <Selectable
+                                        inert={inert}
+                                        lines={[{ text: opened, color: project.found ? theme.text.tertiary : theme.status.warning }]}
+                                    />
                                 </Box>
                                 <Box ref={place(removeRefs, project.path)} flexShrink={0}>
                                     <Text color={isHovered && hovered.remove ? theme.status.danger : theme.text.tertiary}>×</Text>
                                 </Box>
                             </Box>
                             <Box marginLeft={2}>
-                                <PathLabel path={project.path} width={Math.max(0, width - 2 - 1)} dim={!project.found} muted color={project.found ? theme.text.primary : undefined} />
+                                <SelectableCell value={project.path} inert={inert}>
+                                    <PathLabel path={project.path} width={Math.max(0, width - 2 - 1)} dim={!project.found} muted color={project.found ? theme.text.primary : undefined} />
+                                </SelectableCell>
                             </Box>
                         </Box>,
                     ]

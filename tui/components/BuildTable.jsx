@@ -5,6 +5,7 @@ import { Box, Text, useBoxMetrics } from "ink"
 import { formatBytes } from "../events.js"
 import { theme } from "../theme.js"
 import { Button } from "./Button.jsx"
+import { Selectable } from "./Selectable.jsx"
 import { Spinner } from "./DeviceList.jsx"
 import { tildePath } from "../paths.js"
 import { canReveal, reveal } from "../reveal.js"
@@ -162,7 +163,7 @@ export function BuildTable({ builds, dir, selected, onSelect, building, onCancel
             {/* After the list, so that it comes after it and its actions with Tab. */}
             <Box flexShrink={0} marginTop={1} justifyContent="space-between" gap={2}>
                 <Button id="build" label="+ Build" variant="tinted" disabled={building} inert={inert} onPress={onNew} />
-                {builds.length > 0 && <Text color={theme.text.tertiary}>{count}</Text>}
+                {builds.length > 0 && <Selectable lines={[{ text: count, color: theme.text.tertiary }]} />}
             </Box>
         </Box>
     )
@@ -189,13 +190,19 @@ function actionsOf(build, { onCancel, onLogs }) {
 function NothingBuilt() {
     return (
         <Box flexDirection="column" flexShrink={0} alignItems="center" paddingY={1} gap={1}>
-            <Text color={theme.text.secondary}>Nothing is built yet</Text>
-            <Box flexDirection="column" alignItems="center">
-                <Text color={theme.text.tertiary}>
-                    <Text color={theme.brand.text}>+ Build</Text> builds the app
-                </Text>
-                <Text color={theme.text.tertiary}>for iOS, Android or the web</Text>
-            </Box>
+            <Selectable align="center" lines={[{ text: "Nothing is built yet", color: theme.text.secondary }]} />
+            <Selectable
+                align="center"
+                lines={[
+                    {
+                        pieces: [
+                            { text: "+ Build", color: theme.brand.text },
+                            { text: " builds the app", color: theme.text.tertiary },
+                        ],
+                    },
+                    { text: "for iOS, Android or the web", color: theme.text.tertiary },
+                ]}
+            />
         </Box>
     )
 }

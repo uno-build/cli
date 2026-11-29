@@ -30,7 +30,7 @@ import { PathLabel } from './PathLabel.jsx'
 import { PathLink } from './PathLink.jsx'
 import { QuestionsDialog } from './QuestionsDialog.jsx'
 import { Rule } from './Rule.jsx'
-import { SelectableText } from './SelectableText.jsx'
+import { Selectable, SelectableCell } from './Selectable.jsx'
 import { Tab, Tabs } from './Tab.jsx'
 import { Table } from './Table.jsx'
 
@@ -436,17 +436,18 @@ function staleNote(warnings) {
 
 // Under a list: that it is without what Apple says, when it did not answer (see staleNote), the action
 // running, and what uno credentials said, an error in red or a warning,
-// with its hint, which a drag selects and copies (see SelectableText), or where it exported one (see
-// Exported). inert: it is not selected, and its links take no clicks.
+// with its hint, or where it exported one (see Exported), which a drag selects (see Selectable).
+// inert: it is not selected, and its links take no clicks.
 function Status({ busy, message, note, inert }) {
     const said = message?.error ?? message?.warn
     return (
         <>
-            {note && <Text color={theme.text.tertiary}>{note}</Text>}
-            {busy && <Text color={theme.text.tertiary}>{busy}…</Text>}
+            {note && <Selectable lines={[{ text: note, color: theme.text.tertiary }]} />}
+            {busy && <Selectable lines={[{ text: `${busy}…`, color: theme.text.tertiary }]} />}
             {message?.exported && <Exported exported={message.exported} inert={inert} />}
             {said && (
-                <SelectableText
+                <Selectable
+                    wrap="wrap"
                     inert={inert}
                     lines={[
                         {
@@ -468,30 +469,45 @@ function Exported({ exported, inert }) {
     return (
         <Box flexDirection="column">
             <Box>
-                <Text color={theme.status.success}>✔ Exported to </Text>
-                <PathLink
-                    label={tildePath(exported.file)}
-                    file={exported.file}
+                <Selectable
                     inert={inert}
-                    color={theme.text.primary}
+                    lines={[{ text: '✔ Exported to ', color: theme.status.success }]}
                 />
-            </Box>
-            {exported.passwordFile && (
-                <Box>
-                    <Text color={theme.text.tertiary}> with its password in </Text>
+                <SelectableCell value={exported.file} inert={inert} flexShrink={1}>
                     <PathLink
-                        label={basename(exported.passwordFile)}
-                        file={exported.passwordFile}
+                        label={tildePath(exported.file)}
+                        file={exported.file}
                         inert={inert}
                         color={theme.text.primary}
                     />
+                </SelectableCell>
+            </Box>
+            {exported.passwordFile && (
+                <Box>
+                    <Selectable
+                        inert={inert}
+                        lines={[{ text: ' with its password in ', color: theme.text.tertiary }]}
+                    />
+                    <SelectableCell value={exported.passwordFile} inert={inert} flexShrink={1}>
+                        <PathLink
+                            label={basename(exported.passwordFile)}
+                            file={exported.passwordFile}
+                            inert={inert}
+                            color={theme.text.primary}
+                        />
+                    </SelectableCell>
                 </Box>
             )}
             {exported.type === 'apple.api-key' && (
-                <Text color={theme.text.tertiary}>
-                    {' '}
-                    Its issuer id, which import asks: {exported.issuerId}
-                </Text>
+                <Selectable
+                    inert={inert}
+                    lines={[
+                        {
+                            text: ` Its issuer id, which import asks: ${exported.issuerId}`,
+                            color: theme.text.tertiary,
+                        },
+                    ]}
+                />
             )}
         </Box>
     )
@@ -555,9 +571,14 @@ function FittedPath({ path }) {
 // What a project without an id says, which its credentials are kept by.
 function NoId() {
     return (
-        <Text color={theme.status.warning} wrap="truncate-end">
-            No id in its uno.config.json, which its credentials are kept by.
-        </Text>
+        <Selectable
+            lines={[
+                {
+                    text: 'No id in its uno.config.json, which its credentials are kept by.',
+                    color: theme.status.warning,
+                },
+            ]}
+        />
     )
 }
 
@@ -586,9 +607,9 @@ function AndroidKeys({ dir, inert, onModal }) {
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" gap={1} overflow="hidden">
             {keys === null && !message?.error ? (
-                <Text color={theme.text.tertiary}>Reading the keys…</Text>
+                <Selectable lines={[{ text: 'Reading the keys…', color: theme.text.tertiary }]} />
             ) : rows.length === 0 ? (
-                <Text color={theme.text.tertiary}>No projects yet.</Text>
+                <Selectable lines={[{ text: 'No projects yet.', color: theme.text.tertiary }]} />
             ) : (
                 <Table
                     inert={quiet}
@@ -768,12 +789,21 @@ function Certificates({ inert, onModal }) {
                 Those of your Apple account, which sign the apps of every project.
             </Text> */}
             {certificates === null && !message?.error ? (
-                <Text color={theme.text.tertiary}>Reading the certificates…</Text>
+                <Selectable
+                    lines={[{ text: 'Reading the certificates…', color: theme.text.tertiary }]}
+                />
             ) : certificates?.length === 0 ? (
                 <>
-                    <Text color={theme.text.disabled}>
-                        No certificates: the device builds can only be signed by Xcode.
-                    </Text>
+                    <Selectable
+                        wrap="wrap"
+                        lines={[
+                            {
+                                text:
+                                    'No certificates: the device builds can only be signed by Xcode.',
+                                color: theme.text.disabled,
+                            },
+                        ]}
+                    />
                     <Box>{buttons}</Box>
                 </>
             ) : (
@@ -926,13 +956,20 @@ function ApiKeys({ inert, onModal }) {
                 certificates and profiles and upload to the App Store.
             </Text> */}
             {keys === null && !message?.error ? (
-                <Text color={theme.text.tertiary}>Reading the keys…</Text>
+                <Selectable lines={[{ text: 'Reading the keys…', color: theme.text.tertiary }]} />
             ) : keys?.length === 0 ? (
                 <>
-                    <Text color={theme.text.disabled}>
-                        No keys: make a team key in App Store Connect → Users and Access →
-                        Integrations → App Store Connect API, and import its .p8.
-                    </Text>
+                    <Selectable
+                        wrap="wrap"
+                        lines={[
+                            {
+                                text:
+                                    'No keys: make a team key in App Store Connect → Users and Access → ' +
+                                    'Integrations → App Store Connect API, and import its .p8.',
+                                color: theme.text.disabled,
+                            },
+                        ]}
+                    />
                     <Box>{importButton}</Box>
                 </>
             ) : (
@@ -1076,14 +1113,21 @@ function ServiceAccountKeys({ inert, onModal }) {
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" gap={1} overflow="hidden">
             {keys === null && !message?.error ? (
-                <Text color={theme.text.tertiary}>Reading the keys…</Text>
+                <Selectable lines={[{ text: 'Reading the keys…', color: theme.text.tertiary }]} />
             ) : keys?.length === 0 ? (
                 <>
-                    <Text color={theme.text.disabled}>
-                        No keys: make a service account in Google Cloud → IAM & Admin → Service
-                        Accounts, with a JSON key, invite its email in the Play Console → Users and
-                        permissions, and import its .json.
-                    </Text>
+                    <Selectable
+                        wrap="wrap"
+                        lines={[
+                            {
+                                text:
+                                    'No keys: make a service account in Google Cloud → IAM & Admin → ' +
+                                    'Service Accounts, with a JSON key, invite its email in the Play ' +
+                                    'Console → Users and permissions, and import its .json.',
+                                color: theme.text.disabled,
+                            },
+                        ]}
+                    />
                     <Box>{importButton}</Box>
                 </>
             ) : (
@@ -1312,9 +1356,11 @@ function IosProfiles({ dir, inert, onModal }) {
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" gap={1} overflow="hidden">
             {data === null && !message?.error ? (
-                <Text color={theme.text.tertiary}>Reading the profiles…</Text>
+                <Selectable
+                    lines={[{ text: 'Reading the profiles…', color: theme.text.tertiary }]}
+                />
             ) : rows.length === 0 ? (
-                <Text color={theme.text.tertiary}>No projects yet.</Text>
+                <Selectable lines={[{ text: 'No projects yet.', color: theme.text.tertiary }]} />
             ) : (
                 <Table
                     inert={quiet}

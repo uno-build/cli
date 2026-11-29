@@ -36,6 +36,7 @@ import { PathLabel } from './components/PathLabel.jsx'
 // import { LOGO_SIZE, Logo } from "./components/Logo.jsx"
 import { QuestionsDialog } from './components/QuestionsDialog.jsx'
 import { RecentList, recentListFits, recentListHeight } from './components/RecentList.jsx'
+import { Selectable, SelectionGroup, SelectionProvider } from './components/Selectable.jsx'
 import { Rule, VerticalRule } from './components/Rule.jsx'
 import { BAR_ROWS, CommandBar, SessionPanel, panelHeight } from './components/Session.jsx'
 import { Tab, Tabs } from './components/Tab.jsx'
@@ -290,8 +291,9 @@ function projectKeystore() {
 // imports for the project, for good, before the build. --keystore, which signs with one that uno
 // does not keep, is for CI, and the TUI offers it only to a project without an id in its
 // uno.config.json, which uno keeps no keystore for. A build of the TUI is always signed, on iOS
-// too: an unsigned one, to sign it later, is for the command line, and so is a .p12 that uno does
-// not keep, like in CI, which uno credentials imports as a certificate otherwise. On Android it is asked only
+// too: an unsigned one, to sign it later, is for the command line, and so is a .p12 or an identity
+// of the keychain that uno does not keep, like in CI, which uno credentials imports as a
+// certificate otherwise. On iOS that leaves two: Project credentials, or Xcode team. On Android it is asked only
 // when there is something to choose, Create or Import: with the keystore of the project, or
 // without an id, it takes its default, project or keystore, which the command still shows.
 const ANDROID_KEYSTORE = ['credentials', '--platform', 'android', '--type', 'keystore', '--action']
@@ -309,7 +311,7 @@ const SIGNING_ARG = {
         const signed = options.filter((option) => option.value !== 'unsigned')
         if (args.platform === 'ios')
             return iosSigningOptions(
-                signed.filter((option) => option.value !== 'p12'),
+                signed.filter((option) => !['p12', 'keychain'].includes(option.value)),
                 args.distribution,
             )
         if (args.platform !== 'android') return signed
@@ -342,7 +344,7 @@ const SIGNING_ARG = {
     default: (args, given) => {
         const way = BUILD_ARGS.signing.default(args, given)
         if (args.platform === 'ios') {
-            if (way !== 'managed' && way !== 'p12') return way
+            if (way === 'team') return way
             return iosSigningOptions([{ value: 'managed' }], args.distribution)[0]?.value ?? 'team'
         }
         if (args.platform !== 'android') return way
@@ -848,78 +850,81 @@ function NoProjectScreen({
     return (
         <Box width={columns} height={rows} flexDirection="column" backgroundColor={theme.bg.page}>
             <Header note={quitting ? 'Closing…' : null} onAccount={onAccount} inert={inert} />
-            {mode === 'creating' ? (
-                <Box
-                    flexGrow={1}
-                    flexBasis={0}
-                    flexDirection="column"
-                    paddingX={2}
-                    paddingY={1}
-                    gap={1}
-                    overflow="hidden"
-                >
-                    <LogView
-                        source="create"
-                        title={target?.label ?? 'Create'}
-                        note={target?.detail}
-                        lines={target?.lines ?? []}
-                        inert={quitting || covered}
-                        flexGrow={1}
-                    />
-                    {failed && (
-                        <Button
-                            id="back"
-                            label="‹ Back"
-                            variant="link"
-                            autoFocus
-                            inert={quitting || covered}
-                            onPress={() => setMode('idle')}
-                        />
-                    )}
-                </Box>
-            ) : (
-                <Box
-                    flexGrow={1}
-                    flexDirection="column"
-                    alignItems="center"
-                    justifyContent="center"
-                    gap={1}
-                    paddingBottom={odd}
-                >
-                    {/* The logo, over Create new project, where it fits:
-                    {logo && (
-                        <Box marginBottom={1}>
-                            <Logo />
-                        </Box>
-                    )}
-                    */}
-                    {recentRows > 0 && (
-                        <RecentList
-                            projects={recent}
-                            rows={recentRows}
-                            inert={inert}
-                            onOpen={onOpen}
-                            onRemove={(path) => setRecent(recentList(forgetRecent(path)))}
-                            width={startWidth}
-                            height={recentHeight}
-                            flexShrink={0}
-                        />
-                    )}
-                    {/* Under the list, in line with the paths of its projects, after their ›, its label after the cell of its fill. */}
+            <SelectionGroup inert={quitting || covered}>
+                {mode === 'creating' ? (
                     <Box
-                        width={recentRows > 0 ? startWidth : undefined}
-                        paddingLeft={recentRows > 0 ? 1 : 0}
+                        flexGrow={1}
+                        flexBasis={0}
+                        flexDirection="column"
+                        paddingX={2}
+                        paddingY={1}
+                        gap={1}
+                        overflow="hidden"
                     >
-                        <Button
-                            id="create"
-                            label={CREATE_LABEL}
-                            variant="tinted"
-                            inert={inert}
-                            onPress={() => setMode('dialog')}
+                        <LogView
+                            source="create"
+                            title={target?.label ?? 'Create'}
+                            note={target?.detail}
+                            lines={target?.lines ?? []}
+                            inert={quitting || covered}
+                            flexGrow={1}
                         />
+                        {failed && (
+                            <Button
+                                id="back"
+                                label="‹ Back"
+                                variant="link"
+                                autoFocus
+                                inert={quitting || covered}
+                                onPress={() => setMode('idle')}
+                            />
+                        )}
                     </Box>
-                </Box>
-            )}
+                ) : (
+                    <Box
+                        flexGrow={1}
+                        flexDirection="column"
+                        alignItems="center"
+                        justifyContent="center"
+                        gap={1}
+                        paddingBottom={odd}
+                    >
+                        {/* The logo, over Create new project, where it fits:
+                        {logo && (
+                            <Box marginBottom={1}>
+                                <Logo />
+                            </Box>
+                        )}
+                        */}
+                        {recentRows > 0 && (
+                            <RecentList
+                                projects={recent}
+                                rows={recentRows}
+                                inert={inert}
+                                onOpen={onOpen}
+                                onRemove={(path) => setRecent(recentList(forgetRecent(path)))}
+                                width={startWidth}
+                                height={recentHeight}
+                                flexShrink={0}
+                            />
+                        )}
+                        {/* Under the list, in line with the paths of its projects, after their ›,
+                            its label after the cell of its fill. */}
+                        <Box
+                            width={recentRows > 0 ? startWidth : undefined}
+                            paddingLeft={recentRows > 0 ? 1 : 0}
+                        >
+                            <Button
+                                id="create"
+                                label={CREATE_LABEL}
+                                variant="tinted"
+                                inert={inert}
+                                onPress={() => setMode('dialog')}
+                            />
+                        </Box>
+                    </Box>
+                )}
+            </SelectionGroup>
 
             {mode === 'dialog' && (
                 <QuestionsDialog
@@ -1056,79 +1061,82 @@ function ProjectScreen({
                 inert={inert}
             />
 
-            {tab === 'run' ? (
-                <Box
-                    flexGrow={1}
-                    flexBasis={0}
-                    flexDirection="row"
-                    paddingX={2}
-                    paddingY={1}
-                    overflow="hidden"
-                >
-                    {/* What runs, on the left, and the log of the one selected in it on the right,
-                        with a line between them. + Run is in line with the rows of the list. */}
-                    <Box width={SIDE_COLUMN} flexShrink={0} flexDirection="column" gap={1}>
-                        <DeviceList
-                            targets={targets}
-                            selected={current?.key}
-                            onSelect={setSelected}
-                            onStop={(key) => runner.stop(key)}
-                            onStart={(key) => runner.start(runner.targets.get(key))}
-                            inert={inert}
-                        />
-                        <Box>
-                            <Button
-                                id="run"
-                                label="+ Run"
-                                variant="tinted"
-                                autoFocus
-                                inert={inert}
-                                onPress={() => setDialog('run')}
-                            />
-                        </Box>
-                    </Box>
-
-                    <VerticalRule marginX={2} />
-
-                    <LogView
-                        source={current?.key}
-                        title={current ? current.label : 'Logs'}
-                        note={current?.detail}
-                        lines={current?.lines ?? []}
-                        empty={<NothingRunning />}
-                        inert={inert}
+            <SelectionGroup inert={inert}>
+                {tab === 'run' ? (
+                    <Box
                         flexGrow={1}
+                        flexBasis={0}
+                        flexDirection="row"
+                        paddingX={2}
+                        paddingY={1}
+                        overflow="hidden"
+                    >
+                        {/* What runs, on the left, and the log of the one selected in it on the
+                            right, with a line between them. + Run is in line with the rows of the
+                            list. */}
+                        <Box width={SIDE_COLUMN} flexShrink={0} flexDirection="column" gap={1}>
+                            <DeviceList
+                                targets={targets}
+                                selected={current?.key}
+                                onSelect={setSelected}
+                                onStop={(key) => runner.stop(key)}
+                                onStart={(key) => runner.start(runner.targets.get(key))}
+                                inert={inert}
+                            />
+                            <Box>
+                                <Button
+                                    id="run"
+                                    label="+ Run"
+                                    variant="tinted"
+                                    autoFocus
+                                    inert={inert}
+                                    onPress={() => setDialog('run')}
+                                />
+                            </Box>
+                        </Box>
+
+                        <VerticalRule marginX={2} />
+
+                        <LogView
+                            source={current?.key}
+                            title={current ? current.label : 'Logs'}
+                            note={current?.detail}
+                            lines={current?.lines ?? []}
+                            empty={<NothingRunning />}
+                            inert={inert}
+                            flexGrow={1}
+                        />
+                    </Box>
+                ) : tab === 'build' ? (
+                    <BuildTable
+                        builds={builds}
+                        dir={dir}
+                        selected={selectedBuild}
+                        onSelect={setSelectedBuild}
+                        building={building}
+                        onCancel={(key) => builder.stop(key)}
+                        onLogs={onLogs}
+                        onNew={() => {
+                            askApple()
+                            setDialog('build')
+                        }}
+                        inert={inert}
                     />
-                </Box>
-            ) : tab === 'build' ? (
-                <BuildTable
-                    builds={builds}
-                    dir={dir}
-                    selected={selectedBuild}
-                    onSelect={setSelectedBuild}
-                    building={building}
-                    onCancel={(key) => builder.stop(key)}
-                    onLogs={onLogs}
-                    onNew={() => {
-                        askApple()
-                        setDialog('build')
-                    }}
-                    inert={inert}
-                />
-            ) : (
-                <SubmitTable
-                    dir={dir}
-                    builds={builds}
-                    submits={submits}
-                    platform={submitPlatform}
-                    onPlatform={setSubmitPlatform}
-                    onSubmit={submit}
-                    onCancel={(key) => submitter.stop(key)}
-                    onLogs={onLogs}
-                    onAccount={onAccount}
-                    inert={inert}
-                />
-            )}
+                ) : (
+                    <SubmitTable
+                        dir={dir}
+                        builds={builds}
+                        submits={submits}
+                        platform={submitPlatform}
+                        onPlatform={setSubmitPlatform}
+                        onSubmit={submit}
+                        onCancel={(key) => submitter.stop(key)}
+                        onLogs={onLogs}
+                        onAccount={onAccount}
+                        inert={inert}
+                    />
+                )}
+            </SelectionGroup>
 
             {dialog === 'run' && (
                 <QuestionsDialog
@@ -1229,30 +1237,46 @@ function AccountScreen({ dir, width: columns, height: rows, quitting, covered, o
                 </Tabs>
                 <Rule marginX={1} />
             </Box>
-            {tab === 'credentials' ? (
-                <CredentialsTab dir={dir} inert={inert} onModal={setModal} />
-            ) : (
-                <ComingSoon key={tab} title={current.title} icon={current.icon} />
-            )}
+            <SelectionGroup inert={inert}>
+                {tab === 'credentials' ? (
+                    <CredentialsTab dir={dir} inert={inert} onModal={setModal} />
+                ) : (
+                    <ComingSoon key={tab} title={current.title} icon={current.icon} />
+                )}
+            </SelectionGroup>
         </Box>
     )
 }
 
-// The log before anything runs.
+// The log before anything runs, which a drag selects apart from the list next to it (see
+// Selectable).
 function NothingRunning() {
     return (
-        <Box
-            flexDirection="column"
-            flexGrow={1}
-            alignItems="center"
-            justifyContent="center"
-            gap={1}
-        >
-            <Text color={theme.text.secondary}>Nothing is running</Text>
-            <Text color={theme.text.tertiary}>
-                <Text color={theme.brand.text}>+ Run</Text> starts the app
-            </Text>
-        </Box>
+        <SelectionGroup>
+            <Box
+                flexDirection="column"
+                flexGrow={1}
+                alignItems="center"
+                justifyContent="center"
+                gap={1}
+            >
+                <Selectable
+                    align="center"
+                    lines={[{ text: 'Nothing is running', color: theme.text.secondary }]}
+                />
+                <Selectable
+                    align="center"
+                    lines={[
+                        {
+                            pieces: [
+                                { text: '+ Run', color: theme.brand.text },
+                                { text: ' starts the app', color: theme.text.tertiary },
+                            ],
+                        },
+                    ]}
+                />
+            </Box>
+        </SelectionGroup>
     )
 }
 
@@ -1269,10 +1293,14 @@ function ComingSoon({ title, icon }) {
             overflow="hidden"
         >
             {icon && <Image src={icon} />}
-            <Text color={theme.text.primary} bold>
-                {title}
-            </Text>
-            <Text color={theme.text.tertiary}>Coming soon</Text>
+            <Selectable
+                align="center"
+                lines={[{ text: title, color: theme.text.primary, bold: true }]}
+            />
+            <Selectable
+                align="center"
+                lines={[{ text: 'Coming soon', color: theme.text.tertiary }]}
+            />
         </Box>
     )
 }
@@ -1286,7 +1314,9 @@ for (const signal of ['SIGHUP', 'SIGTERM']) process.on(signal, () => process.exi
 const mouse = createMouseInput()
 const app = render(
     <MouseContext.Provider value={mouse.events}>
-        <App />
+        <SelectionProvider>
+            <App />
+        </SelectionProvider>
     </MouseContext.Provider>,
     // Ctrl+C quits through the App, which stops what runs first. Each frame writes only the lines
     // that changed: rewriting the whole screen, as Ink does by default, erases it first, and a
