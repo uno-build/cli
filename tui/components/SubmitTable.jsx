@@ -18,12 +18,13 @@ import { Tab, Tabs } from './Tab.jsx'
 // build number, which the store takes once for each version, aligned to its right, like the
 // actions under it, as the time of a build is (see BuildTable). The platform is the tab it is in,
 // which says the store too. The last column, with no title, has the action of a pending build, like
-// Submit, empty for the builds that App Store Connect has.
+// Submit, empty for the builds that App Store Connect has, wide enough for Submit or Cancel to
+// stand apart from the build number.
 const COLUMNS = [
     { name: 'status', title: 'STATUS', width: 15 },
     { name: 'version', title: 'VERSION', width: 14 },
     { name: 'build', title: 'BUILD', width: 9, right: true },
-    { name: 'action', title: '', width: 10, right: true },
+    { name: 'action', title: '', width: 14, right: true },
 ]
 // The tabs of the platforms, in their order, by their store.
 const PLATFORMS = [
@@ -330,9 +331,10 @@ function uploadedRow(build) {
 // longer pending, and is one of those that App Store Connect has.
 // Under it, on iOS, the builds that App Store Connect has of the app, the newest first, with where
 // each one is, in bold, and when it was uploaded or why it went wrong, and its version, a link to it
-// there, which uno submit --action list gives with a team key (see useUploaded). With no build, the
-// table says what goes there, and under it, on iOS, what App Store Connect could not say yet, without
-// a team key, while it is asked or when it failed (see AskingUploaded).
+// there, which uno submit --action list gives with a team key (see useUploaded), and under them, on
+// iOS, what App Store Connect could not say yet, without a team key, while it is asked or when it
+// failed (see AskingUploaded). Over the table, while nothing is pending, what goes there (see
+// NothingToSubmit).
 // builds: the targets of the builder, with store, the platform of the build that goes to a store,
 // for those that make one. submits: the targets of the uploads, by platform, each with the key of
 // the build it uploads. onSubmit(build): uploads one. onCancel(key): cancels an upload. onLogs(id):
@@ -397,6 +399,7 @@ export function SubmitTable({
                 paddingY={1}
                 overflow="hidden"
             >
+                {!pending && <NothingToSubmit platform={platform} />}
                 <Box
                     ref={listRef}
                     flexGrow={1}
@@ -419,7 +422,6 @@ export function SubmitTable({
                                 ? actionsOf(item, context)
                                 : { version: { onPress: () => openBrowser(item.url) } }
                         }
-                        empty={<NothingToSubmit platform={platform} />}
                         width={Math.max(0, width - 4)}
                         fits={Math.max(1, Math.floor((listHeight - LIST_CHROME + 1) / ROWS))}
                         onSelect={setSelected}
@@ -498,10 +500,11 @@ function AskingUploaded({ store, hasKey }) {
     )
 }
 
-// The table before there is anything to submit on the platform, between its lines.
+// Over the table while nothing is pending on the platform, even with the builds that App Store Connect
+// has under it: that a build of its kind goes there.
 function NothingToSubmit({ platform }) {
     return (
-        <Box flexDirection="column" flexShrink={0} alignItems="center" paddingY={1} gap={1}>
+        <Box flexDirection="column" flexShrink={0} alignItems="center" marginBottom={1} gap={1}>
             <Text color={theme.text.secondary}>Nothing to submit yet</Text>
             <Text color={theme.text.tertiary}>
                 {platform === 'ios'
