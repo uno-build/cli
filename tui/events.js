@@ -167,7 +167,7 @@ const RESULTS = {
                   ),
               ],
     }),
-    // What it did, with the credentials of its --type: how many it lists, or the one it made or removed.
+    // What it did, with the credentials of its --type: how many it lists, or the one it made, exported or removed.
     credentials: (data, _cwd, args) => {
         const type = CREDENTIALS[flagOf(args, "type")] ?? CREDENTIALS.keystore
         const action = flagOf(args, "action")
@@ -175,7 +175,7 @@ const RESULTS = {
             const count = data[type.key].length
             return { lines: [line(count ? "success" : "note", `${count ? "✔ " : ""}${plural(count, type.one)}`)] }
         }
-        const done = { create: "Created", import: "Imported", remove: "Removed" }[action] ?? "Done:"
+        const done = { create: "Created", import: "Imported", export: "Exported", remove: "Removed" }[action] ?? "Done:"
         return { lines: [line("success", `✔ ${done} the ${type.one}`)] }
     },
     run: (data) => {

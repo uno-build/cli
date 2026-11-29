@@ -30,10 +30,13 @@ import {
 } from '../../../lib/apple.js'
 import {
     addCredential,
+    exportCredential,
+    fileName,
     learnCredential,
     removeCredential,
     savedApiKeys,
     savedCertificates,
+    savedCredential,
     savedProfiles,
     writePrivate,
 } from '../../../lib/credentials.js'
@@ -304,6 +307,20 @@ export async function listProfiles(projects) {
         })
     }
     return { profiles }
+}
+
+// Writes a copy of a provisioning profile into dir, named by its project and its distribution, as
+// <project>-<distribution>.mobileprovision, as import takes it back.
+export async function exportProfile(id, dir) {
+    const saved =
+        savedCredential('profile', id) ??
+        fail(`uno keeps no provisioning profile ${id}.`, {
+            code: 'not_found',
+            hint: 'uno credentials --platform ios --type profile --action list --all lists them.',
+        })
+    const project = knownProject(saved.project)
+    const name = `${fileName(project.title ?? saved.project)}-${saved.distribution}.mobileprovision`
+    return { ...describe(saved, project), ...(await exportCredential(saved, dir, name)) }
 }
 
 // Removes a provisioning profile for good, by its id.

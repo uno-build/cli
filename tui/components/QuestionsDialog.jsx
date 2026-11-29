@@ -150,6 +150,7 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
                                     clean={ARGS[step.name].path ? droppedPath : ARGS[step.name].secret ? (text) => text : undefined}
                                     secret={ARGS[step.name].secret}
                                     browse={ARGS[step.name].path && canPickFile() ? resolveValue(ARGS[step.name].description, step.all) : null}
+                                    folder={Boolean(ARGS[step.name].folder)}
                                     validate={(value) => check(step.name, ARGS[step.name], value, step.all)}
                                     onSubmit={answer}
                                 />
@@ -253,7 +254,9 @@ function Answered({ ARGS, gutter, name, answers }) {
 // a path dropped onto the terminal into the path. browse, the title of the file chooser of the
 // system, gives it a Browse button under it, and Ctrl+O, which open the chooser: the file chosen
 // is written in, relative to the folder of the TUI when it is in it, and taken as if typed.
-function TextInput({ initial, validate, onSubmit, clean = (text) => text.trim(), secret = false, browse = null }) {
+// browse: the title of the window of the system that chooses a file, or a folder with folder, which
+// Ctrl+O and Browse… open; null without one.
+function TextInput({ initial, validate, onSubmit, clean = (text) => text.trim(), secret = false, browse = null, folder = false }) {
     const [value, setValue] = useState("")
     const [error, setError] = useState(null)
     const [picking, setPicking] = useState(false)
@@ -267,7 +270,7 @@ function TextInput({ initial, validate, onSubmit, clean = (text) => text.trim(),
     const pick = async () => {
         if (picking) return
         setPicking(true)
-        const path = await pickFile({ prompt: browse, folder: process.cwd() })
+        const path = await pickFile({ prompt: browse, folder: process.cwd(), directory: folder })
         setPicking(false)
         if (!path) return
         const inside = relative(process.cwd(), path)
@@ -321,7 +324,7 @@ function TextInput({ initial, validate, onSubmit, clean = (text) => text.trim(),
             {browse && (
                 <Box marginTop={1} gap={2}>
                     <Button label="Browse…" variant="tinted" focusable={false} disabled={picking} onPress={pick} />
-                    {picking && <Dots text="Choosing a file in the window of the system" />}
+                    {picking && <Dots text={`Choosing a ${folder ? "folder" : "file"} in the window of the system`} />}
                 </Box>
             )}
         </Box>

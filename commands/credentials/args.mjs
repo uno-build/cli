@@ -101,6 +101,7 @@ export const ARGS = defineArgs({
                 when: (args) => ['keystore', 'certificate', 'profile'].some((type) => ofType(type)(args)),
             },
             { value: 'import', label: 'Import', hint: '(one you already have)' },
+            { value: 'export', label: 'Export', hint: '(a copy of one, with its password, as import takes it)' },
             { value: 'remove', label: 'Remove', hint: '(deletes it for good)' },
         ],
     },
@@ -223,13 +224,25 @@ export const ARGS = defineArgs({
         },
         when: creating('profile'),
     },
-    // The credential to remove, by its id, as list gives it.
+    // The credential to export or remove, by its id, as list gives it.
     id: {
         badge: 'id',
         description: 'The id of the credential, as list gives it',
         required: true,
         validate: (value) => UUID.test(value) || `Not the id of a credential: ${value}`,
-        when: doing('remove'),
+        when: doing('export', 'remove'),
+    },
+    // The folder to export to, which has to be there: never one by default, for what it writes are secrets.
+    dir: {
+        badge: 'dir',
+        description: 'Where to? A folder',
+        placeholder: '~/Downloads',
+        path: true,
+        folder: true,
+        required: true,
+        validate: (dir) =>
+            (existsSync(resolve(dir)) && statSync(resolve(dir)).isDirectory()) || `Folder not found: ${dir}`,
+        when: doing('export'),
     },
     // The project, by the id of its uno.config.json, by default the one of the folder.
     project: {
@@ -237,7 +250,7 @@ export const ARGS = defineArgs({
         description: 'The id of the project',
         default: '',
         ask: false,
-        when: (args) => !ofAccount(args) && args.action !== 'remove',
+        when: (args) => !ofAccount(args) && !doing('export', 'remove')(args),
     },
     all: {
         description: 'Those of every project, not only of this one',

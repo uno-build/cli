@@ -27,4 +27,5 @@ test('the file chooser opens with its title and folder quoted for AppleScript', 
         pickFileScript({ prompt: 'Which "key"?', folder: '/Users/me/My \\ Game' }),
         'POSIX path of (choose file with prompt "Which \\"key\\"?" default location (POSIX file "/Users/me/My \\\\ Game"))',
     )
+    assert.equal(pickFileScript({ directory: true }), 'POSIX path of (choose folder)')
 })

@@ -124,6 +124,31 @@ describe('uno credentials', () => {
             )
             assert.equal(uno(keystore('--action', 'list')).data.keystores.length, 1)
 
+            // export writes a copy named by the project, with its password next to it, private, which import takes
+            // back as it is; it never writes over one, and takes a folder that is there, always given.
+            const out = join(dir, 'exported')
+            mkdirSync(out)
+            assert.equal(uno(keystore('--action', 'export', '--id', created.data.id)).data.arg, 'dir')
+            assert.equal(uno(keystore('--action', 'export', '--id', created.data.id, '--dir', join(dir, 'nowhere'))).data.arg, 'dir')
+            const exported = uno(keystore('--action', 'export', '--id', created.data.id, '--dir', out))
+            assert.equal(exported.code, 0, JSON.stringify(exported.data))
+            assert.equal(exported.data.file, join(out, 'my-game-upload.jks'))
+            assert.equal(exported.data.passwordFile, join(out, 'my-game-upload.password'))
+            assert.equal(exported.data.password, undefined)
+            assert.deepEqual(readFileSync(exported.data.file), readFileSync(blob))
+            assert.equal(readFileSync(exported.data.passwordFile, 'utf8'), `${record.password}\n`)
+            for (const file of [exported.data.file, exported.data.passwordFile]) {
+                assert.equal(statSync(file).mode & 0o777, 0o600, file)
+            }
+            assert.equal(uno(keystore('--action', 'export', '--id', created.data.id, '--dir', out)).data.code, 'file_exists')
+            const OTHER = '9d1f3a7e-2b4c-4e6d-8f0a-1c2b3d4e5f60'
+            const back = uno(keystore('--action', 'import', '--file', exported.data.file, '--project', OTHER), {
+                env: { UNO_KEYSTORE_PASSWORD: undefined },
+            })
+            assert.equal(back.code, 0, JSON.stringify(back.data))
+            assert.equal(back.data.sha256, created.data.sha256)
+            uno(keystore('--action', 'remove', '--id', back.data.id))
+
             const removed = uno(keystore('--action', 'remove', '--id', created.data.id))
             assert.equal(removed.code, 0)
             assert.ok(!existsSync(blob))

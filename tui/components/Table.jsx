@@ -10,13 +10,13 @@ import { Rule } from "./Rule.jsx"
 // with a line under them, and then the groups, with a line between them. A group is something with
 // rows of its own, like a project and its profiles: what it is goes in the first column, its lead,
 // on the first row of the group only, and as many rows as it has under it, like a cell with rowspan;
-// then its rows, each with Remove at the end, a button like + Import, in red; or, without rows, what it says in their place, empty;
+// then its rows, each with Export and Remove at the end, buttons like + Import, Remove in red; or, without rows, what it says in their place, empty;
 // and under them its footer, like + Import. Under the groups, after a line, the footer of the table.
 //
 // columns: [{ title, width }], the first the lead. Each is as wide as its width and the gutter
-// after it, and the last one gives up cells when the terminal is narrow, with Remove right after
-// it, near what it removes, and not at the far end of a wide terminal.
-// groups: [{ key, lead: [cells, a row each], rows: [{ key, cells, onRemove, removeId }], empty,
+// after it, and the last one gives up cells when the terminal is narrow, with Export and Remove
+// right after it, near what they act on, and not at the far end of a wide terminal.
+// groups: [{ key, lead: [cells, a row each], rows: [{ key, cells, onExport, exportId, onRemove, removeId }], empty,
 // footer }], where a cell is { text, color, bold }, or { node } to show something else, and value,
 // what it copies when it is not its text.
 //
@@ -223,6 +223,17 @@ function Group({ group, top, lead, columns, inert, selectable }) {
                                       />
                                   </Cell>
                               ))}
+                              {row.onExport && (
+                                  <Box marginRight={row.onRemove ? 1 : 0}>
+                                      <Button
+                                          id={row.exportId}
+                                          label="Export"
+                                          variant="tinted"
+                                          inert={inert}
+                                          onPress={row.onExport}
+                                      />
+                                  </Box>
+                              )}
                               {row.onRemove && (
                                   <Button
                                       id={row.removeId}

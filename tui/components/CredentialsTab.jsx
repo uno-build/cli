@@ -1,5 +1,6 @@
 import { existsSync, statSync } from 'node:fs'
-import { basename, resolve } from 'node:path'
+import { homedir } from 'node:os'
+import { basename, join, resolve } from 'node:path'
 import { useEffect, useRef, useState } from 'react'
 import { Box, Text } from 'ink'
 import { keystoreOpens, keystorePassword } from '../../commands/build/android/sign.mjs'
@@ -13,10 +14,12 @@ import { keptProfiles } from '../../commands/credentials/ios/profile.mjs'
 import { DISTRIBUTIONS, IDENTITY_KINDS, certificateUrl, p12Opens, profileUrl } from '../../lib/apple.js'
 import { openBrowser } from '../../lib/browser.js'
 import { projectConfig, recentProjects } from '../../lib/projects.js'
+import { tildePath } from '../paths.js'
 import { runUno } from '../runner.js'
 import { theme } from '../theme.js'
 import { Button } from './Button.jsx'
 import { PathLabel } from './PathLabel.jsx'
+import { PathLink } from './PathLink.jsx'
 import { QuestionsDialog } from './QuestionsDialog.jsx'
 import { Rule } from './Rule.jsx'
 import { SelectableText } from './SelectableText.jsx'
@@ -161,6 +164,23 @@ const confirmArgs = (description, warning) => ({
         default: 'cancel',
     },
 })
+
+// The question of exporting a credential: the folder its copy goes to, ~/Downloads by default, or the
+// home without one, which may be dropped onto the terminal or chosen in a window of the system, with
+// what it writes there in red when it is a secret (see uno credentials --action export).
+const exportArgs = (warning) => {
+    const downloads = join(homedir(), 'Downloads')
+    return {
+        dir: {
+            ...CREDENTIALS_ARGS.dir,
+            when: undefined,
+            default: tildePath(existsSync(downloads) ? downloads : homedir()),
+            warning,
+        },
+    }
+}
+// What exporting a credential that has a password says: it goes next to it.
+const PASSWORD_NEXT_TO_IT = 'Its password goes next to it, in a .password file: with both, anyone signs as you.'
 
 // The questions of importing a keystore: the file, which may be dropped onto the terminal, and its
 // password, asked only when the .password file next to it, if any, does not open it, and checked as
@@ -358,15 +378,19 @@ function useCredentials(load, onModal, refine) {
         onModal?.(dialog !== null)
     }, [dialog])
 
-    // onError, when given, hears an error first, and says with true that it took it, like by asking again.
-    const act = (text, args, env, onError) => {
+    // env: variables for the command, like a password. onError, when given, hears an error first, and
+    // says with true that it took it, like by asking again; onResult hears the result, instead of the
+    // first warning being said; and again, true by default, reads the list again after, which an
+    // action that changes nothing, like export, leaves.
+    const act = (text, args, { env, onError, onResult, again = true } = {}) => {
         setDialog(null)
         setBusy(text)
         setMessage(null)
         runUno(args, { env })
-            .then(
-                ({ warnings }) =>
-                    warnings[0] && setMessage({ warn: warnings[0].text, hint: warnings[0].hint }),
+            .then(({ data, warnings }) =>
+                onResult
+                    ? onResult(data)
+                    : warnings[0] && setMessage({ warn: warnings[0].text, hint: warnings[0].hint }),
             )
             .catch(
                 (error) =>
@@ -375,10 +399,17 @@ function useCredentials(load, onModal, refine) {
             )
             .finally(() => {
                 setBusy(null)
-                reload()
+                if (again) reload()
             })
     }
-    return { data, note, busy, message, setMessage, dialog, setDialog, act }
+    // Exports a credential with uno credentials, of the type of args, into the folder dir, and says
+    // where its copy is (see Exported).
+    const exportTo = (text, args, id, dir) =>
+        act(text, [...args, '--action', 'export', '--id', id, '--dir', dir], {
+            onResult: (exported) => setMessage({ exported }),
+            again: false,
+        })
+    return { data, note, busy, message, setMessage, dialog, setDialog, act, exportTo }
 }
 
 // What a list says when Apple did not answer, by the warnings of uno credentials: that it is without
@@ -392,13 +423,15 @@ function staleNote(warnings) {
 
 // Under a list: that it is without what Apple says, when it did not answer (see staleNote), the action
 // running, and what uno credentials said, an error in red or a warning,
-// with its hint, which a drag selects and copies (see SelectableText). inert: it is not selected.
+// with its hint, which a drag selects and copies (see SelectableText), or where it exported one (see
+// Exported). inert: it is not selected, and its links take no clicks.
 function Status({ busy, message, note, inert }) {
     const said = message?.error ?? message?.warn
     return (
         <>
             {note && <Text color={theme.text.tertiary}>{note}</Text>}
             {busy && <Text color={theme.text.tertiary}>{busy}…</Text>}
+            {message?.exported && <Exported exported={message.exported} inert={inert} />}
             {said && (
                 <SelectableText
                     inert={inert}
@@ -409,6 +442,34 @@ function Status({ busy, message, note, inert }) {
                 />
             )}
         </>
+    )
+}
+
+// Where uno credentials exported a credential: its copy, as a link that shows it in its folder (see
+// PathLink), and under it its password, when it has one, and the issuer id of a key of App Store
+// Connect, which its .p8 does not have and import asks.
+function Exported({ exported, inert }) {
+    return (
+        <Box flexDirection="column">
+            <Box>
+                <Text color={theme.status.success}>✔ Exported to </Text>
+                <PathLink label={tildePath(exported.file)} file={exported.file} inert={inert} color={theme.text.primary} />
+            </Box>
+            {exported.passwordFile && (
+                <Box>
+                    <Text color={theme.text.tertiary}>  with its password in </Text>
+                    <PathLink
+                        label={basename(exported.passwordFile)}
+                        file={exported.passwordFile}
+                        inert={inert}
+                        color={theme.text.primary}
+                    />
+                </Box>
+            )}
+            {exported.type === 'apple.api-key' && (
+                <Text color={theme.text.tertiary}>  Its issuer id, which import asks: {exported.issuerId}</Text>
+            )}
+        </Box>
     )
 }
 
@@ -474,7 +535,8 @@ function NoId() {
 }
 
 // The projects and their upload keys, in a table (see Table): a project, and its keystore, Upload
-// key, by when it expires and its SHA-256; or that it has none, with + create and + import under it, or no id. Remove asks first, and
+// key, by when it expires and its SHA-256; or that it has none, with + create and + import under it, or no id. Export asks
+// where its copy goes, with its password (see exportArgs), Remove asks first, and
 // + import asks the keystore and its password. What uno credentials says goes under them: an error
 // in red, or the warning of a key made, to keep a copy.
 function AndroidKeys({ dir, inert, onModal }) {
@@ -485,11 +547,12 @@ function AndroidKeys({ dir, inert, onModal }) {
         dialog,
         setDialog,
         act: run,
+        exportTo,
     } = useCredentials(
         () => runUno([...KEYSTORE, '--action', 'list', '--all']).then(({ data }) => data.keystores),
         onModal,
     )
-    const act = (text, args, env) => run(text, [...KEYSTORE, ...args], env)
+    const act = (text, args, options) => run(text, [...KEYSTORE, ...args], options)
 
     const quiet = inert || busy !== null || dialog !== null
     const rows = keys ? projectRows(keys, dir) : []
@@ -520,6 +583,8 @@ function AndroidKeys({ dir, inert, onModal }) {
                                           { text: row.key.expires.slice(0, 10) },
                                           { text: row.key.sha256 },
                                       ],
+                                      exportId: `export-${row.id}`,
+                                      onExport: () => setDialog({ export: row }),
                                       removeId: `remove-${row.id}`,
                                       onRemove: () => setDialog({ remove: row }),
                                   },
@@ -573,8 +638,19 @@ function AndroidKeys({ dir, inert, onModal }) {
                                 '--project',
                                 dialog.import.id,
                             ],
-                            password ? { UNO_KEYSTORE_PASSWORD: password } : {},
+                            { env: password ? { UNO_KEYSTORE_PASSWORD: password } : {} },
                         )
+                    }
+                    onCancel={() => setDialog(null)}
+                />
+            )}
+            {dialog?.export && (
+                <QuestionsDialog
+                    ARGS={exportArgs(PASSWORD_NEXT_TO_IT)}
+                    title="Export keystore"
+                    note={dialog.export.name}
+                    onSubmit={({ dir }) =>
+                        exportTo(`Exporting the keystore of ${dialog.export.name}`, KEYSTORE, dialog.export.key.id, dir)
                     }
                     onCancel={() => setDialog(null)}
                 />
@@ -606,7 +682,7 @@ function AndroidKeys({ dir, inert, onModal }) {
 // when it has no distribution certificate to name it, and its certificates, by their kind, when they
 // expire, their id in Apple, or Revoked (see certificateIdCell), and their SHA-1.
 // + create, under them, asks the kind and the team whose key has Apple make it, or says to import a
-// key first; + import asks the .p12 and its password, and remove asks first.
+// key first; + import asks the .p12 and its password, export where its copy goes, and remove asks first.
 function Certificates({ inert, onModal }) {
     const {
         data: certificates,
@@ -617,6 +693,7 @@ function Certificates({ inert, onModal }) {
         dialog,
         setDialog,
         act,
+        exportTo,
     } = useCredentials(
         async () => keptCertificates(),
         onModal,
@@ -698,6 +775,8 @@ function Certificates({ inert, onModal }) {
                                 ),
                                 { text: certificate.sha1 },
                             ],
+                            exportId: `export-${certificate.id}`,
+                            onExport: () => setDialog({ export: certificate }),
                             removeId: `remove-${certificate.id}`,
                             onRemove: () => setDialog({ remove: certificate }),
                         })),
@@ -736,8 +815,19 @@ function Certificates({ inert, onModal }) {
                         act(
                             'Importing the certificate',
                             [...CERTIFICATE, '--action', 'import', '--file', resolve(file)],
-                            password ? { UNO_CERTIFICATE_PASSWORD: password } : {},
+                            { env: password ? { UNO_CERTIFICATE_PASSWORD: password } : {} },
                         )
+                    }
+                    onCancel={() => setDialog(null)}
+                />
+            )}
+            {dialog?.export && (
+                <QuestionsDialog
+                    ARGS={exportArgs(PASSWORD_NEXT_TO_IT)}
+                    title="Export certificate"
+                    note={dialog.export.name}
+                    onSubmit={({ dir }) =>
+                        exportTo(`Exporting the certificate ${dialog.export.name}`, CERTIFICATE, dialog.export.id, dir)
                     }
                     onCancel={() => setDialog(null)}
                 />
@@ -770,7 +860,7 @@ function Certificates({ inert, onModal }) {
 // The team keys of App Store Connect, one for each team, like the certificates (see Certificates),
 // in a table (see Table): each by its key id, its team, as uno found it in Apple, or a dash, the issuer
 // id of its team, and when it was added. + import, under them, asks the .p8 and the issuer id, and its key id only when the name of the .p8
-// does not have it, or when App Store Connect did not take it; remove asks first.
+// does not have it, or when App Store Connect did not take it; export asks where its copy goes, and remove asks first.
 function ApiKeys({ inert, onModal }) {
     const {
         data: keys,
@@ -779,6 +869,7 @@ function ApiKeys({ inert, onModal }) {
         dialog,
         setDialog,
         act,
+        exportTo,
     } = useCredentials(
         () => runUno([...API_KEY, '--action', 'list']).then(({ data }) => data.apiKeys),
         onModal,
@@ -832,6 +923,8 @@ function ApiKeys({ inert, onModal }) {
                                     { text: key.issuerId },
                                     { text: key.created.slice(0, 10) },
                                 ],
+                                exportId: `export-${key.id}`,
+                                onExport: () => setDialog({ export: key }),
                                 removeId: `remove-${key.id}`,
                                 onRemove: () => setDialog({ remove: key }),
                             },
@@ -861,13 +954,25 @@ function ApiKeys({ inert, onModal }) {
                                 '--issuer-id',
                                 args['issuer-id'],
                             ],
-                            {},
-                            // Apple did not take it: the key id taken from the name of the file,
-                            // or the issuer id, is not that of the key, so they are asked again.
-                            (error) =>
-                                error.event?.code === 'key_rejected' &&
-                                (setDialog({ import: true, retry: args }), true),
+                            {
+                                // Apple did not take it: the key id taken from the name of the file,
+                                // or the issuer id, is not that of the key, so they are asked again.
+                                onError: (error) =>
+                                    error.event?.code === 'key_rejected' &&
+                                    (setDialog({ import: true, retry: args }), true),
+                            },
                         )
+                    }
+                    onCancel={() => setDialog(null)}
+                />
+            )}
+            {dialog?.export && (
+                <QuestionsDialog
+                    ARGS={exportArgs('Anyone with the .p8 acts as your team in App Store Connect.')}
+                    title="Export App Store Connect API key"
+                    note={dialog.export.keyId}
+                    onSubmit={({ dir }) =>
+                        exportTo(`Exporting the key ${dialog.export.keyId}`, API_KEY, dialog.export.id, dir)
                     }
                     onCancel={() => setDialog(null)}
                 />
@@ -979,10 +1084,10 @@ function profileIdCell({ id, status }, inert) {
 // certificate that signs with them, the one uno keeps, or else another they include, with No .p12,
 // or Revoked (see certificateIdCell);
 // or that it has none, or no id. + import, under them, asks a profile, whose distribution it says,
-// and remove asks first.
+// export asks where its copy goes, and remove asks first.
 function IosProfiles({ dir, inert, onModal }) {
     // The profiles as uno keeps them first, at once, and then with what Apple says of them.
-    const { data, note, busy, message, setMessage, dialog, setDialog, act } = useCredentials(
+    const { data, note, busy, message, setMessage, dialog, setDialog, act, exportTo } = useCredentials(
         async () => ({ profiles: keptProfiles() }),
         onModal,
         () =>
@@ -1064,6 +1169,8 @@ function IosProfiles({ dir, inert, onModal }) {
                                         quiet,
                                     ),
                                 ],
+                                exportId: `export-${profile.id}`,
+                                onExport: () => setDialog({ export: { row, profile } }),
                                 removeId: `remove-${profile.id}`,
                                 onRemove: () => setDialog({ remove: { row, profile } }),
                             }
@@ -1114,6 +1221,22 @@ function IosProfiles({ dir, inert, onModal }) {
                                 '--project',
                                 dialog.create.row.id,
                             ],
+                        )
+                    }
+                    onCancel={() => setDialog(null)}
+                />
+            )}
+            {dialog?.export && (
+                <QuestionsDialog
+                    ARGS={exportArgs()}
+                    title="Export provisioning profile"
+                    note={dialog.export.row.name}
+                    onSubmit={({ dir }) =>
+                        exportTo(
+                            `Exporting the ${DISTRIBUTION_LABELS[dialog.export.profile.distribution]} profile of ${dialog.export.row.name}`,
+                            PROFILE,
+                            dialog.export.profile.id,
+                            dir,
                         )
                     }
                     onCancel={() => setDialog(null)}

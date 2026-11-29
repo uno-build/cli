@@ -15,7 +15,14 @@ import { createPrivateKey } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { api, createToken } from '../../../lib/apple.js'
-import { addCredential, learnCredential, removeCredential, savedApiKeys } from '../../../lib/credentials.js'
+import {
+    addCredential,
+    exportCredential,
+    learnCredential,
+    removeCredential,
+    savedApiKeys,
+    savedCredential,
+} from '../../../lib/credentials.js'
 import { CommandError, fail } from '../../../lib/output.js'
 import { readCertificate } from '../../publish/ios/identity.mjs'
 
@@ -99,6 +106,18 @@ export async function listApiKeys() {
     const keys = []
     for (const key of savedApiKeys()) keys.push(describe(await keyWithTeam(key).catch(() => key)))
     return { apiKeys: keys }
+}
+
+// Writes a copy of a key into dir, as AuthKey_<key id>.p8, as Apple names it, which import takes back with the issuer
+// id of its team, which the .p8 does not have, and the result does.
+export async function exportApiKey(id, dir) {
+    const saved =
+        savedCredential('api-key', id) ??
+        fail(`uno keeps no App Store Connect key ${id}.`, {
+            code: 'not_found',
+            hint: 'uno credentials --platform ios --type api-key --action list lists them.',
+        })
+    return { ...describe(saved), ...(await exportCredential(saved, dir, `AuthKey_${saved.keyId}.p8`)) }
 }
 
 // Removes a key for good, by its id.

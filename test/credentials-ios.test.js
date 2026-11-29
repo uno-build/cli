@@ -172,6 +172,15 @@ describe('uno credentials of iOS', () => {
             listed.map((certificate) => certificate.sha1),
             [imported.data.sha1],
         )
+        // A copy of it, with its password next to it, as import takes them.
+        const out = join(dir, 'exported-certificate')
+        mkdirSync(out)
+        const exported = uno(['--type', 'certificate', '--action', 'export', '--id', imported.data.id, '--dir', out])
+        assert.equal(exported.code, 0, JSON.stringify(exported.data))
+        assert.equal(exported.data.file, join(out, `apple-distribution-${imported.data.sha1.slice(0, 8)}.p12`))
+        assert.deepEqual(readFileSync(exported.data.file), readFileSync(source))
+        assert.equal(readFileSync(exported.data.passwordFile, 'utf8'), 'pw1234\n')
+
         const removed = uno(['--type', 'certificate', '--action', 'remove', '--id', imported.data.id])
         assert.equal(removed.code, 0)
         assert.ok(!existsSync(blob))
@@ -270,6 +279,15 @@ describe('uno credentials of iOS', () => {
             assert.equal(JSON.parse(signing({ certificate: outside.id }).stdout).code, 'signing_failed')
             uno(['--type', 'certificate', '--action', 'remove', '--id', outside.id])
 
+            // A copy of it, named by its project and its distribution, which has no password.
+            const out = join(dir, 'exported-profile')
+            mkdirSync(out)
+            const exported = uno(['--type', 'profile', '--action', 'export', '--id', imported.data.id, '--dir', out])
+            assert.equal(exported.code, 0, JSON.stringify(exported.data))
+            assert.equal(exported.data.file, join(out, 'game-ad-hoc.mobileprovision'))
+            assert.equal(exported.data.passwordFile, null)
+            assert.deepEqual(readFileSync(exported.data.file), readFileSync(join(root, 'secret/adhoc.mobileprovision')))
+
             const removed = uno(['--type', 'profile', '--action', 'remove', '--id', imported.data.id])
             assert.equal(removed.code, 0)
             assert.ok(!existsSync(blob))
@@ -306,6 +324,16 @@ describe('uno credentials of iOS', () => {
         // Its team, which it was kept without, is found in Apple, and kept.
         assert.deepEqual(uno(['--type', 'api-key', '--action', 'list']).data, { apiKeys: [{ ...key, team: TEAM }] })
         assert.equal(kept().find((record) => record.id === key.id).team, TEAM)
+
+        // A copy of it, named as Apple names it, with the issuer id that import asks in the result.
+        const out = join(dir, 'exported-key')
+        mkdirSync(out)
+        const exported = uno(['--type', 'api-key', '--action', 'export', '--id', key.id, '--dir', out])
+        assert.equal(exported.code, 0, JSON.stringify(exported.data))
+        assert.equal(exported.data.file, join(out, 'AuthKey_KEPT000000.p8'))
+        assert.equal(exported.data.passwordFile, null)
+        assert.equal(exported.data.issuerId, ISSUER)
+        assert.deepEqual(readFileSync(exported.data.file), readFileSync(join(credentials(), key.blob)))
 
         const removing = (id) => uno(['--type', 'api-key', '--action', 'remove', '--id', id])
         assert.equal(removing(p8).data.arg, 'id')

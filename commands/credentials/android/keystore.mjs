@@ -12,7 +12,14 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { addCredential, removeCredential, savedKeystores } from '../../../lib/credentials.js'
+import {
+    addCredential,
+    exportCredential,
+    fileName,
+    removeCredential,
+    savedCredential,
+    savedKeystores,
+} from '../../../lib/credentials.js'
 import { emit, fail } from '../../../lib/output.js'
 import { readProjects } from '../../../lib/projects.js'
 import {
@@ -213,6 +220,26 @@ export function listKeystores(projects) {
         return describe(saved, title, paths)
     })
     return { keystores }
+}
+
+// The keystore of an id, which fails when uno keeps none.
+function kept(id) {
+    return (
+        savedCredential('keystore', id) ??
+        fail(`uno keeps no keystore ${id}.`, {
+            code: 'not_found',
+            hint: 'uno credentials --platform android --type keystore --action list --all lists them.',
+        })
+    )
+}
+
+// Writes a copy of a keystore into dir, named by its project, as <project>-upload.jks, with its password next to it in
+// <project>-upload.password, as import takes them back.
+export async function exportKeystore(id, dir) {
+    const saved = kept(id)
+    const { title, paths } = knownProject(saved.project)
+    const files = await exportCredential(saved, dir, `${fileName(title ?? saved.project)}-upload.jks`)
+    return { ...describe(saved, title, paths), ...files }
 }
 
 // Removes a keystore for good, by its id.

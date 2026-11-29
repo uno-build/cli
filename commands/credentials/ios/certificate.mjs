@@ -18,10 +18,12 @@ import { spawnSync } from 'node:child_process'
 import { CERTIFICATES_URL, IDENTITY_KINDS, api, createToken, identityKind, p12Opens } from '../../../lib/apple.js'
 import {
     addCredential,
+    exportCredential,
     learnCredential,
     removeCredential,
     savedApiKeys,
     savedCertificates,
+    savedCredential,
 } from '../../../lib/credentials.js'
 import { CommandError, emit, fail } from '../../../lib/output.js'
 import { issueIdentity, readCertificate as readDer, readP12 } from '../../publish/ios/identity.mjs'
@@ -227,6 +229,19 @@ export async function listCertificates() {
         listed.push({ ...describe(learned), status })
     }
     return { certificates: listed }
+}
+
+// Writes a copy of a certificate into dir, as apple-<kind>-<start of its SHA-1>.p12, with its password next to it in a
+// .password file of that name, as import takes them back.
+export async function exportCertificate(id, dir) {
+    const saved =
+        savedCredential('certificate', id) ??
+        fail(`uno keeps no certificate ${id}.`, {
+            code: 'not_found',
+            hint: 'uno credentials --platform ios --type certificate --action list lists them.',
+        })
+    const files = await exportCredential(saved, dir, `apple-${saved.kind}-${saved.sha1.slice(0, 8)}.p12`)
+    return { ...describe(saved), ...files }
 }
 
 // Removes a certificate for good, by its id.

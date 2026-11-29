@@ -9,10 +9,11 @@ export const canPickFile = () => process.platform === "darwin" && !process.env.S
 // A text inside the quotes of AppleScript.
 const quoted = (text) => `"${String(text).replace(/[\\"]/g, "\\$&")}"`
 
-// The script that asks for a file, with prompt as its title, opened in folder, and that prints its
-// path. Leaves the choice to anything: a file of the wrong kind is told by the question itself.
-export function pickFileScript({ prompt, folder } = {}) {
-    let script = "POSIX path of (choose file"
+// The script that asks for a file, or a folder with directory, with prompt as its title, opened in
+// folder, and that prints its path. Leaves the choice to anything: a file of the wrong kind is told
+// by the question itself.
+export function pickFileScript({ prompt, folder, directory = false } = {}) {
+    let script = `POSIX path of (choose ${directory ? "folder" : "file"}`
     if (prompt) script += ` with prompt ${quoted(prompt)}`
     if (folder) script += ` default location (POSIX file ${quoted(folder)})`
     return script + ")"

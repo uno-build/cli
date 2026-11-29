@@ -2,17 +2,21 @@
 // the only command that writes there. A credential is of a platform and a type, and the action says what to do with
 // it. "uno credentials --help" lists the options, generated from ARGS.
 //
-// Usage: uno credentials --platform android --type keystore --action create|import|list|remove
-//                        [--file <keystore>] [--project <project id>] [--all] [--id <id>] [--config <file>]
-//        uno credentials --platform ios --type certificate --action create|import|list|remove
+// Usage: uno credentials --platform android --type keystore --action create|import|list|export|remove
+//                        [--file <keystore>] [--project <project id>] [--all] [--id <id>] [--dir <folder>]
+//                        [--config <file>]
+//        uno credentials --platform ios --type certificate --action create|import|list|export|remove
 //                        [--kind development|distribution] [--issuer-id <id>] [--file <.p12>] [--id <id>]
-//        uno credentials --platform ios --type profile --action create|import|list|remove
+//                        [--dir <folder>]
+//        uno credentials --platform ios --type profile --action create|import|list|export|remove
 //                        [--distribution app-store|ad-hoc|development] [--certificate <id>]
-//                        [--file <.mobileprovision>] [--project <project id>] [--all] [--id <id>]
-//        uno credentials --platform ios --type api-key --action import|list|remove
-//                        [--file <AuthKey_XXXX.p8>] [--key-id <id>] [--issuer-id <id>] [--id <id>]
+//                        [--file <.mobileprovision>] [--project <project id>] [--all] [--id <id>] [--dir <folder>]
+//        uno credentials --platform ios --type api-key --action import|list|export|remove
+//                        [--file <AuthKey_XXXX.p8>] [--key-id <id>] [--issuer-id <id>] [--id <id>] [--dir <folder>]
 //
-// Each credential kept has an id, which list gives, and remove takes with --id: it deletes it for good.
+// Each credential kept has an id, which list gives, and export and remove take with --id. export writes a copy of it
+// into the folder of --dir, named as it is known, with its password next to it in a .password file, for the ones that
+// have one: what import takes back, as it is. It never writes over a file. remove deletes it for good.
 //
 // The keystore is the upload key of a project, which signs its release builds. create makes one, and import takes
 // the one of a keystore the user has, whose password is UNO_KEYSTORE_PASSWORD, or its .password file, and the one of
@@ -39,18 +43,20 @@ import { projectConfig, readProjects, rememberProject } from '../lib/projects.js
 import { ARGS } from './credentials/args.mjs'
 import {
     createKeystore,
+    exportKeystore,
     importKeystore,
     listKeystores,
     removeKeystore,
 } from './credentials/android/keystore.mjs'
 import {
     createCertificate,
+    exportCertificate,
     importCertificate,
     listCertificates,
     removeCertificate,
 } from './credentials/ios/certificate.mjs'
-import { createProfile, importProfile, listProfiles, removeProfile } from './credentials/ios/profile.mjs'
-import { importApiKey, listApiKeys, removeApiKey } from './credentials/ios/api-key.mjs'
+import { createProfile, exportProfile, importProfile, listProfiles, removeProfile } from './credentials/ios/profile.mjs'
+import { exportApiKey, importApiKey, listApiKeys, removeApiKey } from './credentials/ios/api-key.mjs'
 
 // The questions live in credentials/args.mjs, which the TUI asks too.
 export { ARGS }
@@ -97,6 +103,8 @@ async function main() {
                 return importCertificate(args.file)
             case 'list':
                 return listCertificates()
+            case 'export':
+                return exportCertificate(args.id, args.dir)
             case 'remove':
                 return removeCertificate(args.id)
         }
@@ -107,6 +115,8 @@ async function main() {
                 return importApiKey(args.file, args['key-id'], args['issuer-id'])
             case 'list':
                 return listApiKeys()
+            case 'export':
+                return exportApiKey(args.id, args.dir)
             case 'remove':
                 return removeApiKey(args.id)
         }
@@ -123,6 +133,8 @@ async function main() {
             }
             case 'list':
                 return listProfiles(listed())
+            case 'export':
+                return exportProfile(args.id, args.dir)
             case 'remove':
                 return removeProfile(args.id)
         }
@@ -138,6 +150,8 @@ async function main() {
         }
         case 'list':
             return listKeystores(listed())
+        case 'export':
+            return exportKeystore(args.id, args.dir)
         case 'remove':
             return removeKeystore(args.id)
     }
