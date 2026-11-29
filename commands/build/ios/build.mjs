@@ -47,7 +47,7 @@
 //                                    [--build-number <n>]
 //                                    [--config <file>]
 //
-// The app has the version and the build number of uno.config.json, its version and buildNumber,
+// The app has the version and the build number of uno.config.json, its version and build,
 // which the resources phase writes (see xcode.mjs); --build-number gives another build number, as
 // a build setting of xcodebuild, UNO_BUILD_NUMBER, which that phase reads. The result has both, as
 // the app has them.
@@ -571,8 +571,8 @@ async function main() {
     // goes with the one of the Xcode project, which an earlier upload may have taken.
     if (options.distribution === 'app-store' && build_number === undefined) {
         emit('warn', {
-            text: 'There is no buildNumber in uno.config.json: the build goes with the one of the Xcode project, which App Store Connect takes once.',
-            hint: 'Add "buildNumber": 1 to uno.config.json, and make it greater for each upload, or pass --build-number.',
+            text: 'There is no build in uno.config.json: the build goes with the one of the Xcode project, which App Store Connect takes once.',
+            hint: 'Add "build": 1 to uno.config.json, and make it greater for each upload, or pass --build-number.',
         })
     }
     const { version, buildNumber, ...built } = await buildApp(

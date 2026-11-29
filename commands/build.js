@@ -22,7 +22,7 @@
 // UNO_KEYSTORE_PASSWORD or its .password file, or unsigned, with --unsigned too, to sign it later. Only
 // the command line builds unsigned, on both: the TUI does not. A build makes no
 // credentials: a missing one fails before compiling. The build number of an iOS or Android build,
-// which the stores take once for each upload, is buildNumber of uno.config.json, or --build-number.
+// which the stores take once for each upload, is build of uno.config.json, or --build-number.
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { fail, parseFlags, resolveArgs, run } from '../lib/args.js'

@@ -123,7 +123,7 @@ export async function checkUpload(options, name, ipa) {
     if (taken) {
         fail(`${app.attributes.name} has the build ${ipa.buildNumber} of ${ipa.version} already.`, {
             code: 'build_number_taken',
-            hint: 'Raise buildNumber in uno.config.json, or pass --build-number to uno build, and build it again.',
+            hint: 'Raise build in uno.config.json, or pass --build-number to uno build, and build it again.',
         })
     }
 }

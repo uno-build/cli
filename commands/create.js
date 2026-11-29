@@ -93,12 +93,12 @@ function generatedFiles(args, id) {
     // title is the name of the app under its icon, and version its version: the builds write both
     // into the app, CFBundleDisplayName and CFBundleShortVersionString on iOS (build/ios/xcode.mjs),
     // its label and versionName on Android (app/build.gradle). They are changed here, and so is
-    // buildNumber, CFBundleVersion and versionCode, which the stores take once for each upload.
+    // build, CFBundleVersion and versionCode, which the stores take once for each upload.
     const config = {
         id,
         title: args.title,
         version: '1.0.0',
-        buildNumber: 1,
+        build: 1,
         entry: 'src/main.ts',
         assets: 'assets/',
         dist: 'dist/',

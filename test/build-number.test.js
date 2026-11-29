@@ -1,4 +1,4 @@
-// The build number, which the stores take once for each upload: buildNumber of uno.config.json,
+// The build number, which the stores take once for each upload: build of uno.config.json,
 // or --build-number of uno build.
 import { after, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -37,19 +37,19 @@ test('a build number is a whole number from 1 to the greatest versionCode', () =
     }
 })
 
-test('the flag overrides buildNumber of uno.config.json', () => {
-    assert.equal(buildNumberOf({ buildNumber: 7 }, '8'), 8)
-    assert.equal(buildNumberOf({ buildNumber: 7 }, undefined), 7)
+test('the flag overrides build of uno.config.json', () => {
+    assert.equal(buildNumberOf({ build: 7 }, '8'), 8)
+    assert.equal(buildNumberOf({ build: 7 }, undefined), 7)
     assert.equal(buildNumberOf({}, undefined), undefined)
 })
 
-test('uno.config.json takes buildNumber as a number only', () => {
-    assert.equal(loadUnoConfig(project({ buildNumber: 3 })).buildNumber, 3)
-    for (const buildNumber of ['3', 0, 1.5]) {
+test('uno.config.json takes build as a number only', () => {
+    assert.equal(loadUnoConfig(project({ build: 3 })).build, 3)
+    for (const build of ['3', 0, 1.5]) {
         assert.throws(
-            () => loadUnoConfig(project({ buildNumber })),
+            () => loadUnoConfig(project({ build })),
             (error) => error.code === 'invalid_config',
-            JSON.stringify(buildNumber),
+            JSON.stringify(build),
         )
     }
 })
@@ -57,14 +57,14 @@ test('uno.config.json takes buildNumber as a number only', () => {
 describe('--build-number of uno build', () => {
     const resolve = (argv) => resolveArgs(ARGS, parseFlags(ARGS, { argv }))
 
-    test('is empty by default, so the builder takes buildNumber of the config', () => {
-        const config = join(project({ buildNumber: 12 }), 'uno.config.json')
+    test('is empty by default, so the builder takes build of the config', () => {
+        const config = join(project({ build: 12 }), 'uno.config.json')
         const args = resolve(['--platform', 'android', '--config', config])
         assert.equal(args['build-number'], '')
     })
 
     test('overrides the config, and does not go with a web build', () => {
-        const config = join(project({ buildNumber: 12 }), 'uno.config.json')
+        const config = join(project({ build: 12 }), 'uno.config.json')
         const argv = ['--platform', 'android', '--config', config, '--build-number', '13']
         assert.equal(resolve(argv)['build-number'], '13')
         assert.throws(
@@ -93,7 +93,7 @@ describe('the Android builder', () => {
     })
 
     test('fails with a build.gradle that does not take the build number, before Gradle', () => {
-        const { code, last } = builder(project({ buildNumber: 5 }, 'versionCode = 1\n'), [])
+        const { code, last } = builder(project({ build: 5 }, 'versionCode = 1\n'), [])
         assert.equal(code, 1)
         assert.equal(last.code, 'outdated_project')
         assert.match(last.hint, /uno\.buildNumber/)

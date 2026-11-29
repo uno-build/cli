@@ -56,7 +56,7 @@ android {
         targetSdk = 36
         // The build number of uno.config.json, which is where it is changed, or of -Puno.buildNumber, which uno build
         // passes for --build-number: Google Play takes each one once.
-        versionCode = (providers.gradleProperty('uno.buildNumber').getOrNull() ?: config.buildNumber ?: 1) as Integer
+        versionCode = (providers.gradleProperty('uno.buildNumber').getOrNull() ?: config.build ?: 1) as Integer
         // The version of uno.config.json, which is where it is changed.
         versionName = config.version ?: '0.1.0'
         manifestPlaceholders = [appName: app_name]

@@ -2,7 +2,7 @@
 // for the emulator and devices, with arm64-v8a, armeabi-v7a and x86_64. "uno build --platform android" runs it. Its result is
 // { platform, apk | aab, variant, format, signing, keystore, abi, version, buildNumber, log }.
 //
-// The app has the version and the build number of uno.config.json, its version and buildNumber, as versionName and
+// The app has the version and the build number of uno.config.json, its version and build, as versionName and
 // versionCode, which app/build.gradle reads; --build-number gives another build number, which Gradle gets as
 // -Puno.buildNumber. Google Play takes each versionCode once for an app (see lib/build-number.js).
 //
@@ -106,7 +106,7 @@ function checkBuildGradle(build_number) {
         return
     fail(`${path.relative(cwd, gradle_path)} does not take the build number of uno.config.json.`, {
         code: 'outdated_project',
-        hint: "In its defaultConfig, replace `versionCode = 1` with `versionCode = (providers.gradleProperty('uno.buildNumber').getOrNull() ?: config.buildNumber ?: 1) as Integer`.",
+        hint: "In its defaultConfig, replace `versionCode = 1` with `versionCode = (providers.gradleProperty('uno.buildNumber').getOrNull() ?: config.build ?: 1) as Integer`.",
     })
 }
 
@@ -180,8 +180,8 @@ async function main() {
     // the first upload takes.
     if (options.release && build_number === undefined) {
         emit('warn', {
-            text: 'There is no buildNumber in uno.config.json: the build goes with versionCode 1, which Google Play takes once.',
-            hint: 'Add "buildNumber": 1 to uno.config.json, and make it greater for each upload, or pass --build-number.',
+            text: 'There is no build in uno.config.json: the build goes with versionCode 1, which Google Play takes once.',
+            hint: 'Add "build": 1 to uno.config.json, and make it greater for each upload, or pass --build-number.',
         })
     }
     const sdk = androidSdk()

@@ -110,7 +110,7 @@ function appVersion(uno_config) {
 }
 
 // The build number of the app, CFBundleVersion, which App Store Connect takes once for each app:
-// UNO_BUILD_NUMBER, the build setting of --build-number of uno build, else buildNumber of
+// UNO_BUILD_NUMBER, the build setting of --build-number of uno build, else build of
 // uno.config.json (see lib/build-number.js). Without either, the app keeps CURRENT_PROJECT_VERSION
 // of the Xcode project.
 function appBuildNumber(uno_config) {

@@ -96,7 +96,7 @@ function blockedBy(build, uploaded) {
     if (
         uploaded.some((one) => one.version === data.version && one.buildNumber === data.buildNumber)
     )
-        return 'raise buildNumber in uno.config.json'
+        return 'raise build in uno.config.json'
     return undefined
 }
 

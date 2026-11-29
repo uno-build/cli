@@ -88,12 +88,11 @@ export function loadUnoConfig(cwd, config_path = 'uno.config.json') {
         invalidConfig('`uno.config.json` must define a non-empty string `dist`.')
     }
     if (
-        uno_config.buildNumber !== undefined &&
-        (typeof uno_config.buildNumber !== 'number' ||
-            checkBuildNumber(uno_config.buildNumber) !== true)
+        uno_config.build !== undefined &&
+        (typeof uno_config.build !== 'number' || checkBuildNumber(uno_config.build) !== true)
     ) {
         invalidConfig(
-            `\`uno.config.json\` must define \`buildNumber\` as a whole number from 1 to ${MAX_BUILD_NUMBER}, greater for each upload to the stores: ${JSON.stringify(uno_config.buildNumber)}`,
+            `\`uno.config.json\` must define \`build\` as a whole number from 1 to ${MAX_BUILD_NUMBER}, greater for each upload to the stores: ${JSON.stringify(uno_config.build)}`,
         )
     }
 
