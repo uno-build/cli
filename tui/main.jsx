@@ -319,10 +319,17 @@ function projectKeystore() {
 // imports for the project, for good, before the build. --keystore, which signs with one that uno
 // does not keep, is for CI, and the TUI offers it only to a project without an id in its
 // uno.config.json, which uno keeps no keystore for. A build of the TUI is always signed, on iOS
-// too: an unsigned one, to sign it later, is for the command line.
+// too: an unsigned one, to sign it later, is for the command line. On Android it is asked only
+// when there is something to choose, Create or Import: with the keystore of the project, or
+// without an id, it takes its default, project or keystore, which the command still shows.
 const ANDROID_KEYSTORE = ['credentials', '--platform', 'android', '--type', 'keystore', '--action']
 const SIGNING_ARG = {
     ...BUILD_ARGS.signing,
+    ask: (args) => {
+        if (args.platform !== 'android') return true
+        const { id, keystore } = projectKeystore()
+        return Boolean(id) && !keystore
+    },
     options: (args) => {
         const options = toOptions(BUILD_ARGS.signing.options).filter(
             (option) => !option.when || option.when(args),
