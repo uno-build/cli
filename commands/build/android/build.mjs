@@ -4,7 +4,7 @@
 //
 // The app has the version and the build number of uno.config.json, its version and build, as versionName and
 // versionCode, which app/build.gradle reads; --build-number gives another build number, which Gradle gets as
-// -Puno.buildNumber. Google Play takes each versionCode once for an app (see lib/build-number.js).
+// -Puno.build. Google Play takes each versionCode once for an app (see lib/build-number.js).
 //
 // With --release, the build is a release one instead, not debuggable: an APK, <project>.apk, or with --format aab the
 // bundle that Google Play takes, <project>.aab. sign.mjs signs it after Gradle, with the key of --keystore or the upload
@@ -102,11 +102,14 @@ function gradle(args, sdk, log_path) {
 function checkBuildGradle(build_number) {
     if (build_number === undefined) return
     const gradle_path = path.join(PROJECT_DIR, 'app/build.gradle')
-    if (!existsSync(gradle_path) || readFileSync(gradle_path, 'utf8').includes('uno.buildNumber'))
+    if (
+        !existsSync(gradle_path) ||
+        readFileSync(gradle_path, 'utf8').includes("gradleProperty('uno.build')")
+    )
         return
     fail(`${path.relative(cwd, gradle_path)} does not take the build number of uno.config.json.`, {
         code: 'outdated_project',
-        hint: "In its defaultConfig, replace `versionCode = 1` with `versionCode = (providers.gradleProperty('uno.buildNumber').getOrNull() ?: config.build ?: 1) as Integer`.",
+        hint: "In its defaultConfig, replace the line of versionCode with `versionCode = (providers.gradleProperty('uno.build').getOrNull() ?: config.build ?: 1) as Integer`.",
     })
 }
 
@@ -211,7 +214,7 @@ async function main() {
                 '--console=plain',
                 `-Puno.config=${path.resolve(cwd, options.config)}`,
                 ...(options.abi ? [`-Puno.abi=${options.abi}`] : []),
-                ...(build_number !== undefined ? [`-Puno.buildNumber=${build_number}`] : []),
+                ...(build_number !== undefined ? [`-Puno.build=${build_number}`] : []),
             ],
             sdk,
             log_path,

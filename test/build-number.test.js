@@ -96,6 +96,6 @@ describe('the Android builder', () => {
         const { code, last } = builder(project({ build: 5 }, 'versionCode = 1\n'), [])
         assert.equal(code, 1)
         assert.equal(last.code, 'outdated_project')
-        assert.match(last.hint, /uno\.buildNumber/)
+        assert.match(last.hint, /gradleProperty\('uno\.build'\)/)
     })
 })
