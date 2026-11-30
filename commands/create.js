@@ -1,4 +1,4 @@
-// Creates a new project: copies templates/basic, fills in the files that depend on the options
+// Creates a new project: copies templates/base, fills in the files that depend on the options
 // and installs the dependencies. "uno create --help" lists the options, generated from ARGS.
 import { chmodSync, cpSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
@@ -28,7 +28,7 @@ const UI_PACKAGES = {
     react: ['react', 'react-reconciler', '@types/react'],
 }
 
-const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'basic')
+const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'base')
 // Template files with {{title}}, {{executable}} and {{app-id}} placeholders, and how each escapes the title.
 const TEMPLATED_FILES = {
     'platforms/ios/Info.plist': escapeXml,
