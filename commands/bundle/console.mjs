@@ -36,21 +36,36 @@ const CONTINUED = '\x1f'
 //                not crash.
 //   appLine      Takes each line of the output of the command and returns the line of the app in it, or undefined
 //                when it is not of the app, like a line of logcat of another process; by default, the line itself.
+//   failed       Takes the exit status of the command, once it closed by itself, and says whether it failed; by
+//                default, any status but 0.
+//   terminal     Runs the command in a terminal of its own, through script, for a command that holds its output back
+//                otherwise, as the Python of lldb does when it writes to a pipe. Its stderr goes apart, through fd 3,
+//                and the terminal ends its lines with \r, which go. Ctrl+C does not reach it there: it, timeout and
+//                exitOnError close the terminal with SIGTERM, which closes the command with SIGHUP, unless stop.
 // It rejects with a launch_failed error when the command fails by itself.
 export function runNativeConsole(
     cwd,
     command,
     args,
     env,
-    { failureHint, stop, timeout, exitOnError, crashed, appLine } = {},
+    { failureHint, stop, timeout, exitOnError, crashed, appLine, failed = Boolean, terminal } = {},
 ) {
     const toEvent = createMessageReader(cwd)
     return new Promise((resolve, reject) => {
-        const child = spawn(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
+        const [file, file_args, stdio] = terminal
+            ? [
+                  'script',
+                  ['-q', '/dev/null', 'sh', '-c', 'exec "$@" 2>&3', 'sh', command, ...args],
+                  ['ignore', 'pipe', 'pipe', 'pipe'],
+              ]
+            : [command, args, ['ignore', 'pipe', 'pipe']]
+        const child = spawn(file, file_args, { cwd, env, stdio })
+        // What script says goes with the stderr of the command.
+        const stderr_streams = terminal ? [child.stderr, child.stdio[3]] : [child.stderr]
         const counts = { logs: 0, errors: 0 }
         let ended = 'closed'
         let app_error
-        const stopApp = () => (stop ? stop() : child.kill('SIGINT'))
+        const stopApp = () => (stop ? stop() : child.kill(terminal ? 'SIGTERM' : 'SIGINT'))
 
         const onLine = (line) => {
             const event = toEvent(line)
@@ -64,15 +79,20 @@ export function runNativeConsole(
                 stopApp()
             }
         }
-        readLines(child.stdout, onLine, appLine)
-        readLines(child.stderr, onLine)
+        const toLine = terminal ? (line) => line.replace(/\r+$/, '') : (line) => line
+        readLines(child.stdout, onLine, appLine ? (line) => appLine(toLine(line)) : toLine)
         let stderr = ''
-        child.stderr.on('data', (data) => (stderr = (stderr + data).slice(-65536)))
+        for (const stream of stderr_streams) {
+            readLines(stream, onLine)
+            stream.on('data', (data) => (stderr = (stderr + data).slice(-65536)))
+        }
 
         // Closing the app with Ctrl+C is how it is meant to end, so it is not a failure, whatever the command exits
         // with; this waits for it to close instead of ending first.
         const onInterrupt = () => {
-            if (ended === 'closed') ended = 'stopped'
+            if (ended !== 'closed') return
+            ended = 'stopped'
+            if (terminal) stopApp()
         }
         process.on('SIGINT', onInterrupt)
         const timer =
@@ -105,7 +125,7 @@ export function runNativeConsole(
                         ...counts,
                     }),
                 )
-            } else if (ended !== 'closed' || !status || crash) {
+            } else if (ended !== 'closed' || !status || !failed(status) || crash) {
                 resolve({ ended, ...counts })
             } else {
                 const hint = failureHint?.(stderr)

@@ -1,5 +1,6 @@
 // Lists the devices an app can run on, to pass one to "uno run --device": for iOS the available
-// simulators and the iPhones and iPads that are connected, and for Android the emulators, running
+// simulators and the iPhones and iPads that are connected, those with iOS 16 or older only when
+// ios-deploy is installed (brew install ios-deploy), and for Android the emulators, running
 // or not, and the devices that adb sees. Its result is { devices }, each one as
 // { platform, udid, name, kind, os, booted }, and for iOS also its type, iPhone or iPad. udid is
 // what --device takes; its name works too.

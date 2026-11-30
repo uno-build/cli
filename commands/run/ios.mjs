@@ -6,7 +6,8 @@
 // The app sends its console and its errors as messages of the Chrome DevTools Protocol, which the
 // log events have with their positions in the bundle mapped back to the sources. Both simctl and
 // devicectl give the app the variables of their environment that start with SIMCTL_CHILD_ or
-// DEVICECTL_CHILD_, without the prefix, and pass its output on.
+// DEVICECTL_CHILD_, without the prefix, and pass its output on. A device with iOS 16 or older,
+// which devicectl does not reach, goes through ios-deploy instead (see runOnLegacyDevice).
 //
 // Usage: node commands/run/ios.mjs --device <udid> --target simulator|device [--team <id>]
 //            [--config <file>] [--timeout <seconds>] [--exit-on-error]
@@ -20,7 +21,7 @@ import { parseArgs } from 'node:util'
 import { emit, fail, forward, run, step } from '../../lib/output.js'
 import { exec as execIn, homePath } from '../build/native.mjs'
 import { runNativeConsole } from '../bundle/console.mjs'
-import { iosDevices } from './devices.mjs'
+import { iosDevices, isLegacyDevice } from './devices.mjs'
 
 const cwd = process.cwd()
 const BUILDER = path.join(
@@ -277,6 +278,67 @@ async function runOnDevice(device, app_path, bundle_id, console_options) {
     )
 }
 
+// A device with iOS 16 or older, which ios-deploy installs the app on and launches it in lldb. Its
+// output has that of the app once lldb ran its last command, autoexit, which ends lldb once the
+// app exits, or stops, as it does when it crashes or iOS kills it, after PROCESS_STOPPED and a
+// backtrace of the thread that stopped. lldb holds the output back while it writes to a pipe, so
+// it runs in a terminal of its own (see runNativeConsole).
+async function runOnLegacyDevice(device, app_path, bundle_id, console_options) {
+    const ios_deploy = ['--id', device.udid, '--bundle', app_path]
+    await step(`Installing on ${device.name}`, () => exec('ios-deploy', ios_deploy))
+    // starting until the app launched, running, then ended, or stopped with the lines of the stop.
+    let state = 'starting'
+    const stop = []
+    return launch(
+        'ios-deploy',
+        [...ios_deploy, '--noinstall', '--noninteractive', '--envs', 'UNO_CDP=true'],
+        {},
+        bundle_id,
+        {
+            ...console_options,
+            terminal: true,
+            failed: () => state === 'starting',
+            failureHint: (stderr) =>
+                /locked/i.test(stderr)
+                    ? `Unlock ${device.name} and run it again.`
+                    : untrustedHint(stderr),
+            appLine: (line) => {
+                if (state === 'running') {
+                    if (line === 'PROCESS_EXITED') state = 'ended'
+                    else if (/^PROCESS_(STOPPED|CRASHED)$/.test(line)) state = 'stopped'
+                    else return line
+                } else if (state === 'stopped') {
+                    stop.push(line)
+                } else if (state === 'starting' && /^\(lldb\)\s+autoexit$/.test(line.trim())) {
+                    state = 'running'
+                }
+                return undefined
+            },
+            crashed: async () => (state === 'stopped' ? lldbCrash(stop) : undefined),
+        },
+    )
+}
+
+// The log event of the crash of an app that stopped in lldb, from the thread that stopped and its
+// frames, as lldb writes them: "thread #1: tid = …, queue = '…', stop reason = …", then
+// "frame #0: 0x… <image>`<symbol> + <offset>". A stop for SIGKILL is a close, from the app
+// switcher or the system, or ios-deploy, and not a crash.
+function lldbCrash([thread = '', ...frames]) {
+    const reason = /stop reason = (.*)$/.exec(thread)?.[1] ?? 'unknown'
+    if (reason === 'signal SIGKILL') return undefined
+    const name = /(?:name|queue) = '([^']*)'/.exec(thread)?.[1] ?? /thread (#\d+)/.exec(thread)?.[1]
+    return {
+        time: Date.now(),
+        level: 'error',
+        origin: 'native',
+        text: `The app crashed: ${reason}${name ? `, on thread ${name}` : ''}.`,
+        stack: frames
+            .map((line) => /frame #\d+: 0x[0-9a-f]+ (.*)$/.exec(line)?.[1])
+            .filter(Boolean)
+            .map((frame) => ({ function: frame, native: true })),
+    }
+}
+
 // Resolves once the app closed, as runNativeConsole does.
 function launch(command, args, env, bundle_id, options) {
     emit('info', { text: `Launching ${bundle_id}` })
@@ -337,10 +399,13 @@ async function main() {
     ])
 
     const console_options = { timeout: timeout ? Number(timeout) : undefined, exitOnError }
-    const ran =
+    const runOn =
         device.kind === 'simulator'
-            ? await runOnSimulator(device, app_path, bundle_id, console_options)
-            : await runOnDevice(device, app_path, bundle_id, console_options)
+            ? runOnSimulator
+            : isLegacyDevice(device)
+              ? runOnLegacyDevice
+              : runOnDevice
+    const ran = await runOn(device, app_path, bundle_id, console_options)
     return {
         platform: 'ios',
         device: { udid: device.udid, name: device.name, kind: device.kind },

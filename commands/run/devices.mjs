@@ -1,5 +1,6 @@
 // The devices an app can run on. For iOS, the available simulators, from simctl, and the iPhones
-// and iPads that are connected, by cable or on the local network, from devicectl. For Android, the
+// and iPads that are connected, by cable or on the local network, from devicectl, or from ios-deploy
+// those with iOS 16 or older, which devicectl does not reach. For Android, the
 // emulators and devices that adb sees, and the virtual devices of the SDK that are not running.
 // Listed by uno devices, and used by uno run for the default device and by run/ios.mjs and
 // run/android.mjs to find the one given.
@@ -18,7 +19,11 @@ export function devicesOf(platform) {
 // simulators first, then connected devices, then the other simulators by newest iOS.
 export function iosDevices() {
     const order = (device) => (device.booted ? 0 : device.kind === 'device' ? 1 : 2)
-    return [...simulators(), ...connectedDevices()].sort(
+    const connected = connectedDevices()
+    const legacy = legacyDevices().filter(
+        (device) => !connected.some((other) => other.udid === device.udid),
+    )
+    return [...simulators(), ...connected, ...legacy].sort(
         (a, b) => order(a) - order(b) || compareVersions(b.os, a.os),
     )
 }
@@ -92,6 +97,41 @@ export function connectedDevices() {
     } finally {
         rmSync(work_dir, { recursive: true, force: true })
     }
+}
+
+// CoreDevice, and so devicectl, works with iOS 17 and later only: it lists an older device by its
+// ECID, without its UDID, as one it cannot pair with. ios-deploy reaches them, through the
+// MobileDevice of before, and run/ios.mjs installs and launches the app with it on them (see
+// LEGACY_IOS). It waits a second for the devices to show up. Without it, they are not listed.
+export const LEGACY_IOS = 17
+
+export function isLegacyDevice(device) {
+    return device.kind === 'device' && Number(device.os.split('.')[0]) < LEGACY_IOS
+}
+
+function legacyDevices() {
+    const result = spawnSync('ios-deploy', ['--detect', '--timeout', '1', '--json'], {
+        encoding: 'utf8',
+    })
+    if (result.error || !result.stdout) return []
+    // Its JSON is a sequence of objects, one after another, without anything between them.
+    let events
+    try {
+        events = JSON.parse(`[${result.stdout.replace(/}\s*{/g, '},{')}]`)
+    } catch {
+        return []
+    }
+    return events
+        .filter((event) => event.Event === 'DeviceDetected' && event.Device)
+        .map(({ Device: device }) => ({
+            udid: device.DeviceIdentifier,
+            name: device.DeviceName ?? device.DeviceIdentifier,
+            kind: 'device',
+            os: device.ProductVersion ?? '',
+            booted: false,
+            type: device.DeviceClass === 'iPad' ? 'iPad' : 'iPhone',
+        }))
+        .filter(isLegacyDevice)
 }
 
 // Each one as { udid, name, kind, os, booted }: udid is the serial of adb, or the name of the
