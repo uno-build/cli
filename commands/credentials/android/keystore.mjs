@@ -233,12 +233,12 @@ function kept(id) {
     )
 }
 
-// Writes a copy of a keystore into dir, named by its project, as <project>-upload.jks, with its password next to it in
-// <project>-upload.password, as import takes them back.
+// Writes a copy of a keystore into dir, named by its project, as <project>.jks, with its password next to it in
+// <project>.password, as import takes them back.
 export async function exportKeystore(id, dir) {
     const saved = kept(id)
     const { title, paths } = knownProject(saved.project)
-    const files = await exportCredential(saved, dir, `${fileName(title ?? saved.project)}-upload.jks`)
+    const files = await exportCredential(saved, dir, `${fileName(title ?? saved.project)}.jks`)
     return { ...describe(saved, title, paths), ...files }
 }
 

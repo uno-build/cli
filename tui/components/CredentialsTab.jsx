@@ -620,8 +620,9 @@ function NoId() {
     )
 }
 
-// The projects and their upload keys, in a table (see Table): a project, and its keystore, Upload
-// key, by when it expires and its SHA-256; or that it has none, with + create and + import under it, or no id. Export asks
+// The projects and their upload keys, in a table (see Table): a project, and its keystore, by when
+// it expires and the SHA-256 of its upload key, which the Play Console shows as the Upload key certificate in App
+// integrity; or that it has none, with + create and + import under it, or no id. Export asks
 // where its copy goes, with its password (see exportArgs), Remove asks first, and
 // + import asks the keystore and its password. What uno credentials says goes under them: an error
 // in red, or the warning of a key made, to keep a copy.
@@ -652,9 +653,8 @@ function AndroidKeys({ dir, inert, onModal }) {
                 <Table
                     inert={quiet}
                     columns={[
-                        { title: 'Keystore', width: 12 },
                         { title: 'Expires', width: 10 },
-                        { title: 'SHA-256', width: 95 },
+                        { title: 'Upload key SHA-256', width: 95 },
                     ]}
                     groups={rows.map((row) => ({
                         key: row.id ?? row.path,
@@ -664,7 +664,6 @@ function AndroidKeys({ dir, inert, onModal }) {
                                   {
                                       key: 'keystore',
                                       cells: [
-                                          { text: 'Upload key' },
                                           { text: row.key.expires.slice(0, 10) },
                                           { text: row.key.sha256 },
                                       ],
