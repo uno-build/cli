@@ -20,6 +20,7 @@ import { projectConfig, recentProjects } from '../../lib/projects.js'
 import { downloadsFolder, tildePath } from '../paths.js'
 import { appIdArg } from '../app-id.js'
 import { runUno } from '../runner.js'
+import { PLACES, SECTIONS } from '../places.js'
 import { theme } from '../theme.js'
 import { Button } from './Button.jsx'
 import { PathLabel } from './PathLabel.jsx'
@@ -288,13 +289,20 @@ export function CredentialsTab({ dir, to, inert = false, onModal }) {
     )
 }
 
-// A row of tabs with a line under it, and the one chosen under them. sections: [{ id, label,
-// render }].
-function Sections({ sections, initial, inert }) {
+// A row of tabs with a line under it, and the one chosen under them: the sections of a platform in
+// SECTIONS (see places.js), each drawn by render[its id], given go, which opens the one of a place.
+// initial: the id of the one it opens on, or the first. A section without render throws, so that
+// SECTIONS and what draws it do not drift apart.
+function Sections({ platform, render, initial, inert }) {
+    const sections = SECTIONS[platform].map((place) => {
+        if (!render[place.section]) throw new Error(`No section ${place.section} for ${platform}`)
+        return { id: place.section, label: place.label, render: render[place.section] }
+    })
     const [chosen, setChosen] = useState(
         sections.some((section) => section.id === initial) ? initial : sections[0].id,
     )
     const section = sections.find((section) => section.id === chosen)
+    const go = (place) => setChosen(place.section)
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" overflow="hidden">
             <Tabs>
@@ -317,70 +325,48 @@ function Sections({ sections, initial, inert }) {
                 paddingY={1}
                 overflow="hidden"
             >
-                {section.render(setChosen)}
+                {section.render(go)}
             </Box>
         </Box>
     )
 }
 
+// The sections of a platform, from SECTIONS (see places.js), each drawn by its id. go opens another
+// section, given its place.
 function Android({ dir, section, inert, onModal }) {
-    return (
-        <Sections
-            initial={section}
-            inert={inert}
-            sections={[
-                {
-                    id: 'projects',
-                    label: 'Keystores',
-                    render: () => <AndroidKeys dir={dir} inert={inert} onModal={onModal} />,
-                },
-                {
-                    id: 'service-account',
-                    label: 'Google Service Account Key',
-                    render: () => <ServiceAccountKeys inert={inert} onModal={onModal} />,
-                },
-            ]}
-        />
-    )
+    const render = {
+        [PLACES.androidKeystores.section]: () => (
+            <AndroidKeys dir={dir} inert={inert} onModal={onModal} />
+        ),
+        [PLACES.serviceAccountKey.section]: () => (
+            <ServiceAccountKeys inert={inert} onModal={onModal} />
+        ),
+    }
+    return <Sections platform="android" render={render} initial={section} inert={inert} />
 }
 
 function Ios({ dir, section, inert, onModal }) {
-    return (
-        <Sections
-            initial={section}
-            inert={inert}
-            sections={[
-                {
-                    id: 'projects',
-                    label: 'Profiles',
-                    render: (go) => (
-                        <IosProfiles
-                            dir={dir}
-                            inert={inert}
-                            onModal={onModal}
-                            onCertificates={() => go('certificates')}
-                        />
-                    ),
-                },
-                {
-                    id: 'certificates',
-                    label: 'Certificates (.p12)',
-                    render: (go) => (
-                        <Certificates
-                            inert={inert}
-                            onModal={onModal}
-                            onApiKeys={() => go('app-store-connect')}
-                        />
-                    ),
-                },
-                {
-                    id: 'app-store-connect',
-                    label: 'App Store Connect API key (.p8)',
-                    render: () => <ApiKeys inert={inert} onModal={onModal} />,
-                },
-            ]}
-        />
-    )
+    const render = {
+        [PLACES.iosProfiles.section]: (go) => (
+            <IosProfiles
+                dir={dir}
+                inert={inert}
+                onModal={onModal}
+                onCertificates={() => go(PLACES.iosCertificates)}
+            />
+        ),
+        [PLACES.iosCertificates.section]: (go) => (
+            <Certificates
+                inert={inert}
+                onModal={onModal}
+                onApiKeys={() => go(PLACES.appStoreConnectKey)}
+            />
+        ),
+        [PLACES.appStoreConnectKey.section]: () => (
+            <ApiKeys inert={inert} onModal={onModal} />
+        ),
+    }
+    return <Sections platform="ios" render={render} initial={section} inert={inert} />
 }
 
 // What the lists of credentials share: what they read with uno credentials, which load gives, the
@@ -814,7 +800,7 @@ function Certificates({ inert, onModal, onApiKeys }) {
         if (keys.length > 0) return setDialog({ create: keys })
         setMessage({
             error: 'To create a certificate you need an',
-            link: { label: 'App Store Connect API key (.p8)', onPress: onApiKeys },
+            link: { label: PLACES.appStoreConnectKey.label, onPress: onApiKeys },
         })
     }
     const buttons = (
@@ -1520,7 +1506,7 @@ function IosProfiles({ dir, inert, onModal, onCertificates }) {
         if (distributions.length > 0) return setDialog({ create: { row, distributions } })
         setMessage({
             error: 'To create a profile you need a certificate. Create or import one in',
-            link: { label: 'Certificates (.p12)', onPress: onCertificates },
+            link: { label: PLACES.iosCertificates.label, onPress: onCertificates },
         })
     }
     const quiet = inert || busy !== null || dialog !== null

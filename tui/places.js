@@ -1,0 +1,30 @@
+// The places of the credentials that a link opens, by name, each { platform, section, label }: the
+// tab of the platform, the id of its section (see Sections in CredentialsTab), and the label of that
+// section, which a link to it shows too, so that renaming a section renames its links. A link takes
+// a place from here, never its ids by hand: SECTIONS is what CredentialsTab draws, so a place that
+// is not in it fails the test of places.
+export const PLACES = {
+    iosProfiles: { platform: 'ios', section: 'projects', label: 'Profiles' },
+    iosCertificates: { platform: 'ios', section: 'certificates', label: 'Certificates (.p12)' },
+    appStoreConnectKey: {
+        platform: 'ios',
+        section: 'app-store-connect',
+        label: 'App Store Connect API key (.p8)',
+    },
+    androidKeystores: { platform: 'android', section: 'projects', label: 'Keystores' },
+    serviceAccountKey: {
+        platform: 'android',
+        section: 'service-account',
+        label: 'Google Service Account Key',
+    },
+}
+
+// The sections of each platform of the credentials, in the order of their tabs.
+export const SECTIONS = {
+    ios: [PLACES.iosProfiles, PLACES.iosCertificates, PLACES.appStoreConnectKey],
+    android: [PLACES.androidKeystores, PLACES.serviceAccountKey],
+}
+
+// The place where the key of the store of a platform is kept, which Submit lacks without it.
+export const storeKeyPlace = (platform) =>
+    platform === 'ios' ? PLACES.appStoreConnectKey : PLACES.serviceAccountKey

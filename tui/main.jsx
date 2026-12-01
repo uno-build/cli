@@ -68,6 +68,7 @@ import {
 } from '../lib/projects.js'
 import { appIdArg } from './app-id.js'
 import { Runner, findDevices, runUno, useTargets } from './runner.js'
+import { PLACES } from './places.js'
 import { SCREEN_MARGIN, theme } from './theme.js'
 
 const START_DIR = resolve(process.argv[2] ?? process.env.INIT_CWD ?? process.cwd())
@@ -378,10 +379,7 @@ const SIGNING_ARG = {
             ? {
                   parts: [
                       'To create a profile you need an ',
-                      {
-                          link: 'App Store Connect API key (.p8)',
-                          to: { platform: 'ios', section: 'app-store-connect' },
-                      },
+                      { link: PLACES.appStoreConnectKey.label, to: PLACES.appStoreConnectKey },
                       '.',
                   ],
               }
@@ -511,7 +509,7 @@ function profileProblem(distribution) {
     const again = (why) => ({
         parts: [
             `${why}: remove it and create it again in `,
-            { link: 'Profiles', to: { platform: 'ios', section: 'projects' } },
+            { link: PLACES.iosProfiles.label, to: PLACES.iosProfiles },
             '.',
         ],
     })

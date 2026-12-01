@@ -8,6 +8,7 @@ import { projectPackageName } from '../../lib/google.js'
 import { openBrowser } from '../../lib/browser.js'
 import { canReveal, reveal } from '../reveal.js'
 import { runUno } from '../runner.js'
+import { PLACES, storeKeyPlace } from '../places.js'
 import { theme } from '../theme.js'
 import { builtFile, commandOf, shownPath, sizeOf } from './BuildTable.jsx'
 import { Spinner } from './DeviceList.jsx'
@@ -231,14 +232,9 @@ function actionsOf(build, context) {
         reveal: file && canReveal() && { onPress: () => reveal(file) },
         action: submits &&
             hasKey && { label: 'Submit', variant: 'tinted', onPress: () => onSubmit(build) },
-        key: submits && !hasKey && { label: keyLabel, onPress: () => onAccount(keyTab(build.store)) },
+        key: submits && !hasKey && { label: keyLabel, onPress: () => onAccount(storeKeyPlace(build.store)) },
         log,
     }
-}
-
-// Where the credentials keep the key of the store of a platform, which onAccount opens.
-function keyTab(platform) {
-    return { platform, section: platform === 'ios' ? 'app-store-connect' : 'service-account' }
 }
 
 // A date of Apple as the table shows it: Nov 27, 10:00, with the year when it is not this one.
@@ -570,8 +566,8 @@ function AskingUploaded({ store, hasKey, platform, onAccount, inert }) {
               {
                   parts:
                       platform === 'ios'
-                          ? ['To list the builds you need an ', { link: 'App Store Connect API key (.p8)', onPress: () => onAccount(keyTab('ios')) }, '.']
-                          : ['To list the releases you need a ', { link: 'Google Service Account Key', onPress: () => onAccount(keyTab('android')) }, '.'],
+                          ? ['To list the builds you need an ', { link: PLACES.appStoreConnectKey.label, onPress: () => onAccount(PLACES.appStoreConnectKey) }, '.']
+                          : ['To list the releases you need a ', { link: PLACES.serviceAccountKey.label, onPress: () => onAccount(PLACES.serviceAccountKey) }, '.'],
               },
           ]
         : store?.error
