@@ -13,13 +13,7 @@ import {
     keptCertificates,
 } from '../../commands/credentials/ios/certificate.mjs'
 import { keptProfiles } from '../../commands/credentials/ios/profile.mjs'
-import {
-    DISTRIBUTIONS,
-    IDENTITY_KINDS,
-    certificateUrl,
-    p12Opens,
-    profileUrl,
-} from '../../lib/apple.js'
+import { certificateUrl, p12Opens, profileUrl } from '../../lib/apple.js'
 import { openBrowser } from '../../lib/browser.js'
 import { savedCertificates } from '../../lib/credentials.js'
 import { projectConfig, recentProjects } from '../../lib/projects.js'
@@ -320,7 +314,7 @@ function Sections({ sections, inert }) {
                 paddingY={1}
                 overflow="hidden"
             >
-                {section.render()}
+                {section.render(setChosen)}
             </Box>
         </Box>
     )
@@ -354,12 +348,25 @@ function Ios({ dir, inert, onModal }) {
                 {
                     id: 'projects',
                     label: 'Profiles',
-                    render: () => <IosProfiles dir={dir} inert={inert} onModal={onModal} />,
+                    render: (go) => (
+                        <IosProfiles
+                            dir={dir}
+                            inert={inert}
+                            onModal={onModal}
+                            onCertificates={() => go('certificates')}
+                        />
+                    ),
                 },
                 {
                     id: 'certificates',
                     label: 'Certificates (.p12)',
-                    render: () => <Certificates inert={inert} onModal={onModal} />,
+                    render: (go) => (
+                        <Certificates
+                            inert={inert}
+                            onModal={onModal}
+                            onApiKeys={() => go('app-store-connect')}
+                        />
+                    ),
                 },
                 {
                     id: 'app-store-connect',
@@ -468,18 +475,35 @@ function Status({ busy, message, note, inert }) {
             {note && <Selectable lines={[{ text: note, color: theme.text.tertiary }]} />}
             {busy && <Selectable lines={[{ text: `${busy}…`, color: theme.text.tertiary }]} />}
             {message?.exported && <Exported exported={message.exported} inert={inert} />}
-            {said && (
-                <Selectable
-                    wrap="wrap"
-                    inert={inert}
-                    lines={[
-                        {
-                            text: said,
-                            color: message.error ? theme.status.danger : theme.status.warning,
-                        },
-                        message.hint && { text: message.hint, color: theme.text.tertiary },
-                    ].filter(Boolean)}
-                />
+            {said && message.link ? (
+                <Box flexWrap="wrap">
+                    <Selectable
+                        inert={inert}
+                        lines={[{ text: `${said} `, color: theme.status.danger }]}
+                    />
+                    <Button
+                        label={message.link.label}
+                        onPress={message.link.onPress}
+                        variant="link"
+                        focusable={false}
+                        inert={inert}
+                    />
+                    <Selectable inert={inert} lines={[{ text: '.', color: theme.status.danger }]} />
+                </Box>
+            ) : (
+                said && (
+                    <Selectable
+                        wrap="wrap"
+                        inert={inert}
+                        lines={[
+                            {
+                                text: said,
+                                color: message.error ? theme.status.danger : theme.status.warning,
+                            },
+                            message.hint && { text: message.hint, color: theme.text.tertiary },
+                        ].filter(Boolean)}
+                    />
+                )
             )}
         </>
     )
@@ -758,7 +782,7 @@ function AndroidKeys({ dir, inert, onModal }) {
 // expire, their id in Apple, or Revoked (see certificateIdCell), and their SHA-1.
 // + create, under them, asks the kind and the team whose key has Apple make it, or says to import a
 // key first; + import asks the .p12 and its password, export where its copy goes, and remove asks first.
-function Certificates({ inert, onModal }) {
+function Certificates({ inert, onModal, onApiKeys }) {
     const {
         data: certificates,
         note,
@@ -784,8 +808,8 @@ function Certificates({ inert, onModal }) {
         const keys = apiKeyOptions()
         if (keys.length > 0) return setDialog({ create: keys })
         setMessage({
-            error: 'uno keeps no App Store Connect API key, which has Apple create the certificates.',
-            hint: 'Import the team key of the team in App Store Connect API key (.p8).',
+            error: 'To create a certificate you need an',
+            link: { label: 'App Store Connect API key (.p8)', onPress: onApiKeys },
         })
     }
     const buttons = (
@@ -981,17 +1005,69 @@ function ApiKeys({ inert, onModal }) {
                 <Selectable lines={[{ text: 'Reading the keys…', color: theme.text.tertiary }]} />
             ) : keys?.length === 0 ? (
                 <>
-                    <Selectable
-                        wrap="wrap"
-                        lines={[
-                            {
-                                text:
-                                    'No keys: make a team key in App Store Connect → Users and Access → ' +
-                                    'Integrations → App Store Connect API, and import its .p8.',
-                                color: theme.text.disabled,
-                            },
-                        ]}
-                    />
+                    <Box flexDirection="column">
+                        <Selectable
+                            lines={[
+                                {
+                                    text: 'No keys yet. To create one:',
+                                    color: theme.text.secondary,
+                                },
+                            ]}
+                        />
+                        <Box>
+                            <Selectable
+                                lines={[
+                                    {
+                                        text: '  1. Go to App Store Connect: ',
+                                        color: theme.text.secondary,
+                                    },
+                                ]}
+                            />
+                            <Button
+                                variant="url"
+                                label="https://appstoreconnect.apple.com"
+                                focusable={false}
+                                inert={quiet}
+                                onPress={() => openBrowser('https://appstoreconnect.apple.com')}
+                            />
+                        </Box>
+                        <Selectable
+                            wrap="wrap"
+                            lines={[
+                                [
+                                    '  2. Open ',
+                                    ['Users and Access'],
+                                    ' → ',
+                                    ['Integrations'],
+                                    ' → ',
+                                    ['App Store Connect API'],
+                                    '.',
+                                ],
+                                [
+                                    '  3. Under ',
+                                    ['Team Keys'],
+                                    ', generate a key with ',
+                                    ['Admin'],
+                                    ' access.',
+                                ],
+                                ['  4. Download its .p8. Apple lets you download it only once.'],
+                                [
+                                    '  5. Press + Import and choose the .p8, with its ',
+                                    ['Key id'],
+                                    ' and ',
+                                    ['Issuer id'],
+                                    '.',
+                                ],
+                            ].map((pieces) => ({
+                                // The places of the web in white, the rest in grey.
+                                pieces: pieces.map((piece) =>
+                                    Array.isArray(piece)
+                                        ? { text: piece[0], color: theme.text.primary }
+                                        : { text: piece, color: theme.text.secondary },
+                                ),
+                            }))}
+                        />
+                    </Box>
                     <Box>{importButton}</Box>
                 </>
             ) : (
@@ -1335,7 +1411,7 @@ function profileIdCell({ id, status }, inert) {
 // or that it has none, or no id. + create and + import, under them while it lacks the profile of a
 // distribution (see freeDistributions), and until one is removed once it has them all: + import asks
 // a profile, whose distribution it says; export asks where its copy goes, and remove asks first.
-function IosProfiles({ dir, inert, onModal }) {
+function IosProfiles({ dir, inert, onModal, onCertificates }) {
     // The profiles as uno keeps them first, at once, and then with what Apple says of them.
     const { data, note, busy, message, setMessage, dialog, setDialog, act, exportTo } =
         useCredentials(
@@ -1348,17 +1424,13 @@ function IosProfiles({ dir, inert, onModal }) {
                 })),
         )
     // The distributions are found when it is pressed, so that a certificate made in its tab counts.
-    // Without any, it says what is missing: a profile includes a certificate of its kind.
+    // Without any, it says a profile needs a certificate.
     const create = (row) => {
         const distributions = creatableDistributions(row)
         if (distributions.length > 0) return setDialog({ create: { row, distributions } })
-        // The profiles it lacks, and the kinds of certificate they take, which uno keeps none of.
-        const missing = freeDistributions(row)
-        const kinds = [...new Set(missing.map((option) => DISTRIBUTIONS[option.value].identity))]
-        const list = (items) => items.join(' and ')
         setMessage({
-            error: `${list(missing.map((option) => option.label))} ${missing.length > 1 ? 'profiles take' : 'profile takes'} an ${list(kinds.map((kind) => IDENTITY_KINDS[kind].name))} certificate, and uno keeps none.`,
-            hint: 'Create one in Certificates (.p12) with + Create, or import its .p12.',
+            error: 'To create a profile you need a certificate. Create or import one in',
+            link: { label: 'Certificates (.p12)', onPress: onCertificates },
         })
     }
     const quiet = inert || busy !== null || dialog !== null
