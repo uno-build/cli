@@ -53,7 +53,8 @@ function layoutOf(columns, drops, width) {
 // what the others leave, from its min to its max. drops: the names of the columns to leave out, in
 // order, when that one would have less than its min.
 // rowOf(item): { mark, cells, colors, bold, second }, cells and colors by the name of the column,
-// bold the names of those in bold, and second { file, path, size } or { text, color }.
+// bold the names of those in bold, and second { file, path, size } or { text, color, link }, link
+// { label, onPress } after the text, as Go to <label>, like the place that fixes why it failed.
 // actions: the names of the actions an item may have, in the order of Tab, "reveal" being the link
 // of its file, and the name of a column the cell of that column as a button, a link to a web page
 // by default, like the version of a build in its store (see Button, url), or another, like Submit in
@@ -234,6 +235,18 @@ export function JobList({
                                                     </Text>
                                                 )}
                                             </SelectableCell>
+                                            {row.second.link && (
+                                                <Box flexShrink={0} marginLeft={2}>
+                                                    <Selectable lines={[{ text: 'Go to ', color: theme.text.tertiary }]} />
+                                                    <Button
+                                                        label={row.second.link.label}
+                                                        variant="link"
+                                                        focusable={false}
+                                                        inert={inert}
+                                                        onPress={row.second.link.onPress}
+                                                    />
+                                                </Box>
+                                            )}
                                             {row.second.path !== undefined && row.second.size && (
                                                 <SelectableCell value={row.second.size} flexShrink={0} marginLeft={2}>
                                                     <Text color={theme.text.tertiary}>{row.second.size}</Text>

@@ -18,3 +18,17 @@ test('the key of each store has a place', () => {
     assert.equal(storeKeyPlace('ios'), PLACES.appStoreConnectKey)
     assert.equal(storeKeyPlace('android'), PLACES.serviceAccountKey)
 })
+
+test('an error of build or submit gives the place that fixes it', async () => {
+    const { errorPlace } = await import('../tui/places.js')
+    const missing = (message) => errorPlace({ code: 'missing_credentials', message })
+    assert.equal(missing('The project has no keystore to sign the release build.'), PLACES.androidKeystores)
+    assert.equal(missing('uno keeps no App Store provisioning profile of this project.'), PLACES.iosProfiles)
+    assert.equal(
+        missing('uno keeps no Apple Distribution certificate that the provisioning profile x includes.'),
+        PLACES.iosCertificates,
+    )
+    assert.equal(errorPlace({ code: 'no_api_key', message: 'x' }), PLACES.appStoreConnectKey)
+    assert.equal(errorPlace({ code: 'other', message: 'keystore' }), undefined)
+    assert.equal(errorPlace(undefined), undefined)
+})

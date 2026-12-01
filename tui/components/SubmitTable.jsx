@@ -8,9 +8,9 @@ import { projectPackageName } from '../../lib/google.js'
 import { openBrowser } from '../../lib/browser.js'
 import { canReveal, reveal } from '../reveal.js'
 import { runUno } from '../runner.js'
-import { PLACES, storeKeyPlace } from '../places.js'
+import { PLACES, errorPlace, storeKeyPlace } from '../places.js'
 import { theme } from '../theme.js'
-import { builtFile, commandOf, shownPath, sizeOf } from './BuildTable.jsx'
+import { builtFile, commandOf, placeLink, shownPath, sizeOf } from './BuildTable.jsx'
 import { Spinner } from './DeviceList.jsx'
 import { JobList, LIST_CHROME, ROWS } from './JobList.jsx'
 import { Rule } from './Rule.jsx'
@@ -162,6 +162,7 @@ function rowOf(build, context) {
                     second: {
                         text: command?.error?.message ?? command?.failure ?? '',
                         color: theme.status.danger,
+                        link: placeLink(errorPlace(command?.error), context.onAccount),
                     },
                 }
             case 'cancelled':

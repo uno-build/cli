@@ -1182,6 +1182,7 @@ function ProjectScreen({
                         building={building}
                         onCancel={(key) => builder.stop(key)}
                         onLogs={onLogs}
+                        onAccount={onAccount}
                         onNew={() => {
                             askApple()
                             setDialog('build')

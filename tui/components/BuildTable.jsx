@@ -3,6 +3,7 @@ import { relative } from "node:path"
 import { useRef } from "react"
 import { Box, Text, useBoxMetrics } from "ink"
 import { formatBytes } from "../events.js"
+import { errorPlace } from "../places.js"
 import { theme } from "../theme.js"
 import { Button } from "./Button.jsx"
 import { Selectable } from "./Selectable.jsx"
@@ -66,7 +67,7 @@ export function shownPath(dir, file) {
 // What a row shows of a build (a target of the builder, see Runner): its mark, its status and its
 // colour, its version and its build number, and its second row, which is the file it made, with its
 // size, the step it is on, why it failed, or the step it was on when cancelled.
-function rowOf(build, dir) {
+function rowOf(build, dir, onAccount) {
     const built = commandOf(build, "build")
     const last = build.commands?.at(-1)
     const data = built?.gotResult ? built.result : null
@@ -95,7 +96,11 @@ function rowOf(build, dir) {
                     mark: <Text color={theme.status.danger}>✖</Text>,
                     status: "Failed",
                     color: theme.status.danger,
-                    second: { text: last?.error?.message ?? last?.failure ?? "", color: theme.status.danger },
+                    second: {
+                        text: last?.error?.message ?? last?.failure ?? "",
+                        color: theme.status.danger,
+                        link: placeLink(errorPlace(last?.error), onAccount),
+                    },
                 }
             default:
                 return {
@@ -138,7 +143,7 @@ function rowOf(build, dir) {
 // builds: the targets of the builder (see Runner), oldest first, with the type that buildTarget
 // gives them. onCancel(key): cancels a build. onLogs(id): opens the panel of the session on a
 // command. onNew: opens the dialog of + Build. inert: no focus, keys nor clicks.
-export function BuildTable({ builds, dir, selected, onSelect, building, onCancel, onLogs, onNew, inert = false }) {
+export function BuildTable({ builds, dir, selected, onSelect, building, onCancel, onLogs, onNew, onAccount, inert = false }) {
     const ref = useRef(null)
     const { width, height } = useBoxMetrics(ref)
     const newest = [...builds].reverse()
@@ -152,7 +157,7 @@ export function BuildTable({ builds, dir, selected, onSelect, building, onCancel
                 current={current}
                 columns={COLUMNS}
                 drops={DROPS}
-                rowOf={(build) => rowOf(build, dir)}
+                rowOf={(build) => rowOf(build, dir, onAccount)}
                 actions={ACTIONS}
                 actionsOf={(build) => actionsOf(build, { onCancel, onLogs })}
                 empty={<NothingBuilt onNew={building ? undefined : onNew} inert={inert} />}
@@ -185,6 +190,11 @@ function actionsOf(build, { onCancel, onLogs }) {
         default:
             return { log }
     }
+}
+
+// The link of the second row of a failed build or upload to the place that fixes it, when one does.
+export function placeLink(place, onAccount) {
+    return place && onAccount ? { label: place.label, onPress: () => onAccount(place) } : undefined
 }
 
 // The table before anything is built, between its lines.

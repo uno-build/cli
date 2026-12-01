@@ -28,3 +28,15 @@ export const SECTIONS = {
 // The place where the key of the store of a platform is kept, which Submit lacks without it.
 export const storeKeyPlace = (platform) =>
     platform === 'ios' ? PLACES.appStoreConnectKey : PLACES.serviceAccountKey
+
+// The place that fixes an error of uno build or uno submit, as its event gives it, { code, message },
+// or undefined: the keystore, the profile or the certificate the build lacks, or the key of App
+// Store Connect that submit lacks.
+export function errorPlace(error) {
+    if (error?.code === 'no_api_key') return PLACES.appStoreConnectKey
+    if (error?.code !== 'missing_credentials') return undefined
+    if (/keystore/i.test(error.message)) return PLACES.androidKeystores
+    if (/provisioning profile of this project/i.test(error.message)) return PLACES.iosProfiles
+    if (/certificate/i.test(error.message)) return PLACES.iosCertificates
+    return undefined
+}
