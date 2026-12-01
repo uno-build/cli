@@ -6,7 +6,7 @@ import { canReveal, reveal } from "../reveal.js"
 import { palette, theme } from "../theme.js"
 
 // A file as a link that shows it in the file manager of the system, selected in its folder (see
-// reveal.js): its label underlined, in the cyan of the links of the web (see the url Button), which
+// reveal.js): its label underlined, in the blue of the links of the web (see the url Button), which
 // lightens to mist under the pointer, and bold with the focus once a key was pressed (see focus.js).
 // A click on it shows it, once released over it, like a Button; not a drag, which selects the cells
 // it is in (see BuildTable and Table), nor a click while it is selected, which copies it. Where there is no desktop to show it on, like over SSH, it is
@@ -49,7 +49,7 @@ export function PathLink({
     return (
         <Box ref={ref} flexShrink={1} overflow="hidden">
             <Text
-                color={link ? (hovered ? palette.mist : palette.cyan) : color}
+                color={link ? (hovered ? palette.mist : palette.blue) : color}
                 underline={link}
                 bold={link && focused && focusVisible}
                 wrap={wrap}

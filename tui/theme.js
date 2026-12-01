@@ -17,9 +17,11 @@ export const palette = {
     electric: "#2321FF",
     magenta: "#E420FF",
     mist: "#E3E4FD",
-    // Not of the design system: the highlight, and the warnings.
+    // Not of the design system: the highlight, the warnings, and the URLs, a blue apart from the cyan
+    // and from the brand of the links.
     orange: "#FBC366",
     yellow: "#FFEA3D",
+    blue: "#5AB8FF",
 }
 
 export const theme = {

@@ -16,7 +16,7 @@ import { line } from "./Frame.jsx"
 // of a row, like + run, stop or remove: it looks like a button where a link would not.
 // danger: like tinted, in the red of --danger, for what deletes, like remove.
 // link: its label in --brand-text with no fill, to go somewhere, like back or close.
-// url: a link to a web page, its URL as the label, in the cyan of the logo, underlined always, like a link of the web.
+// url: a link to a web page, its URL as the label, in blue, underlined always, like a link of the web.
 // The main action of a screen is primary, the rest secondary.
 // The focus is a dashed box instead, in --brand-ring, inside a tall button, and a bar on each
 // side of a button of one row, which has no room for a box; a link, a tinted or a danger one
@@ -48,9 +48,9 @@ const LOOKS = {
         hover: { fg: palette.brand[200] },
         active: { fg: palette.brand[100] },
     },
-    // The cyan of the logo, which lightens to mist.
+    // A blue, apart from the brand of the links, which lightens to mist.
     url: {
-        idle: { fg: palette.cyan },
+        idle: { fg: palette.blue },
         hover: { fg: palette.mist },
         active: { fg: palette.mist },
     },
