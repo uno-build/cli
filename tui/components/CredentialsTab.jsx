@@ -1051,13 +1051,6 @@ function ApiKeys({ inert, onModal }) {
                                     ' access.',
                                 ],
                                 ['  4. Download its .p8. Apple lets you download it only once.'],
-                                [
-                                    '  5. Press + Import and choose the .p8, with its ',
-                                    ['Key id'],
-                                    ' and ',
-                                    ['Issuer id'],
-                                    '.',
-                                ],
                             ].map((pieces) => ({
                                 // The places of the web in white, the rest in grey.
                                 pieces: pieces.map((piece) =>
@@ -1214,18 +1207,134 @@ function ServiceAccountKeys({ inert, onModal }) {
                 <Selectable lines={[{ text: 'Reading the keys…', color: theme.text.tertiary }]} />
             ) : keys?.length === 0 ? (
                 <>
-                    <Selectable
-                        wrap="wrap"
-                        lines={[
-                            {
-                                text:
-                                    'No keys: make a service account in Google Cloud → IAM & Admin → ' +
-                                    'Service Accounts, with a JSON key, invite its email in the Play ' +
-                                    'Console → Users and permissions, and import its .json.',
-                                color: theme.text.disabled,
-                            },
-                        ]}
-                    />
+                    <Box flexDirection="column">
+                        <Selectable
+                            lines={[
+                                {
+                                    text: 'No keys yet. To create one:',
+                                    color: theme.text.secondary,
+                                },
+                            ]}
+                        />
+                        <Box>
+                            <Selectable
+                                lines={[
+                                    {
+                                        text: '  1. Go to Google Cloud: ',
+                                        color: theme.text.secondary,
+                                    },
+                                ]}
+                            />
+                            <Button
+                                variant="url"
+                                label="https://console.cloud.google.com"
+                                focusable={false}
+                                inert={quiet}
+                                onPress={() => openBrowser('https://console.cloud.google.com')}
+                            />
+                            <Selectable
+                                lines={[
+                                    {
+                                        text: ', and choose or create a project.',
+                                        color: theme.text.secondary,
+                                    },
+                                ]}
+                            />
+                        </Box>
+                        <Selectable
+                            wrap="wrap"
+                            lines={[
+                                [
+                                    '  2. Open ',
+                                    ['IAM & Admin'],
+                                    ' → ',
+                                    ['Service Accounts'],
+                                    ' → ',
+                                    ['Create service account'],
+                                    ', name it, and copy its ',
+                                    ['Email'],
+                                    '.',
+                                ],
+                                [
+                                    '  3. In its ',
+                                    ['⋮'],
+                                    ' → ',
+                                    ['Manage keys'],
+                                    ' → ',
+                                    ['Add key'],
+                                    ' → ',
+                                    ['Create new key'],
+                                    ' → ',
+                                    ['JSON'],
+                                    '. It downloads its .json.',
+                                ],
+                                [
+                                    '  4. Open ',
+                                    ['APIs & Services'],
+                                    ' → ',
+                                    ['Library'],
+                                    ' → ',
+                                    ['Google Play Android Developer API'],
+                                    ' → ',
+                                    ['Enable'],
+                                    '.',
+                                ],
+                            ].map((pieces) => ({
+                                // The places of the web in white, the rest in grey.
+                                pieces: pieces.map((piece) =>
+                                    Array.isArray(piece)
+                                        ? { text: piece[0], color: theme.text.primary }
+                                        : { text: piece, color: theme.text.secondary },
+                                ),
+                            }))}
+                        />
+                        <Box>
+                            <Selectable
+                                lines={[
+                                    {
+                                        text: '  5. Go to Google Play Console: ',
+                                        color: theme.text.secondary,
+                                    },
+                                ]}
+                            />
+                            <Button
+                                variant="url"
+                                label="https://play.google.com/console"
+                                focusable={false}
+                                inert={quiet}
+                                onPress={() => openBrowser('https://play.google.com/console')}
+                            />
+                        </Box>
+                        <Selectable
+                            wrap="wrap"
+                            lines={[
+                                [
+                                    '  6. Open ',
+                                    ['Users and permissions'],
+                                    ' → ',
+                                    ['Invite new users'],
+                                    ', paste the ',
+                                    ['Email'],
+                                    ', and in ',
+                                    ['App permissions'],
+                                    ' add your app with ',
+                                    ['Releases'],
+                                    ', ',
+                                    ['Draft apps'],
+                                    ' and ',
+                                    ['Store presence'],
+                                    '.',
+                                ],
+                            ].map((pieces) => ({
+                                // The places of the web in white, the rest in grey.
+                                pieces: pieces.map((piece) =>
+                                    Array.isArray(piece)
+                                        ? { text: piece[0], color: theme.text.primary }
+                                        : { text: piece, color: theme.text.secondary },
+                                ),
+                            }))}
+                        />
+                    </Box>
                     <Box>{importButton}</Box>
                 </>
             ) : (
