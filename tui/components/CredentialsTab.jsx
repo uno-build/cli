@@ -958,8 +958,12 @@ function Certificates({ inert, onModal, onApiKeys }) {
     )
 }
 
+// Where App Store Connect lists the team keys, of the team chosen there: it has no page for one.
+const TEAM_KEYS_PAGE = 'https://appstoreconnect.apple.com/access/integrations/api'
+
 // The team keys of App Store Connect, one for each team, like the certificates (see Certificates),
-// in a table (see Table): each by its key id, its team, as uno found it in Apple, or a dash, the issuer
+// in a table (see Table): each by its key id, a link to the team keys in App Store Connect (see
+// TEAM_KEYS_PAGE), its team, as uno found it in Apple, or a dash, the issuer
 // id of its team, and when it was added. + import, under them, asks the .p8 and the issuer id, and its key id only when the name of the .p8
 // does not have it, or when App Store Connect did not take it; export asks where its copy goes, and remove asks first.
 function ApiKeys({ inert, onModal }) {
@@ -1061,7 +1065,18 @@ function ApiKeys({ inert, onModal }) {
                             rows: (keys ?? []).map((key) => ({
                                 key: key.id,
                                 cells: [
-                                    { text: key.keyId, color: theme.highlight, bold: true },
+                                    {
+                                        value: key.keyId,
+                                        node: (
+                                            <Button
+                                                variant="url"
+                                                label={key.keyId}
+                                                focusable={false}
+                                                inert={quiet}
+                                                onPress={() => openBrowser(TEAM_KEYS_PAGE)}
+                                            />
+                                        ),
+                                    },
                                     key.team
                                         ? { text: key.team }
                                         : { text: '–', color: theme.text.disabled, value: '' },
