@@ -10,18 +10,25 @@ import { Selectable } from './Selectable.jsx'
 export function Sentence({ parts, color = theme.text.tertiary, align = 'left', inert = false }) {
     return (
         <Box justifyContent={align === 'center' ? 'center' : 'flex-start'} flexWrap="wrap">
-            {parts.map((part, i) =>
+            {parts.flatMap((part, i) =>
                 typeof part === 'string' ? (
-                    <Selectable key={i} inert={inert} lines={[{ text: part, color }]} />
+                    // Word by word, each with the spaces after it, so that a line too long wraps
+                    // between words, and a link goes on with the line instead of under all of it.
+                    part.match(/\S+\s*|\s+/g)?.map((word, j) => (
+                        <Selectable key={`${i}-${j}`} inert={inert} lines={[{ text: word, color }]} />
+                    )) ?? []
                 ) : (
-                    <Button
-                        key={i}
-                        label={part.link}
-                        variant="link"
-                        focusable={false}
-                        inert={inert}
-                        onPress={part.onPress}
-                    />
+                    // A link word by word too, each a Button that opens it.
+                    part.link.match(/\S+\s*/g).map((word, j) => (
+                        <Button
+                            key={`${i}-${j}`}
+                            label={word}
+                            variant="link"
+                            focusable={false}
+                            inert={inert}
+                            onPress={part.onPress}
+                        />
+                    ))
                 ),
             )}
         </Box>

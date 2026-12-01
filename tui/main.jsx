@@ -369,6 +369,23 @@ const SIGNING_ARG = {
     },
     // What is wrong with the profile of the project for iOS, in red, when it would not sign.
     danger: (args) => (args.platform === 'ios' ? profileProblem(args.distribution) : undefined),
+    // Why there is no Create the profile, which takes a key of App Store Connect, with a link to it.
+    warning: (args) =>
+        args.platform === 'ios' &&
+        !projectProfile(args.distribution) &&
+        projectConfig(process.cwd())?.id &&
+        apiKeyOptions().length === 0
+            ? {
+                  parts: [
+                      'To create a profile you need an ',
+                      {
+                          link: 'App Store Connect API key (.p8)',
+                          to: { platform: 'ios', section: 'app-store-connect' },
+                      },
+                      '.',
+                  ],
+              }
+            : undefined,
     default: (args, given) => {
         const way = BUILD_ARGS.signing.default(args, given)
         if (args.platform === 'ios') {
@@ -490,14 +507,21 @@ function profileProblem(distribution) {
     const profile = projectProfile(distribution)
     if (!profile) return undefined
     const name = DISTRIBUTION_NAMES[distribution]
-    const again = 'remove it and create it again in Credentials.'
+    // Each with a link to the profiles in Credentials, where it is removed and created again.
+    const again = (why) => ({
+        parts: [
+            `${why}: remove it and create it again in `,
+            { link: 'Profiles', to: { platform: 'ios', section: 'projects' } },
+            '.',
+        ],
+    })
     if (new Date(profile.expires) < new Date())
-        return `The ${name} profile expired on ${profile.expires.slice(0, 10)}: ${again}`
+        return again(`The ${name} profile expired on ${profile.expires.slice(0, 10)}`)
     const apple = appleSays.get(profile.id)
-    if (apple?.status === 'invalid') return `Apple says the ${name} profile is invalid: ${again}`
-    if (apple?.status === 'deleted') return `Apple no longer has the ${name} profile: ${again}`
+    if (apple?.status === 'invalid') return again(`Apple says the ${name} profile is invalid`)
+    if (apple?.status === 'deleted') return again(`Apple no longer has the ${name} profile`)
     if (apple?.certificateStatus === 'revoked')
-        return `The certificate of the ${name} profile was revoked: ${again}`
+        return again(`The certificate of the ${name} profile was revoked`)
     return undefined
 }
 
@@ -1202,6 +1226,10 @@ function ProjectScreen({
                     prepare={BUILD_PREPARE}
                     onSubmit={startBuild}
                     onCancel={() => setDialog(null)}
+                    onLink={(to) => {
+                        setDialog(null)
+                        onAccount(to)
+                    }}
                 />
             )}
         </Box>

@@ -7,6 +7,7 @@ import { canPickFile, pickFile } from "../picker.js"
 import { SCREEN_MARGIN, theme } from "../theme.js"
 import { Button } from "./Button.jsx"
 import { Frame } from "./Frame.jsx"
+import { Sentence } from "./Sentence.jsx"
 import { Select } from "./Select.jsx"
 
 const resolveValue = (value, answers) => (typeof value === "function" ? value(answers) : value)
@@ -52,7 +53,8 @@ function optionsOf(arg, answers) {
 // else says it holds, like Apple for an app id: run, async, is called with the answer, once it
 // passes the checks of ARGS, and the answers above it, with text and three dots meanwhile, and
 // gives true, or a message, shown under the answer, which stays to be changed and tried again.
-export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onCancel }) {
+// onLink: what a link of a danger or a warning opens, given its to (see Notice).
+export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onCancel, onLink }) {
     const { columns, rows } = useWindowSize()
     const ref = useRef(null)
     const { height } = useBoxMetrics(ref)
@@ -143,7 +145,7 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
                         {failure ? (
                             <Text color={theme.status.danger}>{failure}</Text>
                         ) : step.done ? null : (
-                            <Question ARGS={ARGS} gutter={gutter} name={step.name} placeholder={step.initial ? undefined : step.placeholder} answers={step.all}>
+                            <Question onLink={onLink} ARGS={ARGS} gutter={gutter} name={step.name} placeholder={step.initial ? undefined : step.placeholder} answers={step.all}>
                                 {step.preparing ? (
                                     <Dots text={step.preparing} />
                                 ) : step.options ? (
@@ -236,8 +238,8 @@ function Badge({ ARGS, gutter, name, done }) {
 // The question is a text, or a function of the answers above it that gives one. Under it go its
 // danger, if any, in red, like what deleting something loses, and its warning, in yellow, like a
 // secret that answering it writes out: each a text, or a function of the answers above it that
-// gives one or nothing.
-function Question({ ARGS, gutter, name, placeholder, answers, children }) {
+// gives one or nothing; or { parts }, a line with links in it (see Notice).
+function Question({ ARGS, gutter, name, placeholder, answers, onLink, children }) {
     const arg = ARGS[name]
     const danger = resolveValue(arg.danger, answers ?? {})
     const warning = resolveValue(arg.warning, answers ?? {})
@@ -259,16 +261,30 @@ function Question({ ARGS, gutter, name, placeholder, answers, children }) {
             </Box>
             {danger && (
                 <Box marginLeft={gutter + 4}>
-                    <Text color={theme.status.danger}>{danger}</Text>
+                    <Notice notice={danger} color={theme.status.danger} onLink={onLink} />
                 </Box>
             )}
             {warning && (
                 <Box marginLeft={gutter + 4}>
-                    <Text color={theme.status.warning}>{warning}</Text>
+                    <Notice notice={warning} color={theme.status.warning} onLink={onLink} />
                 </Box>
             )}
             <Box marginLeft={gutter + 4}>{children}</Box>
         </Box>
+    )
+}
+
+// A danger or a warning of a question: a text, or { parts }, strings and links as { link, to }, which
+// onLink opens, like Profiles in Credentials (see Sentence).
+function Notice({ notice, color, onLink }) {
+    if (typeof notice === "string") return <Text color={color}>{notice}</Text>
+    return (
+        <Sentence
+            color={color}
+            parts={notice.parts.map((part) =>
+                typeof part === "string" ? part : { link: part.link, onPress: () => onLink?.(part.to) },
+            )}
+        />
     )
 }
 

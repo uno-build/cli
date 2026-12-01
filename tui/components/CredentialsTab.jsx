@@ -336,7 +336,7 @@ function Android({ dir, section, inert, onModal }) {
                 },
                 {
                     id: 'service-account',
-                    label: ' Google Service Account Key',
+                    label: 'Google Service Account Key',
                     render: () => <ServiceAccountKeys inert={inert} onModal={onModal} />,
                 },
             ]}
@@ -1036,8 +1036,7 @@ function ApiKeys({ inert, onModal }) {
                                 onPress={() => openBrowser('https://appstoreconnect.apple.com')}
                             />
                         </Box>
-                        <Selectable
-                            wrap="wrap"
+                        <Steps
                             lines={[
                                 [
                                     '  2. Open ',
@@ -1056,14 +1055,7 @@ function ApiKeys({ inert, onModal }) {
                                     ' access.',
                                 ],
                                 ['  4. Download its .p8. Apple lets you download it only once.'],
-                            ].map((pieces) => ({
-                                // The places of the web in white, the rest in grey.
-                                pieces: pieces.map((piece) =>
-                                    Array.isArray(piece)
-                                        ? { text: piece[0], color: theme.text.primary }
-                                        : { text: piece, color: theme.text.secondary },
-                                ),
-                            }))}
+                            ]}
                         />
                     </Box>
                     <Box>{importButton}</Box>
@@ -1246,8 +1238,7 @@ function ServiceAccountKeys({ inert, onModal }) {
                                 ]}
                             />
                         </Box>
-                        <Selectable
-                            wrap="wrap"
+                        <Steps
                             lines={[
                                 [
                                     '  2. Open ',
@@ -1284,14 +1275,7 @@ function ServiceAccountKeys({ inert, onModal }) {
                                     ['Enable'],
                                     '.',
                                 ],
-                            ].map((pieces) => ({
-                                // The places of the web in white, the rest in grey.
-                                pieces: pieces.map((piece) =>
-                                    Array.isArray(piece)
-                                        ? { text: piece[0], color: theme.text.primary }
-                                        : { text: piece, color: theme.text.secondary },
-                                ),
-                            }))}
+                            ]}
                         />
                         <Box>
                             <Selectable
@@ -1310,8 +1294,7 @@ function ServiceAccountKeys({ inert, onModal }) {
                                 onPress={() => openBrowser('https://play.google.com/console')}
                             />
                         </Box>
-                        <Selectable
-                            wrap="wrap"
+                        <Steps
                             lines={[
                                 [
                                     '  6. Open ',
@@ -1330,14 +1313,7 @@ function ServiceAccountKeys({ inert, onModal }) {
                                     ['Store presence'],
                                     '.',
                                 ],
-                            ].map((pieces) => ({
-                                // The places of the web in white, the rest in grey.
-                                pieces: pieces.map((piece) =>
-                                    Array.isArray(piece)
-                                        ? { text: piece[0], color: theme.text.primary }
-                                        : { text: piece, color: theme.text.secondary },
-                                ),
-                            }))}
+                            ]}
                         />
                     </Box>
                     <Box>{importButton}</Box>
@@ -1723,6 +1699,40 @@ function IosProfiles({ dir, inert, onModal, onCertificates }) {
                     onCancel={() => setDialog(null)}
                 />
             )}
+        </Box>
+    )
+}
+
+// Numbered steps, each a list of pieces, a string in grey, or [text], a place of the web, in white;
+// the first piece starts with its number, like '  2. ', and what wraps goes under the text, not
+// under the number.
+function Steps({ lines }) {
+    return (
+        <Box flexDirection="column">
+            {lines.map((pieces, i) => {
+                const [, number, rest] = pieces[0].match(/^(\s*\d+\.\s)(.*)$/s)
+                return (
+                    <Box key={i}>
+                        <Selectable
+                            flexShrink={0}
+                            lines={[{ text: number, color: theme.text.secondary }]}
+                        />
+                        <Selectable
+                            wrap="wrap"
+                            flexShrink={1}
+                            lines={[
+                                {
+                                    pieces: [rest, ...pieces.slice(1)].map((piece) =>
+                                        Array.isArray(piece)
+                                            ? { text: piece[0], color: theme.text.primary }
+                                            : { text: piece, color: theme.text.secondary },
+                                    ),
+                                },
+                            ]}
+                        />
+                    </Box>
+                )
+            })}
         </Box>
     )
 }

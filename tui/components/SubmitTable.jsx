@@ -204,7 +204,7 @@ function rowOf(build, context) {
 // an .aab to a track of Google Play with the key of a Google service account, ready, or again after
 // it failed or was cancelled, but not when the store would not take it, which its status says
 // instead (see rowOf), and Cancel while it uploads, a danger button like Remove; and on the right of
-// its second row Import a team key, or a service account key, instead of Submit, which opens the
+// its second row Import API key (.p8), or Import service account key, instead of Submit, which opens the
 // credentials of the account, when uno keeps none, and Log, which opens the last command of the
 // build while it builds, and then that of its upload, in the panel of the session. reveal: the link
 // of its file (see PathLink), once built.
@@ -226,7 +226,7 @@ function actionsOf(build, context) {
         }
     const file = builtFile(build)
     const submits = state.name !== 'blocked'
-    const keyLabel = build.store === 'ios' ? 'Import a team key' : 'Import a service account key'
+    const keyLabel = build.store === 'ios' ? 'Import API key (.p8)' : 'Import service account key'
     return {
         reveal: file && canReveal() && { onPress: () => reveal(file) },
         action: submits &&
@@ -570,8 +570,8 @@ function AskingUploaded({ store, hasKey, platform, onAccount, inert }) {
               {
                   parts:
                       platform === 'ios'
-                          ? ['To list the builds you need an ', { link: 'App Store Connect API key (.p8)', onPress: () => onAccount(keyTab('ios')) }]
-                          : ['To list the releases you need a ', { link: 'Google Service Account Key', onPress: () => onAccount(keyTab('android')) }],
+                          ? ['To list the builds you need an ', { link: 'App Store Connect API key (.p8)', onPress: () => onAccount(keyTab('ios')) }, '.']
+                          : ['To list the releases you need a ', { link: 'Google Service Account Key', onPress: () => onAccount(keyTab('android')) }, '.'],
               },
           ]
         : store?.error
