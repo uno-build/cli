@@ -2,7 +2,8 @@
 // Cloud writes it, which publishes to Google Play through the Google Play Android Developer API once its service
 // account is invited in the Play Console (see lib/google.js). Kept in ~/.uno/credentials as a
 // google.service-account-key (see lib/credentials.js): a copy of the .json, with the email of its service account,
-// the Google Cloud project it is of and the id of the key in its record, one for each service account.
+// the Google Cloud project it is of, the id of the key and the unique id of its service account, which Google Cloud
+// opens its page by, in its record, one for each service account.
 //
 // Import has Google exchange a token signed with it for an access token, so that a key deleted in Google Cloud is not
 // kept; whether the service account may publish an app is up to the Play Console, which only an upload says.
@@ -29,7 +30,7 @@ export async function importServiceAccountKey(file) {
     await accessToken(key)
     const record = await addCredential(
         'service-account-key',
-        { email: key.client_email, projectId: key.project_id, keyId: key.private_key_id },
+        { email: key.client_email, projectId: key.project_id, keyId: key.private_key_id, clientId: key.client_id },
         data,
         (keys) => failIfKept(key.client_email, keys),
     )

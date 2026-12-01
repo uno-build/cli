@@ -1152,9 +1152,14 @@ function ApiKeys({ inert, onModal }) {
     )
 }
 
+// The page of the keys of the service account of a key in Google Cloud, by its unique id.
+const keysPage = ({ clientId, projectId }) =>
+    `https://console.cloud.google.com/iam-admin/serviceaccounts/details/${clientId}/keys?project=${projectId}`
+
 // The keys of the Google service accounts, one for each service account, like the keys of App Store
 // Connect (see ApiKeys), in a table (see Table): each by the email of its service account, the id of
-// the key, its first 12 digits, as Google Cloud shows it, and when it was added. + import, under
+// the key, its first 12 digits, as Google Cloud shows it, a link to the keys of its service account
+// there (see keysPage), and when it was added. + import, under
 // them, asks the .json, which Google is asked to take; export asks where its copy goes, and remove
 // asks first.
 function ServiceAccountKeys({ inert, onModal }) {
@@ -1326,7 +1331,18 @@ function ServiceAccountKeys({ inert, onModal }) {
                                 key: key.id,
                                 cells: [
                                     { text: key.email, color: theme.highlight, bold: true },
-                                    { text: key.keyId.slice(0, 12), value: key.keyId },
+                                    {
+                                        value: key.keyId,
+                                        node: (
+                                            <Button
+                                                variant="url"
+                                                label={key.keyId.slice(0, 12)}
+                                                focusable={false}
+                                                inert={quiet}
+                                                onPress={() => openBrowser(keysPage(key))}
+                                            />
+                                        ),
+                                    },
                                     { text: key.created.slice(0, 10) },
                                 ],
                                 exportId: `export-${key.id}`,

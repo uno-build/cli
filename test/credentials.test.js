@@ -282,6 +282,7 @@ describe('uno credentials', () => {
         assert.equal(imported.data.email, 'uno-play@my-game-123.iam.gserviceaccount.com')
         assert.equal(imported.data.projectId, 'my-game-123')
         assert.equal(imported.data.keyId, '0123456789abcdef0123456789abcdef01234567')
+        assert.equal(imported.data.clientId, '100000000000000000001')
         assert.equal(imported.data.private_key, undefined)
         assert.deepEqual(readFileSync(join(CREDENTIALS, imported.data.blob)), readFileSync(file))
         // Another key of the same service account fails until the one kept is removed.

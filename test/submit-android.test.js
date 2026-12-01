@@ -42,6 +42,7 @@ function keepKey(email, home_dir = home) {
         private_key_id: '0123456789abcdef0123456789abcdef01234567',
         private_key: generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }),
         client_email: email,
+        client_id: '100000000000000000001',
     })
     const blob = createHash('sha256').update(json).digest('hex')
     mkdirSync(join(home_dir, '.uno/credentials'), { recursive: true })
