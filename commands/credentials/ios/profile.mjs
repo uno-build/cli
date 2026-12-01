@@ -14,6 +14,7 @@
 // None is ever written over: a project that has one of that distribution fails with credentials_exist, and the one
 // removed is gone.
 import { readFileSync } from 'node:fs'
+import { requireAppId } from '../../../lib/app-id.js'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -112,6 +113,7 @@ export async function createProfile(project, title, distribution, certificateId)
             hint: 'Run it in the folder of the project, which has platforms/ios.',
         })
     }
+    requireAppId(bundle_id, 'A provisioning profile')
     const certificate = savedCertificates().find((saved) => saved.id === certificateId)
     if (!certificate) {
         fail(`uno keeps no certificate ${certificateId}.`, {
@@ -195,6 +197,7 @@ export async function importProfile(project, title, file, { appleId = null } = {
     }
     const known = knownProject(project)
     const bundle_id = known.paths.map((root) => projectBundleId(root)).find(Boolean)
+    if (bundle_id) requireAppId(bundle_id, 'A provisioning profile')
     if (bundle_id && !coversBundle(info.appId, bundle_id)) {
         fail(`${file} is for ${info.appId}, and the app of ${title ?? project} is ${bundle_id}.`, {
             code: 'invalid_credentials',

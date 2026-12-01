@@ -51,6 +51,7 @@ import { MouseContext, createMouseInput } from './mouse.js'
 import { toOptions } from '../lib/args.js'
 import {
     IOS_DISTRIBUTIONS,
+    savedApiKeys,
     savedCertificates,
     savedKeystore,
     savedProfile,
@@ -64,6 +65,7 @@ import {
     recentProjects,
     rememberProject,
 } from '../lib/projects.js'
+import { appIdArg } from './app-id.js'
 import { Runner, findDevices, runUno, useTargets } from './runner.js'
 import { SCREEN_MARGIN, theme } from './theme.js'
 
@@ -120,6 +122,16 @@ function runTarget({ platform, device, team }) {
     }
 }
 
+// The questions of the run dialog: those of uno run, and the app id, when an iPhone or an iPad runs
+// it, which Xcode registers in the team that signs it, while the project has the provisional one.
+const RUN_DIALOG_ARGS = {
+    ...RUN_ARGS,
+    'app-id': appIdArg(
+        (args) => args.platform === 'ios' && findDevice('ios', args.device)?.kind === 'device',
+        { team: (args) => args.team },
+    ),
+}
+
 // What to build for the answers of the build dialog, as a target of the runner: "uno build" with
 // every answer as a flag, so it asks nothing. Each build has a row of its own, apart from the ones
 // before it, also of the same options: it is not run again. type is what it builds, as the table of
@@ -154,7 +166,7 @@ const SECRETS = {
 // them: the keystore of Android, or the provisioning profile of iOS, and the certificate it includes
 // when uno keeps none of its kind. The team key that creates the certificate is an argument of uno
 // credentials, not of uno build.
-const CREDENTIALS_ONLY = ['issuer-id']
+const CREDENTIALS_ONLY = ['issuer-id', 'app-id']
 function buildTarget(asked) {
     const { platform, ...given } = asked
     const making = given.signing === 'create' || given.signing === 'import'
@@ -195,6 +207,15 @@ function buildTarget(asked) {
                     ? [[...ANDROID_KEYSTORE, 'import', '--file', resolve(given.keystore)]]
                     : [],
     }
+}
+
+// The team of Apple that signs an iOS build, which the app id is registered in: the one of Xcode, or
+// the one of the certificate, or of the key that creates it; undefined when it is not known.
+function signingTeam(given) {
+    if (given.signing === 'team') return given.team
+    if (given.certificate)
+        return savedCertificates().find((certificate) => certificate.id === given.certificate)?.team
+    return savedApiKeys().find((key) => key.issuerId === given['issuer-id'])?.team ?? undefined
 }
 
 // What uno credentials does before an iOS build of a project without a profile for its
@@ -546,6 +567,15 @@ const DISTRIBUTION_ARG = {
 // debug APK is what uno run makes. On the command line it is debug unless --release.
 const RELEASE_ARG = { ...BUILD_ARGS.release, default: true, ask: false }
 
+// The app id, last, while the project has the provisional one: a signed iOS build for a device
+// registers it in Apple, and an AAB goes to Google Play, which takes it with its first upload.
+const APP_ID_ARG = appIdArg(
+    (args) =>
+        (args.platform === 'ios' && args.target !== 'simulator' && args.signing !== 'unsigned') ||
+        (args.platform === 'android' && args.format === 'aab'),
+    { team: (args) => (args.platform === 'ios' ? signingTeam(args) : undefined) },
+)
+
 // The format of an Android build, as the TUI asks it: AAB by default, since a release build is
 // mostly to publish on Google Play. On the command line it is APK unless --format aab.
 const FORMAT_ARG = { ...BUILD_ARGS.format, default: 'aab' }
@@ -559,6 +589,7 @@ const BUILD_DIALOG_ARGS = Object.fromEntries(
         signing: SIGNING_ARG,
         certificate: CERTIFICATE_ARG,
         keystore: KEYSTORE_ARG,
+        'app-id': APP_ID_ARG,
     }).flatMap(([name, arg]) => [[name, arg], ...(AFTER[name] ?? [])]),
 )
 
@@ -1151,7 +1182,7 @@ function ProjectScreen({
 
             {dialog === 'run' && (
                 <QuestionsDialog
-                    ARGS={RUN_ARGS}
+                    ARGS={RUN_DIALOG_ARGS}
                     title="Run"
                     note="uno run"
                     prepare={RUN_PREPARE}

@@ -147,6 +147,27 @@ const CREDENTIALS = {
 // the whole result under them leaves out (see resultLines).
 const RESULTS = {
     create: (data, cwd) => ({ lines: [line("success", `✔ Created ${data.title} in ${shortPath(cwd, data.dir)}`)] }),
+    // Set, with whether Apple has it in the team now, or said.
+    "app-id": (data) =>
+        "previous" in data
+            ? {
+                  lines: [
+                      line(
+                          "success",
+                          `✔ App id ${data.appId}`,
+                          muted(
+                              data.apple
+                                  ? `  ${data.apple.registered ? "registered in" : "already in"} the team ${data.apple.team ?? "of the key"}`
+                                  : "  not asked to Apple",
+                          ),
+                      ),
+                  ],
+                  shown: ["appId", "previous", "platforms", "apple"],
+              }
+            : {
+                  lines: [line("info", `App id ${data.appId}`, muted(data.provisional ? "  provisional" : ""))],
+                  shown: ["appId", "ios", "android", "provisional"],
+              },
     bundle: (data, cwd) => ({
         lines: data.bundles.map((bundle) => line("success", `✔ Bundled ${bundle.platform}`, muted(`  ${shortPath(cwd, bundle.entry)}`))),
     }),

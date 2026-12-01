@@ -21,8 +21,10 @@ import {
     profileUrl,
 } from '../../lib/apple.js'
 import { openBrowser } from '../../lib/browser.js'
+import { savedCertificates } from '../../lib/credentials.js'
 import { projectConfig, recentProjects } from '../../lib/projects.js'
 import { downloadsFolder, tildePath } from '../paths.js'
+import { appIdArg } from '../app-id.js'
 import { runUno } from '../runner.js'
 import { theme } from '../theme.js'
 import { Button } from './Button.jsx'
@@ -38,7 +40,13 @@ const KEYSTORE = ['credentials', '--platform', 'android', '--type', 'keystore']
 const CERTIFICATE = ['credentials', '--platform', 'ios', '--type', 'certificate']
 const PROFILE = ['credentials', '--platform', 'ios', '--type', 'profile']
 const API_KEY = ['credentials', '--platform', 'ios', '--type', 'api-key']
-const SERVICE_ACCOUNT_KEY = ['credentials', '--platform', 'android', '--type', 'service-account-key']
+const SERVICE_ACCOUNT_KEY = [
+    'credentials',
+    '--platform',
+    'android',
+    '--type',
+    'service-account-key',
+]
 
 // The distributions of iOS, each with a profile of its own.
 const DISTRIBUTION_LABELS = {
@@ -109,9 +117,21 @@ function creatableDistributions(row) {
     )
 }
 
-// The questions of creating a provisioning profile: its distribution, among the ones given, and the
-// certificate it includes, asked only when uno keeps more than one of its kind.
-const createProfileArgs = (distributions) => ({
+// The app id of the project of a folder, which a profile is for, asked while it is the provisional
+// one, and registered in the team of the certificate of the profile, when it is known (see
+// tui/app-id.js).
+const profileAppIdArg = (dir) =>
+    appIdArg(() => true, {
+        dir,
+        platform: 'ios',
+        team: (args) =>
+            savedCertificates().find((certificate) => certificate.id === args.certificate)?.team,
+    })
+
+// The questions of creating a provisioning profile: its distribution, among the ones given, the
+// certificate it includes, asked only when uno keeps more than one of its kind, and the app id of
+// the project of dir.
+const createProfileArgs = (distributions, dir) => ({
     distribution: {
         ...CREDENTIALS_ARGS.distribution,
         when: undefined,
@@ -125,10 +145,12 @@ const createProfileArgs = (distributions) => ({
         default: (args) => profileCertificateOptions(args.distribution)[0]?.value,
         ask: (args) => profileCertificateOptions(args.distribution).length > 1,
     },
+    'app-id': profileAppIdArg(dir),
 })
 
-// The question of importing a provisioning profile, whose distribution it says itself.
-const PROFILE_ARGS = {
+// The questions of importing a provisioning profile, whose distribution it says itself, and the app
+// id of the project of dir.
+const importProfileArgs = (dir) => ({
     file: {
         badge: 'file',
         description: 'Which provisioning profile?',
@@ -137,7 +159,8 @@ const PROFILE_ARGS = {
         required: true,
         validate: fileOf('.mobileprovision', 'Provisioning profile'),
     },
-}
+    'app-id': profileAppIdArg(dir),
+})
 
 // The questions of importing a team key of App Store Connect: the .p8, its key id, which the name
 // Apple gives it has, and the issuer id of its team, checked as uno credentials checks them.
@@ -330,7 +353,7 @@ function Ios({ dir, inert, onModal }) {
             sections={[
                 {
                     id: 'projects',
-                    label: 'Provisioning profiles',
+                    label: 'Profiles',
                     render: () => <IosProfiles dir={dir} inert={inert} onModal={onModal} />,
                 },
                 {
@@ -798,8 +821,7 @@ function Certificates({ inert, onModal }) {
                         wrap="wrap"
                         lines={[
                             {
-                                text:
-                                    'No certificates: the device builds can only be signed by Xcode.',
+                                text: 'No certificates: the device builds can only be signed by Xcode.',
                                 color: theme.text.disabled,
                             },
                         ]}
@@ -1434,7 +1456,7 @@ function IosProfiles({ dir, inert, onModal }) {
 
             {dialog?.create && (
                 <QuestionsDialog
-                    ARGS={createProfileArgs(dialog.create.distributions)}
+                    ARGS={createProfileArgs(dialog.create.distributions, dialog.create.row.path)}
                     title="Create provisioning profile"
                     note={dialog.create.row.name}
                     onSubmit={(args) =>
@@ -1474,7 +1496,7 @@ function IosProfiles({ dir, inert, onModal }) {
             )}
             {dialog?.import && (
                 <QuestionsDialog
-                    ARGS={PROFILE_ARGS}
+                    ARGS={importProfileArgs(dialog.import.path)}
                     title="Import provisioning profile"
                     note={dialog.import.name}
                     onSubmit={({ file }) =>

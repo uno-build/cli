@@ -24,6 +24,7 @@
 // code that the app does not have. It goes to internal testing, as its release, for its testers, who get it in minutes,
 // as a build goes to TestFlight on iOS: the Play Console promotes it to the other tracks, and to production (see
 // publish/android/upload.mjs).
+import { requireAppId } from '../lib/app-id.js'
 import { parseFlags, resolveArgs, run } from '../lib/args.js'
 import { ARGS } from './submit/args.mjs'
 import { listAndroid, uploadAndroid } from './submit/android.mjs'
@@ -35,6 +36,11 @@ async function main() {
     const args = resolveArgs(
         ARGS,
         parseFlags(ARGS, { description: 'Uploads a build to the store of its platform, or lists the ones it has.' }),
+    )
+    // The stores have no app of a provisional app id, and the first upload to Google Play takes it.
+    requireAppId(
+        args.platform === 'android' ? args.package : args['bundle-id'],
+        args.platform === 'android' ? 'Google Play' : 'App Store Connect',
     )
     if (args.platform === 'android') return args.action === 'list' ? listAndroid(args) : uploadAndroid(args)
     return args.action === 'list' ? listIos(args) : uploadIos(args)

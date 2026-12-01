@@ -61,6 +61,7 @@ import { parseArgs } from 'node:util'
 import { CommandError, emit, fail, run, step } from '../../../lib/output.js'
 import { loadUnoConfig } from '../../bundle/config.mjs'
 import { DISTRIBUTIONS, projectBundleId } from '../../../lib/apple.js'
+import { requireAppId } from '../../../lib/app-id.js'
 import { buildNumberOf, checkBuildNumber } from '../../../lib/build-number.js'
 import { projectId } from '../../../lib/credentials.js'
 import { signingFor } from './credentials.mjs'
@@ -551,6 +552,9 @@ async function main() {
             code: 'no_platform',
         })
     }
+
+    // A signed device build registers the app id in Apple, by Xcode or by its profile, for good.
+    if (options.target === 'device' && !options.unsigned) requireAppId(bundleId(), 'A signed build for a device')
 
     const uno_config = loadUnoConfig(cwd, options.config)
     const build_dir = buildDir(uno_config, options)

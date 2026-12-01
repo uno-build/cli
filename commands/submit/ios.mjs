@@ -6,6 +6,7 @@ import { copyFile, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { requireAppId } from '../../lib/app-id.js'
 import { savedApiKeys } from '../../lib/credentials.js'
 import { emit, fail, forward, scriptResult, step } from '../../lib/output.js'
 import { keyWithTeam } from '../credentials/ios/api-key.mjs'
@@ -92,7 +93,8 @@ export async function uploadIos({ file, 'issuer-id': issuerId, wait }) {
         fail('Uploading an iOS app requires macOS with Xcode.', { code: 'unsupported' })
     }
     const ipa_path = path.resolve(file)
-    const { team } = await ipaInfo(ipa_path)
+    const { team, bundleId } = await ipaInfo(ipa_path)
+    requireAppId(bundleId, 'App Store Connect')
     const key = await keyFor(team, issuerId)
     return withKeyFile(key, async (p8) => {
         const key_args = ['--p8', p8, '--issuer-id', key.issuerId, '--key-id', key.keyId]

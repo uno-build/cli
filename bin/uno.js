@@ -15,10 +15,16 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const COMMANDS_DIR = join(ROOT, 'commands')
 const TUI_DIR = join(ROOT, 'tui')
 
+// A script with a dash is a subcommand when the part before it is a command of its own, like
+// run-ios.js of run.js, and else a command with a dash in its name, like app-id.js.
 function commands() {
-    return readdirSync(COMMANDS_DIR)
+    const names = readdirSync(COMMANDS_DIR)
         .filter((file) => file.endsWith('.js'))
-        .map((file) => file.slice(0, -3).replace('-', ' '))
+        .map((file) => file.slice(0, -3))
+    return names.map((name) => {
+        const [parent] = name.split('-')
+        return name.includes('-') && names.includes(parent) ? name.replace('-', ' ') : name
+    })
 }
 
 function printHelp() {

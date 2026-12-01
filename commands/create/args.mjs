@@ -1,8 +1,9 @@
-// The questions of uno create: the title, the folder, the app id, the engine and the UI.
+// The questions of uno create: the title, the folder, the app id, which is not asked, the engine and the UI.
 // commands/create.js asks them on the command line, and the TUI in a dialog of its own, so both
 // ask the same.
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { APP_ID_PATTERN, provisionalAppId } from '../../lib/app-id.js'
 import { defineArgs } from '../../lib/args.js'
 import { slug } from '../../lib/text.js'
 
@@ -28,12 +29,15 @@ export const ARGS = defineArgs({
         default: (args) => `./${slug(args.title)}`,
         validate: checkDir,
     },
+    // Not asked: the provisional uno.build.<title> by default, which runs everywhere but in the stores,
+    // until "uno app-id --set" gives the real one, which the TUI asks once something needs it (see
+    // lib/app-id.js). An agent that knows it passes it here.
     'app-id': {
         badge: 'app id',
-        description: 'Unique app identifier',
-        placeholder: (args) => `com.mycompany.${slug(args.title).replaceAll('-', '')}`,
-        default: (args) => `com.mycompany.${slug(args.title).replaceAll('-', '')}`,
-        validate: /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/,
+        description: 'The app id, the bundle id of iOS and the application id of Android; by default a provisional one, set later with uno app-id',
+        default: (args) => provisionalAppId(args.title),
+        validate: APP_ID_PATTERN,
+        ask: false,
     },
     engine: {
         badge: 'engine',

@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Box, Text, useBoxMetrics } from 'ink'
 import { savedApiKeys, savedServiceAccountKeys } from '../../lib/credentials.js'
+import { isProvisional } from '../../lib/app-id.js'
 import { projectBundleId } from '../../lib/apple.js'
 import { projectPackageName } from '../../lib/google.js'
 import { openBrowser } from '../../lib/browser.js'
@@ -423,11 +424,12 @@ export function SubmitTable({
             (platform === 'ios' ? savedApiKeys() : savedServiceAccountKeys()).length > 0,
         [inert, platform],
     )
-    // The app of the project in the store: its bundle id, or its package name.
-    const appId = useMemo(
-        () => (platform === 'ios' ? projectBundleId(dir) : projectPackageName(dir)),
-        [dir, platform],
-    )
+    // The app of the project in the store: its bundle id, or its package name; none while it is the
+    // provisional one, which no store has (see lib/app-id.js).
+    const appId = useMemo(() => {
+        const id = platform === 'ios' ? projectBundleId(dir) : projectPackageName(dir)
+        return isProvisional(id) ? undefined : id
+    }, [dir, platform, inert])
     // Asked again once an upload ends, which the store has then.
     const ended = submits.map((target) => target.ended ?? '').join(' ')
     const store = useUploaded(dir, platform, appId, hasKey, ended)

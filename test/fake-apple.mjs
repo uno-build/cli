@@ -6,6 +6,8 @@
 //                               review for the App Store, or none with FAKE_APPLE_NO_BUILDS
 //   GET /bundleIds              a bundle id of the team, with the identifier of filter[identifier], or none with
 //                               FAKE_APPLE_NO_BUNDLES; its id is B:<identifier>
+//   POST /bundleIds             registers one, or answers that it is not available with FAKE_APPLE_BUNDLE_TAKEN, as when
+//                               another team has it
 //   GET /devices                an enabled iPhone, or none with FAKE_APPLE_NO_DEVICES
 //   POST /certificates          signs the request with a key of its own, as Apple would, or answers FAKE_APPLE_STATUS
 //   GET /certificates           the ones issued, or the one of filter[serialNumber]
@@ -177,6 +179,20 @@ const ROUTES = {
         return answer(200, {
             data: [{ type: 'bundleIds', id: `B:${identifier}`, attributes: { identifier, seedId: TEAM } }],
         })
+    },
+    'POST /bundleIds': (_params, body) => {
+        const { identifier } = JSON.parse(body).data.attributes
+        if (process.env.FAKE_APPLE_BUNDLE_TAKEN) {
+            return answer(409, {
+                errors: [
+                    {
+                        title: 'There is a problem with the request entity',
+                        detail: `An App ID with Identifier '${identifier}' is not available. Please enter a different string.`,
+                    },
+                ],
+            })
+        }
+        return answer(201, { data: { type: 'bundleIds', id: `B:${identifier}`, attributes: { identifier, seedId: TEAM } } })
     },
     'GET /devices': () =>
         answer(200, {

@@ -23,7 +23,10 @@ describe('create app-id', () => {
         assert.equal(valid('com..game'), false)
     })
 
-    test('the default drops the hyphens of the title', () => {
-        assert.equal(ARGS['app-id'].default({ title: 'Space Race' }), 'com.mycompany.spacerace')
+    test('the default is the provisional one of the title, without its hyphens, and is not asked', () => {
+        assert.equal(ARGS['app-id'].default({ title: 'Space Race' }), 'uno.build.spacerace')
+        assert.equal(ARGS['app-id'].default({ title: '2048' }), 'uno.build.app2048')
+        assert.ok(valid(ARGS['app-id'].default({ title: '2048' })))
+        assert.equal(ARGS['app-id'].ask, false)
     })
 })

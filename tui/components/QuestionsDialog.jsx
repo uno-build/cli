@@ -48,6 +48,10 @@ function optionsOf(arg, answers) {
 // prepare: what a question needs before it is asked, by its name, as { text, run }: run, async,
 // is called with the answers above it each time the dialog reaches it, with text and three dots
 // meanwhile.
+// A text question may have confirm, { text, run }, for what only takes an answer once something
+// else says it holds, like Apple for an app id: run, async, is called with the answer, once it
+// passes the checks of ARGS, and the answers above it, with text and three dots meanwhile, and
+// gives true, or a message, shown under the answer, which stays to be changed and tried again.
 export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onCancel }) {
     const { columns, rows } = useWindowSize()
     const ref = useRef(null)
@@ -153,6 +157,12 @@ export function QuestionsDialog({ ARGS, title, note, prepare = {}, onSubmit, onC
                                         browse={ARGS[step.name].path && canPickFile() ? resolveValue(ARGS[step.name].description, step.all) : null}
                                         folder={Boolean(ARGS[step.name].folder)}
                                         validate={(value) => check(step.name, ARGS[step.name], value, step.all)}
+                                        confirm={
+                                            ARGS[step.name].confirm && {
+                                                text: ARGS[step.name].confirm.text,
+                                                run: (value) => ARGS[step.name].confirm.run(value, step.all),
+                                            }
+                                        }
                                         onSubmit={answer}
                                     />
                                 )}
@@ -285,15 +295,31 @@ function Answered({ ARGS, gutter, name, answers }) {
 // is written in, relative to the folder of the TUI when it is in it, and taken as if typed.
 // browse: the title of the window of the system that chooses a file, or a folder with folder, which
 // Ctrl+O and Browse… open; null without one.
-function TextInput({ initial, validate, onSubmit, clean = (text) => text.trim(), secret = false, browse = null, folder = false }) {
+// confirm: { text, run } of the question (see QuestionsDialog), run once validate holds.
+function TextInput({ initial, validate, confirm, onSubmit, clean = (text) => text.trim(), secret = false, browse = null, folder = false }) {
     const [value, setValue] = useState("")
     const [error, setError] = useState(null)
     const [picking, setPicking] = useState(false)
+    const [confirming, setConfirming] = useState(false)
+    // Gone, as by Esc while it confirms: what it hears after is left.
+    const gone = useRef(false)
+    useEffect(() => () => (gone.current = true), [])
 
-    const submit = (text) => {
+    const submit = async (text) => {
         const result = validate(text)
-        if (result === true) onSubmit(text)
-        else setError(result)
+        if (result !== true) return setError(result)
+        if (!confirm) return onSubmit(text)
+        setConfirming(true)
+        setError(null)
+        const confirmed = await confirm.run(text).catch((error) => error.message)
+        if (gone.current) return
+        setConfirming(false)
+        if (confirmed === true) onSubmit(text)
+        else {
+            // Written in, so that it is changed rather than typed again.
+            setValue(text)
+            setError(confirmed)
+        }
     }
 
     const pick = async () => {
@@ -310,7 +336,7 @@ function TextInput({ initial, validate, onSubmit, clean = (text) => text.trim(),
     }
 
     useInput((input, key) => {
-        if (picking) return
+        if (picking || confirming) return
         if (browse && key.ctrl && input === "o") {
             pick()
             return
@@ -349,6 +375,7 @@ function TextInput({ initial, validate, onSubmit, clean = (text) => text.trim(),
                     <Text color={theme.text.tertiary}>{initial.slice(1)}</Text>
                 </Text>
             )}
+            {confirming && <Dots text={confirm.text} />}
             {error && <Text color={theme.status.danger}>{error}</Text>}
             {browse && (
                 <Box marginTop={1} gap={2}>
