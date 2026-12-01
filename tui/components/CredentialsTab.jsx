@@ -259,8 +259,9 @@ const removeArgs = (key) =>
 // (see IosProfiles), certificates, those of the account (see Certificates), and app store connect
 // api key, the team keys of the account (see ApiKeys). dir: the folder open, a project or not. onModal: called
 // with true while a dialog is open over it, and false after.
-export function CredentialsTab({ dir, inert = false, onModal }) {
-    const [platform, setPlatform] = useState('ios')
+// to: where it opens, { platform, section }, like the key of App Store Connect that Submit lacks.
+export function CredentialsTab({ dir, to, inert = false, onModal }) {
+    const [platform, setPlatform] = useState(to?.platform ?? 'ios')
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" overflow="hidden">
             <Tabs>
@@ -279,9 +280,9 @@ export function CredentialsTab({ dir, inert = false, onModal }) {
             </Tabs>
             <Rule marginX={1} />
             {platform === 'android' ? (
-                <Android dir={dir} inert={inert} onModal={onModal} />
+                <Android dir={dir} section={to?.section} inert={inert} onModal={onModal} />
             ) : (
-                <Ios dir={dir} inert={inert} onModal={onModal} />
+                <Ios dir={dir} section={to?.section} inert={inert} onModal={onModal} />
             )}
         </Box>
     )
@@ -289,8 +290,10 @@ export function CredentialsTab({ dir, inert = false, onModal }) {
 
 // A row of tabs with a line under it, and the one chosen under them. sections: [{ id, label,
 // render }].
-function Sections({ sections, inert }) {
-    const [chosen, setChosen] = useState(sections[0].id)
+function Sections({ sections, initial, inert }) {
+    const [chosen, setChosen] = useState(
+        sections.some((section) => section.id === initial) ? initial : sections[0].id,
+    )
     const section = sections.find((section) => section.id === chosen)
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" overflow="hidden">
@@ -320,9 +323,10 @@ function Sections({ sections, inert }) {
     )
 }
 
-function Android({ dir, inert, onModal }) {
+function Android({ dir, section, inert, onModal }) {
     return (
         <Sections
+            initial={section}
             inert={inert}
             sections={[
                 {
@@ -340,9 +344,10 @@ function Android({ dir, inert, onModal }) {
     )
 }
 
-function Ios({ dir, inert, onModal }) {
+function Ios({ dir, section, inert, onModal }) {
     return (
         <Sections
+            initial={section}
             inert={inert}
             sections={[
                 {

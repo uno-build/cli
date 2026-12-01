@@ -6,6 +6,7 @@ import { formatBytes } from "../events.js"
 import { theme } from "../theme.js"
 import { Button } from "./Button.jsx"
 import { Selectable } from "./Selectable.jsx"
+import { Sentence } from "./Sentence.jsx"
 import { Spinner } from "./DeviceList.jsx"
 import { tildePath } from "../paths.js"
 import { canReveal, reveal } from "../reveal.js"
@@ -154,7 +155,7 @@ export function BuildTable({ builds, dir, selected, onSelect, building, onCancel
                 rowOf={(build) => rowOf(build, dir)}
                 actions={ACTIONS}
                 actionsOf={(build) => actionsOf(build, { onCancel, onLogs })}
-                empty={<NothingBuilt />}
+                empty={<NothingBuilt onNew={building ? undefined : onNew} inert={inert} />}
                 width={Math.max(0, width - 4)}
                 fits={Math.max(1, Math.floor((height - CHROME + 1) / ROWS))}
                 onSelect={onSelect}
@@ -187,22 +188,14 @@ function actionsOf(build, { onCancel, onLogs }) {
 }
 
 // The table before anything is built, between its lines.
-function NothingBuilt() {
+function NothingBuilt({ onNew, inert }) {
     return (
         <Box flexDirection="column" flexShrink={0} alignItems="center" paddingY={1} gap={1}>
             <Selectable align="center" lines={[{ text: "Nothing is built yet", color: theme.text.secondary }]} />
-            <Selectable
-                align="center"
-                lines={[
-                    {
-                        pieces: [
-                            { text: "+ Build", color: theme.brand.text },
-                            { text: " builds the app", color: theme.text.tertiary },
-                        ],
-                    },
-                    { text: "for iOS, Android or the web", color: theme.text.tertiary },
-                ]}
-            />
+            <Box flexDirection="column">
+                <Sentence align="center" inert={inert} parts={[{ link: "+ Build", onPress: onNew }, " builds the app"]} />
+                <Selectable align="center" lines={[{ text: "for iOS, Android or the web", color: theme.text.tertiary }]} />
+            </Box>
         </Box>
     )
 }

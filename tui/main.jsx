@@ -36,6 +36,7 @@ import { PathLabel } from './components/PathLabel.jsx'
 // import { LOGO_SIZE, Logo } from "./components/Logo.jsx"
 import { QuestionsDialog } from './components/QuestionsDialog.jsx'
 import { RecentList, recentListFits, recentListHeight } from './components/RecentList.jsx'
+import { Sentence } from './components/Sentence.jsx'
 import { Selectable, SelectionGroup, SelectionProvider } from './components/Selectable.jsx'
 import { Rule, VerticalRule } from './components/Rule.jsx'
 import {
@@ -662,7 +663,7 @@ function App() {
                             height={screenHeight}
                             quitting={quitting}
                             covered={account || Boolean(logs)}
-                            onAccount={() => setAccount(true)}
+                            onAccount={(to) => setAccount(to ?? {})}
                             onModal={setScreenModal}
                             onLogs={(initial) => setLogs({ initial })}
                         />
@@ -674,7 +675,7 @@ function App() {
                             height={screenHeight}
                             quitting={quitting}
                             covered={account || Boolean(logs)}
-                            onAccount={() => setAccount(true)}
+                            onAccount={() => setAccount({})}
                             onOpen={open}
                             onModal={setScreenModal}
                         />
@@ -682,6 +683,7 @@ function App() {
                     {account && (
                         <AccountScreen
                             dir={dir}
+                            to={account}
                             width={width}
                             height={screenHeight}
                             quitting={quitting}
@@ -1144,7 +1146,7 @@ function ProjectScreen({
                             title={current ? current.label : 'Logs'}
                             note={current?.detail}
                             lines={current?.lines ?? []}
-                            empty={<NothingRunning />}
+                            empty={<NothingRunning onRun={() => setDialog('run')} inert={inert} />}
                             inert={inert}
                             flexGrow={1}
                         />
@@ -1175,6 +1177,7 @@ function ProjectScreen({
                         onCancel={(key) => submitter.stop(key)}
                         onLogs={onLogs}
                         onAccount={onAccount}
+                        onBuild={() => setTab('build')}
                         inert={inert}
                     />
                 )}
@@ -1215,7 +1218,7 @@ const ACCOUNT_TABS = [
 ]
 // covered: the panel of the commands is over it, and it takes no keys nor clicks; once it closes,
 // the focus goes back to × close. onModal: whether a dialog of a tab is open.
-function AccountScreen({ dir, width: columns, height: rows, quitting, covered, onModal, onClose }) {
+function AccountScreen({ dir, to, width: columns, height: rows, quitting, covered, onModal, onClose }) {
     const { focus } = useFocusManager()
     const [tab, setTab] = useState('credentials')
     // A dialog of a tab is open over it: Esc goes back in it, and nothing else takes keys nor clicks.
@@ -1281,7 +1284,7 @@ function AccountScreen({ dir, width: columns, height: rows, quitting, covered, o
             </Box>
             <SelectionGroup inert={inert}>
                 {tab === 'credentials' ? (
-                    <CredentialsTab dir={dir} inert={inert} onModal={setModal} />
+                    <CredentialsTab dir={dir} to={to} inert={inert} onModal={setModal} />
                 ) : (
                     <ComingSoon key={tab} title={current.title} icon={current.icon} />
                 )}
@@ -1292,7 +1295,7 @@ function AccountScreen({ dir, width: columns, height: rows, quitting, covered, o
 
 // The log before anything runs, which a drag selects apart from the list next to it (see
 // Selectable).
-function NothingRunning() {
+function NothingRunning({ onRun, inert }) {
     return (
         <SelectionGroup>
             <Box
@@ -1306,16 +1309,10 @@ function NothingRunning() {
                     align="center"
                     lines={[{ text: 'Nothing is running', color: theme.text.secondary }]}
                 />
-                <Selectable
+                <Sentence
                     align="center"
-                    lines={[
-                        {
-                            pieces: [
-                                { text: '+ Run', color: theme.brand.text },
-                                { text: ' starts the app', color: theme.text.tertiary },
-                            ],
-                        },
-                    ]}
+                    inert={inert}
+                    parts={[{ link: '+ Run', onPress: onRun }, ' starts the app']}
                 />
             </Box>
         </SelectionGroup>

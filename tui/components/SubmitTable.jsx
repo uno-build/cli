@@ -14,6 +14,7 @@ import { Spinner } from './DeviceList.jsx'
 import { JobList, LIST_CHROME, ROWS } from './JobList.jsx'
 import { Rule } from './Rule.jsx'
 import { Selectable } from './Selectable.jsx'
+import { Sentence } from './Sentence.jsx'
 import { Tab, Tabs } from './Tab.jsx'
 
 // The columns of what goes to a store, on its first row, each with its width, which takes 2 for the
@@ -230,9 +231,14 @@ function actionsOf(build, context) {
         reveal: file && canReveal() && { onPress: () => reveal(file) },
         action: submits &&
             hasKey && { label: 'Submit', variant: 'tinted', onPress: () => onSubmit(build) },
-        key: submits && !hasKey && { label: keyLabel, onPress: onAccount },
+        key: submits && !hasKey && { label: keyLabel, onPress: () => onAccount(keyTab(build.store)) },
         log,
     }
+}
+
+// Where the credentials keep the key of the store of a platform, which onAccount opens.
+function keyTab(platform) {
+    return { platform, section: platform === 'ios' ? 'app-store-connect' : 'service-account' }
 }
 
 // A date of Apple as the table shows it: Nov 27, 10:00, with the year when it is not this one.
@@ -410,6 +416,7 @@ export function SubmitTable({
     onCancel,
     onLogs,
     onAccount,
+    onBuild,
     inert = false,
 }) {
     const ref = useRef(null)
@@ -483,7 +490,7 @@ export function SubmitTable({
                 paddingY={1}
                 overflow="hidden"
             >
-                {!pending && <NothingToSubmit platform={platform} />}
+                {!pending && <NothingToSubmit platform={platform} onBuild={onBuild} inert={inert} />}
                 <Box
                     ref={listRef}
                     flexGrow={1}
@@ -518,7 +525,7 @@ export function SubmitTable({
                         inert={inert}
                     />
                     {asks && uploadedItems.length === 0 && (
-                        <AskingUploaded store={store} hasKey={hasKey} platform={platform} />
+                        <AskingUploaded store={store} hasKey={hasKey} platform={platform} onAccount={onAccount} inert={inert} />
                     )}
                 </Box>
             </Box>
@@ -557,17 +564,15 @@ function useUploaded(dir, platform, appId, hasKey, ended) {
 
 // Under the table, before the store has said of a build: without a key, which asks it, while it is
 // asked, or when it could not say. Nothing once it says it has none.
-function AskingUploaded({ store, hasKey, platform }) {
+function AskingUploaded({ store, hasKey, platform, onAccount, inert }) {
     const [title, ...lines] = !hasKey
         ? [
               {
-                  text:
+                  parts:
                       platform === 'ios'
-                          ? 'A team key of App Store Connect lists its builds'
-                          : 'A Google service account key lists its releases',
-                  color: theme.text.secondary,
+                          ? ['To list the builds you need an ', { link: 'App Store Connect API key (.p8)', onPress: () => onAccount(keyTab('ios')) }]
+                          : ['To list the releases you need a ', { link: 'Google Service Account Key', onPress: () => onAccount(keyTab('android')) }],
               },
-              { text: 'Import one in ☰ uno, Credentials' },
           ]
         : store?.error
           ? [
@@ -585,7 +590,11 @@ function AskingUploaded({ store, hasKey, platform }) {
     if (!title) return null
     return (
         <Box flexDirection="column" flexShrink={0} alignItems="center" paddingY={1} gap={1}>
-            <Selectable wrap="wrap" align="center" lines={[title]} />
+            {title.parts ? (
+                <Sentence align="center" inert={inert} color={theme.text.secondary} parts={title.parts} />
+            ) : (
+                <Selectable wrap="wrap" align="center" lines={[title]} />
+            )}
             {lines.length > 0 && (
                 <Selectable
                     wrap="wrap"
@@ -599,23 +608,20 @@ function AskingUploaded({ store, hasKey, platform }) {
 
 // Over the table while nothing is pending on the platform, even with the builds that App Store Connect
 // has under it: that a build of its kind goes there.
-function NothingToSubmit({ platform }) {
+function NothingToSubmit({ platform, onBuild, inert }) {
     return (
         <Box flexDirection="column" flexShrink={0} alignItems="center" marginBottom={1} gap={1}>
             <Selectable
                 align="center"
                 lines={[{ text: 'Nothing to submit yet', color: theme.text.secondary }]}
             />
-            <Selectable
+            <Sentence
                 align="center"
-                lines={[
-                    {
-                        text:
-                            platform === 'ios'
-                                ? 'A build for the App Store: go to Build, then it shows here'
-                                : 'A build as an AAB: go to Build, then it shows here',
-                        color: theme.text.tertiary,
-                    },
+                inert={inert}
+                parts={[
+                    'Go to ',
+                    { link: 'Build', onPress: onBuild },
+                    platform === 'ios' ? ', and create an App Store release.' : ', and create an AAB release.',
                 ]}
             />
         </Box>
