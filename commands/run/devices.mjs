@@ -16,9 +16,10 @@ export function devicesOf(platform) {
 
 // Each one as { udid, name, kind, os, booted, type }: kind is simulator or device, os the
 // version of iOS, booted whether a simulator is running, and type iPhone or iPad. Booted
-// simulators first, then connected devices, then the other simulators by newest iOS.
+// simulators first, then the other simulators by newest iOS, then the connected devices: uno run
+// takes the first by default.
 export function iosDevices() {
-    const order = (device) => (device.booted ? 0 : device.kind === 'device' ? 1 : 2)
+    const order = (device) => (device.kind === 'device' ? 2 : device.booted ? 0 : 1)
     const connected = connectedDevices()
     const legacy = legacyDevices().filter(
         (device) => !connected.some((other) => other.udid === device.udid),
@@ -136,7 +137,8 @@ function legacyDevices() {
 
 // Each one as { udid, name, kind, os, booted }: udid is the serial of adb, or the name of the
 // virtual device when it is not running, which run/android.mjs boots; kind is emulator or device,
-// and os the version of Android of the running ones. The running ones first.
+// and os the version of Android of the running ones. The emulators first, the running ones before
+// the others, then the devices: uno run takes the first by default.
 export function androidDevices() {
     const sdk = findAndroidSdk()
     if (!sdk) return []
@@ -168,5 +170,9 @@ export function androidDevices() {
         .map((line) => line.trim())
         .filter((name) => /^[\w.-]+$/.test(name) && !running.some((device) => device.name === name))
         .map((name) => ({ udid: name, name, kind: 'emulator', os: '', booted: false }))
-    return [...running, ...virtual]
+    return [
+        ...running.filter((device) => device.kind === 'emulator'),
+        ...virtual,
+        ...running.filter((device) => device.kind === 'device'),
+    ]
 }
