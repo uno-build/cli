@@ -6,20 +6,21 @@ import { palette, theme } from "../theme.js"
 import { Button } from "./Button.jsx"
 import { Selectable } from "./Selectable.jsx"
 
-// Each status of a target (see Runner): the colour of its dot, the word for it and its colour,
-// and the action it shows: stop while it runs, start once stopped or exited, and retry once
-// failed. Stopping has none. spin: a spinner in place of the dot, while it runs.
+// Each status of a target (see Runner): the colour of its dot and the action it shows: stop
+// while it runs, start once stopped or exited, and retry once failed. Stopping has none.
+// spin: a spinner in place of the dot, while it runs.
 export const STATUS = {
-    running: { dot: theme.highlight, spin: true, word: "Running", color: theme.highlight, action: "stop", label: "Stop" },
-    stopping: { dot: theme.highlight, word: "Stopping…", color: theme.highlight },
-    stopped: { dot: theme.text.disabled, word: "Stopped", color: theme.text.tertiary, action: "start", label: "Start" },
-    exited: { dot: theme.text.disabled, word: "Exited", color: theme.text.tertiary, action: "start", label: "Start" },
-    failed: { dot: theme.status.danger, word: "Failed", color: theme.status.danger, action: "start", label: "Retry" },
+    running: { dot: theme.highlight, spin: true, action: "stop", label: "Stop" },
+    stopping: { dot: theme.highlight },
+    stopped: { dot: theme.text.disabled, action: "start", label: "Start" },
+    exited: { dot: theme.text.disabled, action: "start", label: "Start" },
+    failed: { dot: theme.status.danger, action: "start", label: "Retry" },
 }
 
 // The targets that were run, like the conversations of pine: two rows each, with a row between
-// them. The first has the dot of its status, its name, and its action on the right (stop, start
-// or retry, see STATUS); the second, its kind and its status, in grey. The selected one, whose log
+// them. The first has the dot of its status, its platform, and its action on the right (stop, start
+// or retry, see STATUS); the second, its device and its kind, in grey: Pixel_4 (Emulator). The
+// status is not written, the dot and the action already tell it. The selected one, whose log
 // shows, has a raised background, which takes the brand tint while the list has the focus
 // (Tab) and a key was pressed (see focus.js), and the one under the pointer lightens. A click on a
 // target selects it, and so do ↑ ↓ with focus, which go round, from the first to the last and from
@@ -30,6 +31,14 @@ export const STATUS = {
 // any of them presses its own. inert: no focus, keys nor clicks.
 // The detail of a target with a capital, like the device kind of uno devices: simulator → Simulator.
 const capitalized = (text = "") => text.charAt(0).toUpperCase() + text.slice(1)
+
+// The second row of a target: its device and its kind in brackets, Pixel_4 (Emulator), or only its
+// kind when the device is the platform itself, like Web: Browser. It is also the note of its log,
+// after its platform: Android · Pixel_4 (Emulator).
+export const subtitle = (target) =>
+    target.label === target.platformName
+        ? capitalized(target.detail)
+        : `${target.label} (${capitalized(target.detail)})`
 
 // The dots of a braille cell that go round, in place of the dot of what runs. Menlo has these
 // glyphs; Monaco does not, and takes them from a fallback font.
@@ -137,7 +146,9 @@ export function DeviceList({ targets, selected, onSelect, onStop, onStart, inert
                         <Box gap={1} paddingRight={1}>
                             {status.spin ? <Spinner color={status.dot} /> : <Text color={status.dot}>•</Text>}
                             <Box flexGrow={1} flexShrink={1}>
-                                <Selectable lines={[{ text: target.label, color: theme.text.primary, bold: isSelected }]} />
+                                <Selectable
+                                    lines={[{ text: target.platformName ?? target.label, color: theme.text.primary, bold: isSelected }]}
+                                />
                             </Box>
                             {status.action && (
                                 <Button
@@ -151,7 +162,7 @@ export function DeviceList({ targets, selected, onSelect, onStop, onStart, inert
                             )}
                         </Box>
                         <Box paddingLeft={2}>
-                            <Selectable lines={[{ text: `${capitalized(target.detail)} · ${status.word}`, color: theme.text.tertiary }]} />
+                            <Selectable lines={[{ text: subtitle(target), color: theme.text.tertiary }]} />
                         </Box>
                     </Box>
                 )

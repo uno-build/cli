@@ -28,7 +28,7 @@ import { Button } from './components/Button.jsx'
 import { CredentialsTab } from './components/CredentialsTab.jsx'
 import { BuildTable, builtFile } from './components/BuildTable.jsx'
 import { SubmitTable } from './components/SubmitTable.jsx'
-import { DeviceList } from './components/DeviceList.jsx'
+import { DeviceList, subtitle } from './components/DeviceList.jsx'
 import { Image } from './components/Image.jsx'
 import { LogView } from './components/LogView.jsx'
 import { PathLabel } from './components/PathLabel.jsx'
@@ -107,12 +107,13 @@ const RUN_PREPARE = {
 // answer as a flag, so it asks nothing.
 function runTarget({ platform, device, team }) {
     if (platform === 'web')
-        return { key: 'web', label: 'Web', detail: 'Browser', args: ['run', '--platform', 'web'] }
+        return { key: 'web', label: 'Web', detail: 'Browser', platformName: 'Web', args: ['run', '--platform', 'web'] }
     const found = findDevice(platform, device)
     return {
         key: `${platform}:${found.udid}`,
         label: found.name,
         detail: found.kind,
+        platformName: PLATFORM_NAMES[platform],
         args: [
             'run',
             '--platform',
@@ -1165,8 +1166,8 @@ function ProjectScreen({
 
                         <LogView
                             source={current?.key}
-                            title={current ? current.label : 'Logs'}
-                            note={current?.detail}
+                            title={current ? (current.platformName ?? current.label) : 'Logs'}
+                            note={current && subtitle(current)}
                             lines={current?.lines ?? []}
                             empty={<NothingRunning onRun={() => setDialog('run')} inert={inert} />}
                             inert={inert}
