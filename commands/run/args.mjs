@@ -48,11 +48,11 @@ export const ARGS = defineArgs({
         badge: 'platform',
         description: 'Which platform should we run?',
         options: [
+            { value: 'web', label: 'Web' },
             { value: 'ios', label: 'iOS' },
             { value: 'android', label: 'Android' },
-            { value: 'web', label: 'Web' },
         ],
-        default: 'ios',
+        default: 'web',
     },
     device: {
         badge: 'device',
