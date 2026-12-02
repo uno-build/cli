@@ -22,10 +22,16 @@ const UI_FRAMEWORKS = ['react', 'vue', 'solid']
 // nothing. Their versions are not kept here: @uno.build/ui declares the ones uno is built for as
 // its peerDependencies, and they are taken from there.
 const ENGINE_PACKAGES = {
+    babylon: ['@babylonjs/core', '@babylonjs/loaders'],
     three: ['three', '@types/three'],
 }
 const UI_PACKAGES = {
     react: ['react', 'react-reconciler', '@types/react'],
+}
+// Packages that @uno.build/ui does not use, so they are not among its peerDependencies, and that
+// go at the version of one that is.
+const SAME_VERSION_AS = {
+    '@babylonjs/loaders': '@babylonjs/core',
 }
 
 const TEMPLATES_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates')
@@ -56,12 +62,13 @@ async function choiceDependencies(dir, args) {
     const peers = JSON.parse(
         await npm(dir, ['view', '@uno.build/ui', 'peerDependencies', '--json']),
     )
-    const missing = names.filter((name) => !(name in peers))
+    const version = (name) => peers[SAME_VERSION_AS[name] ?? name]
+    const missing = names.filter((name) => !version(name))
     if (missing.length > 0)
         fail(
             `@uno.build/ui has no version for ${missing.join(', ')}. Add it to its peerDependencies.`,
         )
-    return Object.fromEntries(names.map((name) => [name, peers[name]]))
+    return Object.fromEntries(names.map((name) => [name, version(name)]))
 }
 
 // Writes the engine and ui packages to package.json with their versions, types (@types/…) as
