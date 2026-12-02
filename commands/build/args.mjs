@@ -71,13 +71,13 @@ export const ARGS = defineArgs({
             { value: 'app-store', label: 'App Store', hint: '(TestFlight and the store)' },
             { value: 'ad-hoc', label: 'Ad hoc', hint: '(devices registered in the team)' },
             {
-                value: 'development',
-                label: 'Development',
+                value: 'app-development',
+                label: 'App development',
                 hint: '(devices of the team, debuggable)',
             },
             { value: 'enterprise', label: 'Enterprise', hint: '(any device, Enterprise teams)' },
         ],
-        default: 'development',
+        default: 'app-development',
         when: forIosDevice,
     },
     // A release build of Android instead of the debug one, signed as --signing says.

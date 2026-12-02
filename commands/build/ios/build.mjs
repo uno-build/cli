@@ -4,7 +4,7 @@
 // is { platform, target, configuration, distribution, ipa | app, profile, dsyms, log }.
 //
 // Each kind of build has a name of its own there, the one of the app, <App>, as Xcode names it after the project, and
-// what it is when it is not the one of the App Store: -ad-hoc, -development or -enterprise, its distribution, -unsigned,
+// what it is when it is not the one of the App Store: -ad-hoc, -app-development or -enterprise, its distribution, -unsigned,
 // or -simulator, and -debug for the Debug configuration. Like <App>.ipa, <App>-ad-hoc.ipa or <App>-unsigned.app. A
 // device build to install or upload is its .ipa, <name>.ipa, without the app next to it, which the .ipa has, as
 // Payload/<App>.app, with the name Xcode gives it; an unsigned one, or one for the simulator, is its app, <name>.app.
@@ -39,7 +39,7 @@
 //                upload. No .ipa then.
 //
 // Usage: node commands/build/ios/build.mjs [--target device|simulator] [--configuration release|debug]
-//                                    [--distribution development|ad-hoc|app-store|enterprise]
+//                                    [--distribution app-development|ad-hoc|app-store|enterprise]
 //                                    [--team <id> [--device <udid>]
 //                                     | --identity <name> | --identity-p12 <file> | --managed [--certificate <id>] | --unsigned]
 //                                    [--profile <file>]
@@ -70,7 +70,7 @@ import { exec as execIn, prepare, writeXcodeEnv } from './xcode.mjs'
 
 const cwd = process.cwd()
 const USAGE =
-    'Usage: node commands/build/ios/build.mjs [--target device|simulator] [--configuration release|debug] [--distribution development|ad-hoc|app-store|enterprise] [--team <id> [--device <udid>] | --identity <name> | --identity-p12 <file> | --managed [--certificate <id>] | --unsigned] [--profile <file>] [--device <udid>, with --target simulator] [--build-number <n>] [--config <file>]'
+    'Usage: node commands/build/ios/build.mjs [--target device|simulator] [--configuration release|debug] [--distribution app-development|ad-hoc|app-store|enterprise] [--team <id> [--device <udid>] | --identity <name> | --identity-p12 <file> | --managed [--certificate <id>] | --unsigned] [--profile <file>] [--device <udid>, with --target simulator] [--build-number <n>] [--config <file>]'
 // Tools run in the project root.
 const exec = (command, args) => execIn(command, args, { cwd })
 const SOURCES_DIR = path.join(cwd, 'platforms/ios')
@@ -162,7 +162,7 @@ function signingArgs(options) {
 
 // The method of the export options of xcodebuild -exportArchive for each distribution.
 const EXPORT_METHODS = {
-    development: 'debugging',
+    'app-development': 'debugging',
     'ad-hoc': 'release-testing',
     'app-store': 'app-store-connect',
     enterprise: 'enterprise',
@@ -171,7 +171,7 @@ const EXPORT_METHODS = {
 // Whether Xcode archives and exports the build for its distribution: when it signs one that is not
 // for development, which xcodebuild build cannot.
 const exports = (options) =>
-    options.target === 'device' && Boolean(options.team) && options.distribution !== 'development'
+    options.target === 'device' && Boolean(options.team) && options.distribution !== 'app-development'
 
 // The export options of a distribution, signed by Xcode with the team: the build number stays the
 // one of the project, and the export stays here, not uploaded.
@@ -524,7 +524,7 @@ function parseOptions() {
             '--unsigned builds without signing: pass it without --profile or --distribution.',
         )
     }
-    options.distribution ??= 'development'
+    options.distribution ??= 'app-development'
     if (signer === 'team') {
         if (options.profile) {
             usageError('--team signs with what Xcode makes: pass it without --profile.')
@@ -533,7 +533,7 @@ function parseOptions() {
     if (options.certificate && signer !== 'managed') {
         usageError('--certificate only applies with --managed.')
     }
-    if (options.device && options.distribution !== 'development') {
+    if (options.device && options.distribution !== 'app-development') {
         usageError('--device only applies to development builds: Xcode registers it in the team.')
     }
     if (options.device && signer !== 'team') {

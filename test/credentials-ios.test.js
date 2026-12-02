@@ -92,7 +92,7 @@ function writeP12(file, { key, cert }, password) {
 function writeProfile(file, { distribution, appId = BUNDLE, includes }) {
     const der = forge.util.encode64(forge.asn1.toDer(forge.pki.certificateToAsn1(includes.cert)).getBytes())
     const devices =
-        distribution === 'development' || distribution === 'ad-hoc'
+        distribution === 'app-development' || distribution === 'ad-hoc'
             ? '<key>ProvisionedDevices</key><array><string>00008150-000168A61445401C</string></array>'
             : ''
     const plist = `<?xml version="1.0" encoding="UTF-8"?>
@@ -104,7 +104,7 @@ function writeProfile(file, { distribution, appId = BUNDLE, includes }) {
 <key>DeveloperCertificates</key><array><data>${der}</data></array>
 <key>Entitlements</key><dict>
 <key>application-identifier</key><string>${TEAM}.${appId}</string>
-<key>get-task-allow</key>${distribution === 'development' ? '<true/>' : '<false/>'}
+<key>get-task-allow</key>${distribution === 'app-development' ? '<true/>' : '<false/>'}
 </dict>
 ${devices}
 </dict></plist>`
@@ -527,7 +527,7 @@ describe('uno credentials of iOS', () => {
                 run(['--type', 'profile', '--action', 'create', '--distribution', 'ad-hoc'], { FAKE_APPLE_NO_DEVICES: '1' }).data.code,
                 'no_devices',
             )
-            const debug = creating('--distribution', 'development')
+            const debug = creating('--distribution', 'app-development')
             assert.equal(debug.code, 0, JSON.stringify(debug.data))
             assert.equal(debug.data.certificate, development.id)
             assert.equal(debug.data.devices.length, 1)
@@ -559,7 +559,7 @@ describe('uno credentials of iOS', () => {
             )
             // Revoked, and not kept, its id in Apple is no longer known: the profile keeps only its SHA-1.
             assert.deepEqual(signers()['app-store'], [null, null, 'revoked'])
-            assert.deepEqual(signers()['development'], [development.id, development.appleId, 'active'])
+            assert.deepEqual(signers()['app-development'], [development.id, development.appleId, 'active'])
 
             // And the profile itself, by its UUID: its id, and whether Apple has it, invalid or not at all.
             const profiles = () =>

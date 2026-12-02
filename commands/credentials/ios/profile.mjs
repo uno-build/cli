@@ -48,7 +48,7 @@ import { readProjects } from '../../../lib/projects.js'
 import { coversBundle, profileInfo } from '../../build/ios/sign.mjs'
 
 const LABELS = {
-    development: 'development',
+    'app-development': 'app development',
     'ad-hoc': 'ad hoc',
     'app-store': 'App Store',
     enterprise: 'enterprise',

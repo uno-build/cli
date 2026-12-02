@@ -122,7 +122,7 @@ describe('the identities of Apple', () => {
                 Object.entries(DISTRIBUTIONS).map(([name, d]) => [name, d.identity]),
             ),
             {
-                development: 'development',
+                'app-development': 'development',
                 'ad-hoc': 'distribution',
                 'app-store': 'distribution',
                 enterprise: 'distribution',

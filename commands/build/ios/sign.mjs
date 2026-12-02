@@ -62,7 +62,7 @@ export async function profileInfo(profile_path) {
         // enterprise lets any device install, and App Store none.
         const type =
             (await optional('Entitlements.get-task-allow')) === 'true'
-                ? 'development'
+                ? 'app-development'
                 : (await optional('ProvisionsAllDevices')) === 'true'
                   ? 'enterprise'
                   : (await optional('ProvisionedDevices')) !== undefined

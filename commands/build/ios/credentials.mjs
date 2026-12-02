@@ -21,7 +21,7 @@ import { identityHash, readProfile } from './sign.mjs'
 
 const cwd = process.cwd()
 const LABELS = {
-    development: 'development',
+    'app-development': 'app development',
     'ad-hoc': 'ad hoc',
     'app-store': 'App Store',
     enterprise: 'enterprise',

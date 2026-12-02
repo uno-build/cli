@@ -143,7 +143,7 @@ const RUN_DIALOG_ARGS = {
 // SubmitTable): one for the App Store on iOS, and an AAB on Android, which the TUI always signs.
 const PLATFORM_NAMES = { ios: 'iOS', android: 'Android', web: 'Web' }
 const DISTRIBUTION_NAMES = {
-    development: 'Development',
+    'app-development': 'App development',
     'ad-hoc': 'Ad hoc',
     'app-store': 'App Store',
     enterprise: 'Enterprise',

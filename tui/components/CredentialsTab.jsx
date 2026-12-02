@@ -45,7 +45,7 @@ const SERVICE_ACCOUNT_KEY = [
 
 // The distributions of iOS, each with a profile of its own.
 const DISTRIBUTION_LABELS = {
-    development: 'Development',
+    'app-development': 'App development',
     'ad-hoc': 'Ad hoc',
     'app-store': 'App Store',
     enterprise: 'Enterprise',
@@ -1577,7 +1577,7 @@ function IosProfiles({ dir, inert, onModal, onCertificates }) {
                         header: projectHeader(row),
                         rows: (row.key?.profiles ?? []).map((profile) => {
                             const devices =
-                                profile.distribution === 'development' ||
+                                profile.distribution === 'app-development' ||
                                 profile.distribution === 'ad-hoc'
                             return {
                                 key: profile.id,

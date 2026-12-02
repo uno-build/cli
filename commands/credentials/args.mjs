@@ -162,7 +162,7 @@ export const ARGS = defineArgs({
         options: [
             { value: 'app-store', label: 'App Store', hint: '(TestFlight and the App Store)' },
             { value: 'ad-hoc', label: 'Ad hoc', hint: '(the devices of the team, without Xcode)' },
-            { value: 'development', label: 'Development', hint: '(the devices of the team, with a debugger)' },
+            { value: 'app-development', label: 'App development', hint: '(the devices of the team, with a debugger)' },
         ],
         when: creating('profile'),
     },

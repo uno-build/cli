@@ -53,7 +53,7 @@ function xcodeTeamList() {
 // The teams of Xcode that sign the distribution given: a free team signs for development only.
 function teamsFor(distribution) {
     const all = xcodeTeamList()
-    if (!distribution || distribution === 'development') return all
+    if (!distribution || distribution === 'app-development') return all
     const paid = all.filter((team) => !team.free)
     if (paid.length === 0) {
         fail(
@@ -94,7 +94,7 @@ function signingFromFlags(args, given = {}) {
     if (given.unsigned) return 'unsigned'
     if (given['identity-p12'] || process.env.UNO_IDENTITY_P12) return 'p12'
     if (given.identity || given.profile) return 'keychain'
-    return !args.distribution || args.distribution === 'development' ? 'team' : 'managed'
+    return !args.distribution || args.distribution === 'app-development' ? 'team' : 'managed'
 }
 
 // The identities of the keychain that sign the distribution given, or all of them when it is not
