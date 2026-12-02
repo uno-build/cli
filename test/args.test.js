@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CommandError, parseFlags, resolveArgs, usage } from '../lib/args.js'
+import { CommandError, defineArgs, parseFlags, resolveArgs, usage } from '../lib/args.js'
 import { Done } from '../lib/output.js'
 
 // Covers each argument property; independent from any real command.
@@ -64,8 +64,58 @@ describe('flags', () => {
         assert.match(error.details.hint, /uno test --help/)
     })
 
-    test('positional arguments are a usage error', () => {
-        throws(() => resolve(['stray']), /positional/, { code: 'usage', exitCode: 2 })
+    test('a bare value goes to the argument whose options have it, in any order', () => {
+        assert.deepEqual(
+            resolve(['vue', 'pixi']).args,
+            resolve(['--engine', 'pixi', '--components', 'vue']).args,
+        )
+    })
+
+    test('a bare value that no option has is a usage error', () => {
+        const error = throws(() => resolve(['stray']), /Unexpected argument: stray/, {
+            code: 'usage',
+            exitCode: 2,
+        })
+        assert.match(error.details.hint, /uno test --help/)
+    })
+
+    test('a bare value for an argument given already is a usage error', () => {
+        throws(
+            () => resolve(['pixi', '--engine', 'three']),
+            /pixi is for --engine, which is given already/,
+            { code: 'usage' },
+        )
+        throws(() => resolve(['pixi', 'three']), /three is for --engine/, { code: 'usage' })
+    })
+
+    test('booleans and options that are a function take no bare value', () => {
+        const args = {
+            wait: { description: 'Wait', type: 'boolean', default: false },
+            device: { description: 'The device', options: () => ['phone'] },
+        }
+        throws(() => resolve(['true'], { args }), /Unexpected argument: true/)
+        throws(() => resolve(['phone'], { args }), /Unexpected argument: phone/)
+    })
+
+    test('two arguments with the same option cannot be defined', () => {
+        assert.throws(
+            () =>
+                defineArgs({ engine: { options: ['none'] }, ui: { options: [{ value: 'none' }] } }),
+            /none is an option of --engine and --ui/,
+        )
+    })
+
+    test('no command has an option in two of its arguments', async () => {
+        const { readdirSync } = await import('node:fs')
+        const root = new URL('../commands/', import.meta.url)
+        const modules = readdirSync(root, { recursive: true }).filter((file) =>
+            file.endsWith('args.mjs'),
+        )
+        assert.ok(modules.length > 0)
+        for (const file of modules) {
+            const { ARGS } = await import(new URL(file, root))
+            if (ARGS) assert.doesNotThrow(() => defineArgs(ARGS), file)
+        }
     })
 
     test('--auto is not a flag anymore', () => {
