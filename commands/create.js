@@ -1,4 +1,4 @@
-// Creates a new project: copies templates/base, fills in the files that depend on the options
+// Creates a new project: copies templates/base and templates/engines/<engine> over it, fills in the files that depend on the options
 // and installs the dependencies. "uno create --help" lists the options, generated from ARGS.
 import { chmodSync, cpSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
@@ -28,7 +28,10 @@ const UI_PACKAGES = {
     react: ['react', 'react-reconciler', '@types/react'],
 }
 
-const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'base')
+const TEMPLATES_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates')
+const TEMPLATE_DIR = join(TEMPLATES_DIR, 'base')
+// templates/engines/<engine> is copied over templates/base, replacing the files they both have.
+const ENGINES_DIR = join(TEMPLATES_DIR, 'engines')
 // Template files with {{title}}, {{executable}} and {{app-id}} placeholders, and how each escapes the title.
 const TEMPLATED_FILES = {
     'platforms/ios/Info.plist': escapeXml,
@@ -136,6 +139,7 @@ function npm(dir, args) {
 
 function copyTemplate(dir, executable, args, id) {
     cpSync(TEMPLATE_DIR, dir, { recursive: true })
+    cpSync(join(ENGINES_DIR, args.engine), dir, { recursive: true })
     // npm drops .gitignore when packing the CLI, so the template ships it as "gitignore".
     renameSync(join(dir, 'gitignore'), join(dir, '.gitignore'))
     for (const [file, escapeName] of Object.entries(TEMPLATED_FILES)) {
