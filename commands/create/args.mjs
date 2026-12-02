@@ -49,7 +49,7 @@ export const ARGS = defineArgs({
             { value: 'babylon', label: 'Babylon.js' },
             'babylon-lite',
             { value: 'playcanvas', label: 'PlayCanvas' },
-            { value: 'none', hint: '(no engine)' },
+            { value: 'vanilla', hint: '(no engine)' },
         ],
         default: 'three',
     },
