@@ -1,6 +1,6 @@
 // Creates a new project: copies templates/base and templates/engines/<engine> over it, fills in the files that depend on the options
 // and installs the dependencies. "uno create --help" lists the options, generated from ARGS.
-import { chmodSync, cpSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { dirname, join, resolve } from 'node:path'
@@ -18,26 +18,25 @@ export { ARGS }
 // The ui options that are a component framework, written to uno.config.json as components.
 const UI_FRAMEWORKS = ['react', 'vue', 'solid']
 
-// The packages each engine and ui option adds to the project; an option missing here adds
-// nothing. Their versions are not kept here: @uno.build/ui declares the ones uno is built for as
-// its peerDependencies, and they are taken from there.
-const ENGINE_PACKAGES = {
-    babylon: ['@babylonjs/core', '@babylonjs/loaders'],
-    three: ['three', '@types/three'],
-}
+// The packages each ui option adds to the project; an option missing here adds nothing. Those of
+// each engine are in its template.json. Their versions are not kept here: @uno.build/ui declares
+// the ones uno is built for as its peerDependencies, and they are taken from there.
 const UI_PACKAGES = {
     react: ['react', 'react-reconciler', '@types/react'],
-}
-// Packages that @uno.build/ui does not use, so they are not among its peerDependencies, and that
-// go at the version of one that is.
-const SAME_VERSION_AS = {
-    '@babylonjs/loaders': '@babylonjs/core',
 }
 
 const TEMPLATES_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates')
 const TEMPLATE_DIR = join(TEMPLATES_DIR, 'base')
-// templates/engines/<engine> is copied over templates/base, replacing the files they both have.
+// templates/engines/<engine> is copied over templates/base, replacing the files they both have,
+// all but its template.json, which says what else the engine needs:
+//   copy: { "<destination in the project>": "<source relative to templates/>" }, the files it
+//     shares with other engines, like templates/shared/assets/fox.glb.
+//   packages: the packages it installs.
+//   sameVersionAs: { "<package>": "<package>" }, the packages that @uno.build/ui does not use, so
+//     they are not among its peerDependencies, and that go at the version of one that is.
+// An engine without one copies its folder only and installs nothing.
 const ENGINES_DIR = join(TEMPLATES_DIR, 'engines')
+const TEMPLATE_FILE = 'template.json'
 // Template files with {{title}}, {{executable}} and {{app-id}} placeholders, and how each escapes the title.
 const TEMPLATED_FILES = {
     'platforms/ios/Info.plist': escapeXml,
@@ -57,12 +56,14 @@ function unoPackages(args) {
 // npm install picks (its latest). Asked even with --ui none, since they are the versions uno
 // supports. A package it has no version for is an error rather than an unchecked latest.
 async function choiceDependencies(dir, args) {
-    const names = [...(ENGINE_PACKAGES[args.engine] ?? []), ...(UI_PACKAGES[args.ui] ?? [])]
+    const template = readTemplate(args.engine)
+    const names = [...(template.packages ?? []), ...(UI_PACKAGES[args.ui] ?? [])]
     if (names.length === 0) return {}
     const peers = JSON.parse(
         await npm(dir, ['view', '@uno.build/ui', 'peerDependencies', '--json']),
     )
-    const version = (name) => peers[SAME_VERSION_AS[name] ?? name]
+    const sameVersionAs = template.sameVersionAs ?? {}
+    const version = (name) => peers[sameVersionAs[name] ?? name]
     const missing = names.filter((name) => !version(name))
     if (missing.length > 0)
         fail(
@@ -144,9 +145,31 @@ function npm(dir, args) {
     })
 }
 
+// templates/engines/<engine>/template.json, or {} when the engine has none.
+function readTemplate(engine) {
+    const path = join(ENGINES_DIR, engine, TEMPLATE_FILE)
+    return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {}
+}
+
+// Copies the engine folder, without its template.json, then each file of its copy. A source that
+// does not exist is an error here, rather than a file the game misses when it runs.
+function copyEngine(dir, engine) {
+    const engineDir = join(ENGINES_DIR, engine)
+    cpSync(engineDir, dir, {
+        recursive: true,
+        filter: (source) => source !== join(engineDir, TEMPLATE_FILE),
+    })
+    for (const [destination, source] of Object.entries(readTemplate(engine).copy ?? {})) {
+        const from = join(TEMPLATES_DIR, source)
+        if (!existsSync(from))
+            fail(`${engine}/${TEMPLATE_FILE} copies ${source}, which does not exist.`)
+        cpSync(from, join(dir, destination), { recursive: true })
+    }
+}
+
 function copyTemplate(dir, executable, args, id) {
     cpSync(TEMPLATE_DIR, dir, { recursive: true })
-    cpSync(join(ENGINES_DIR, args.engine), dir, { recursive: true })
+    copyEngine(dir, args.engine)
     // npm drops .gitignore when packing the CLI, so the template ships it as "gitignore".
     renameSync(join(dir, 'gitignore'), join(dir, '.gitignore'))
     for (const [file, escapeName] of Object.entries(TEMPLATED_FILES)) {

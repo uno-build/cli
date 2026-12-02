@@ -1,0 +1,4 @@
+{
+    "copy": { "assets/fox.glb": "shared/assets/fox.glb" },
+    "packages": ["three", "@types/three"]
+}
