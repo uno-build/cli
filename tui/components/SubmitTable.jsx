@@ -11,7 +11,7 @@ import { runUno } from '../runner.js'
 import { PLACES, errorPlace, storeKeyPlace } from '../places.js'
 import { dateText } from '../events.js'
 import { theme } from '../theme.js'
-import { builtFile, commandOf, placeLink, shownPath, sizeOf } from './BuildTable.jsx'
+import { builtFile, placeLink, resultOf, shownPath, sizeOf } from './BuildTable.jsx'
 import { Spinner } from './DeviceList.jsx'
 import { JobList, LIST_CHROME, ROWS } from './JobList.jsx'
 import { Rule } from './Rule.jsx'
@@ -54,7 +54,7 @@ const UPLOADED = new Map()
 // How long what the store said holds when the tab opens again.
 const UPLOADED_FOR = 60_000
 
-// What the build of the session that goes to the store of a platform is doing: building, being
+// What the build that goes to the store of a platform is doing: building, being
 // uploaded, processed or cancelled, uploaded, blocked, as App Store Connect would not take it (see
 // blockedBy), failed or cancelled, or ready to submit. upload is the
 // last upload of the platform when it is of this build.
@@ -84,13 +84,13 @@ function atLeast(version, other) {
     return true
 }
 
-// Why the store would not take a build of the session, as what to do instead, from what it has (see
+// Why the store would not take a build, as what to do instead, from what it has (see
 // useUploaded): on iOS, a version of the App Store approved or released that is the same as its own
 // or greater, which closes its version for new builds, or its build number for its version, which
 // App Store Connect takes once; on Android, its build number, the versionCode, which Google Play
 // takes once for the app, whatever the version. Undefined when it would, or before the store has said.
 function blockedBy(build, { uploaded, versionCodes }) {
-    const data = commandOf(build, 'build')?.result
+    const data = resultOf(build)
     if (build.store === 'android') {
         return versionCodes?.includes(data?.buildNumber) ? 'raise build in uno.config.json' : undefined
     }
@@ -109,18 +109,16 @@ function blockedBy(build, { uploaded, versionCodes }) {
     return undefined
 }
 
-// The build of the session that is pending on a platform: the last one that goes to its store,
-// while it builds or once built, as long as its file is there, and until it is uploaded, which App
-// Store Connect has then (see SubmitTable). Each build of its kind replaces the file of the one
-// before it, which cannot be uploaded then, so there is one at most. A build that failed or was
-// cancelled is not one, but it may have taken the file of the one before it.
-function pendingBuild(builds, platform, context) {
-    const build = builds.findLast(
-        (one) => one.store === platform && (one.command || one.status === 'exited'),
-    )
-    if (!build) return undefined
-    if (!build.command && !existsSync(builtFile(build) ?? '')) return undefined
-    return stateOf(build, context).name === 'uploaded' ? undefined : build
+// The builds that are pending on a platform, newest first, of the session and of the history of the
+// project (see lib/builds.js): those that go to its store, while they build or once built, as long
+// as their file is there, and until they are uploaded in the session, which the store has then (see
+// SubmitTable). A build that failed or was cancelled is not one.
+function pendingBuilds(builds, platform, context) {
+    return builds
+        .filter((one) => one.store === platform && (one.command || one.status === 'exited'))
+        .filter((one) => one.command || existsSync(builtFile(one) ?? ''))
+        .filter((one) => stateOf(one, context).name !== 'uploaded')
+        .reverse()
 }
 
 // What the row of a pending build shows: its mark, its status and its colour, its version and its
@@ -131,7 +129,7 @@ function rowOf(build, context) {
     const { dir } = context
     const state = stateOf(build, context)
     const command = state.upload?.commands?.at(-1)
-    const data = commandOf(build, 'build')?.result
+    const data = resultOf(build)
     const file = builtFile(build)
     const shownFile = file
         ? { file, path: shownPath(dir, file), size: sizeOf(data, file) }
@@ -203,7 +201,7 @@ function rowOf(build, context) {
 }
 
 // The actions of a pending build: in its column on the right of its first row, Submit, a tinted
-// button like + Build, which uploads an .ipa to App Store Connect with a team key that uno keeps, or
+// button like + Build, disabled while another build of the platform uploads, which uploads an .ipa to App Store Connect with a team key that uno keeps, or
 // an .aab to a track of Google Play with the key of a Google service account, ready, or again after
 // it failed or was cancelled, but not when the store would not take it, which its status says
 // instead (see rowOf), and Cancel while it uploads, a danger button like Remove; and on the right of
@@ -229,11 +227,13 @@ function actionsOf(build, context) {
         }
     const file = builtFile(build)
     const submits = state.name !== 'blocked'
+    // One upload of each platform at a time (see ProjectScreen).
+    const busy = context.submits.some((target) => target.key === build.store && target.command)
     const keyLabel = build.store === 'ios' ? 'Import API key (.p8)' : 'Import service account key'
     return {
         reveal: file && canReveal() && { onPress: () => reveal(file) },
         action: submits &&
-            hasKey && { label: 'Submit', variant: 'tinted', onPress: () => onSubmit(build) },
+            hasKey && { label: 'Submit', variant: 'tinted', disabled: busy, onPress: () => onSubmit(build) },
         key: submits && !hasKey && { label: keyLabel, onPress: () => onAccount(storeKeyPlace(build.store)) },
         log,
     }
@@ -374,14 +374,14 @@ function releaseRow(release) {
 // What goes to a store, under a row of tabs of its own with a line under it, one for each platform,
 // App Store (iOS) and Play Store (Android), like the credentials of Account, in one table (see
 // JobList) with STATUS, VERSION and BUILD, with no line under it.
-// On top, the build of the session that is pending on the platform (see pendingBuild): on iOS, one
+// On top, the builds that are pending on the platform, newest first (see pendingBuilds): on iOS, ones
 // for the App Store, which Submit uploads to App Store Connect, for TestFlight, with uno submit, and
-// on Android an AAB, which Submit uploads to internal testing in Google Play, for its testers. Its first row has its mark and its status on the
-// left, and its version and build number on the right; the second, its file, relative to the
-// project, as a link that shows it (see PathLink), with its size, or what it is doing, or why its
-// upload failed, in red, and on its right its actions (see actionsOf). Once uploaded, it is no
-// longer pending, and is one of those that App Store Connect has.
-// Under it, on iOS, the builds that App Store Connect has of the app, the newest first, with where
+// on Android AABs, which Submit uploads to internal testing in Google Play, for its testers. The
+// first row of each has its mark and its status on the left, and its version and build number on the
+// right; the second, its file, relative to the project, as a link that shows it (see PathLink), with
+// its size, or what it is doing, or why its upload failed, in red, and on its right its actions (see
+// actionsOf). Once uploaded, it is no longer pending, and is one of those that the store has.
+// Under them, on iOS, the builds that App Store Connect has of the app, the newest first, with where
 // each one is, in bold, and when it was uploaded or why it went wrong, and its version, a link to it
 // there, which uno submit --action list gives with a team key (see useUploaded); on Android, the
 // releases of the app in each track of Google Play, the newest first, with where each one is and its
@@ -389,8 +389,8 @@ function releaseRow(release) {
 // the store could not say yet, without a key, while it is asked or when it failed (see
 // AskingUploaded). Over the table, while nothing is pending, what goes there (see
 // NothingToSubmit).
-// builds: the targets of the builder, with store, the platform of the build that goes to a store,
-// for those that make one. submits: the targets of the uploads, by platform, each with the key of
+// builds: those of the history and the targets of the builder, oldest first, with store, the
+// platform of the build that goes to a store, for those that make one. submits: the targets of the uploads, by platform, each with the key of
 // the build it uploads. onSubmit(build): uploads one. onCancel(key): cancels an upload. onLogs(id):
 // opens the panel of the session on a command. onAccount: opens the screen of the account, which has
 // the credentials. platform, onPlatform: the tab of the platform chosen, which the screen keeps while
@@ -453,8 +453,8 @@ export function SubmitTable({
         onLogs,
         onAccount,
     }
-    const pending = pendingBuild(builds, platform, context)
-    const items = [...(pending ? [pending] : []), ...(asks ? uploadedItems : [])]
+    const pending = pendingBuilds(builds, platform, context)
+    const items = [...pending, ...(asks ? uploadedItems : [])]
     const current = items.find((item) => item.key === selected) ?? items[0]
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" overflow="hidden">
@@ -479,7 +479,7 @@ export function SubmitTable({
                 paddingY={1}
                 overflow="hidden"
             >
-                {!pending && <NothingToSubmit platform={platform} onBuild={onBuild} inert={inert} />}
+                {pending.length === 0 && <NothingToSubmit platform={platform} onBuild={onBuild} inert={inert} />}
                 <Box
                     ref={listRef}
                     flexGrow={1}
@@ -494,7 +494,7 @@ export function SubmitTable({
                         columns={COLUMNS}
                         named
                         rowOf={(item) =>
-                            item === pending
+                            pending.includes(item)
                                 ? rowOf(item, context)
                                 : platform === 'ios'
                                   ? uploadedRow(item)
@@ -502,7 +502,7 @@ export function SubmitTable({
                         }
                         actions={ACTIONS}
                         actionsOf={(item) =>
-                            item === pending
+                            pending.includes(item)
                                 ? actionsOf(item, context)
                                 : item.url
                                   ? { version: { onPress: () => openBrowser(item.url) } }

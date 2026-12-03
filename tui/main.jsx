@@ -164,9 +164,15 @@ function buildDetail({ platform, target, configuration, distribution, signing, f
 
 // A build of the history of the project (see lib/builds.js), as a row of the table of the builds, like
 // the targets of the builder: built or failed, with its manifest as its result, and its error, but
-// without commands, whose logs the TUI does not keep.
+// without commands, whose logs the TUI does not keep. store, as buildTarget gives it, for an .ipa for
+// the App Store or a signed .aab, which the tab of Submit uploads.
 function historyBuild(manifest) {
+    const store =
+        manifest.status === 'built' &&
+        ((manifest.platform === 'ios' && manifest.distribution === 'app-store' && manifest.ipa) ||
+            (manifest.platform === 'android' && manifest.signing === 'keystore' && manifest.aab))
     return {
+        store: store ? manifest.platform : undefined,
         key: `history:${manifest.id}`,
         id: manifest.id,
         status: manifest.status === 'built' ? 'exited' : 'failed',
@@ -1056,12 +1062,12 @@ function ProjectScreen({
     const sessionBuilds = useTargets(builder)
     const submits = useTargets(submitter)
     const [tab, setTab] = useState('run')
-    // The builds of the history, read again on the tab of the builds and when one of the session
-    // ends, which has its own row instead, with its log; then the ones of the session, oldest first.
+    // The builds of the history, read again on the tabs of the builds and of submit and when one of
+    // the session ends, which has its own row instead; then the ones of the session, oldest first.
     const ended = sessionBuilds.filter((build) => build.status !== 'running').length
     // Changes when a build is deleted, which reads the history again.
     const [deleted, setDeleted] = useState(0)
-    const history = useMemo(() => (tab === 'build' ? listBuilds(dir) : []), [dir, tab, ended, deleted])
+    const history = useMemo(() => (tab === 'run' ? [] : listBuilds(dir)), [dir, tab, ended, deleted])
     const builds = useMemo(() => {
         const made = new Set(sessionBuilds.map(historyId).filter(Boolean))
         const past = history.filter((manifest) => !made.has(manifest.id)).reverse().map(historyBuild)
@@ -1242,7 +1248,7 @@ function ProjectScreen({
                 ) : (
                     <SubmitTable
                         dir={dir}
-                        builds={sessionBuilds}
+                        builds={builds}
                         submits={submits}
                         platform={submitPlatform}
                         onPlatform={setSubmitPlatform}
