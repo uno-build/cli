@@ -19,7 +19,7 @@ async function loadImage(url: string) {
     return createImageBitmap(await (await fetch(url)).blob())
 }
 
-export async function init({ canvas, context, device, show, setPaused }: UIOptions) {
+export async function init({ canvas, context, device, events }: UIOptions) {
     const resources = await ResourcesUI.create({ canvas, context, device })
     // A font atlas made with npx @uno.build/fonts ChangaOne.ttf, which has the ASCII characters.
     const data = await fetch('assets/ChangaOne.json').then((response) => response.json())
@@ -78,7 +78,7 @@ export async function init({ canvas, context, device, show, setPaused }: UIOptio
     let paused = false
     pause.on('click', () => {
         paused = !paused
-        setPaused(paused)
+        events.emit(paused ? 'pause' : 'play')
         icon.style('backgroundImage', paused ? 'play' : 'pause')
     })
 
@@ -95,20 +95,23 @@ export async function init({ canvas, context, device, show, setPaused }: UIOptio
     let shown: Model = 'fox'
     const other = () => (shown === 'fox' ? 'dancer' : 'fox')
     label.text(`Load ${NAMES[other()]}`)
+    // Until the engine emits shown or showFailed, the button does nothing.
     let loading = false
-    load.on('click', async () => {
+    load.on('click', () => {
         if (loading) return
         loading = true
         label.text('Loading...')
-        try {
-            await show(other())
-            shown = other()
-        } catch (error) {
-            console.error(`Could not load the ${other()}:`, error)
-        } finally {
-            label.text(`Load ${NAMES[other()]}`)
-            loading = false
-        }
+        events.emit('show', { model: other() })
+    })
+    events.on('shown', ({ model }) => {
+        shown = model
+        label.text(`Load ${NAMES[other()]}`)
+        loading = false
+    })
+    events.on('showFailed', ({ model, error }) => {
+        console.error(`Could not load the ${model}:`, error)
+        label.text(`Load ${NAMES[other()]}`)
+        loading = false
     })
 
     function resize() {

@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { outline } from 'three/addons/tsl/display/OutlineNode.js'
 import { pass, uniform } from 'three/tsl'
-import { LIT, type Frame, type Model, type UIOptions } from './game'
+import { Emitter, LIT, type Frame, type GameEvents, type Model, type UIOptions } from './game'
 import * as UI from './ui'
 
 // Renders the fox from assets, or a dancer from the network, one at a time: the button of the UI
@@ -154,7 +154,17 @@ canvas.addEventListener('pointerup', (event: PointerEvent) => {
 })
 
 await show('fox')
-await UI.init({ canvas, context, device, show, setPaused })
+// The UI emits show, pause and play, and hears back when the model is shown or could not be.
+const events = new Emitter<GameEvents>()
+events.on('show', ({ model }) => {
+    show(model).then(
+        () => events.emit('shown', { model }),
+        (error) => events.emit('showFailed', { model, error }),
+    )
+})
+events.on('pause', () => setPaused(true))
+events.on('play', () => setPaused(false))
+await UI.init({ canvas, context, device, events })
 // Its shaders compile the first time it renders, which would stop the first select for a moment.
 pipeline.render()
 
