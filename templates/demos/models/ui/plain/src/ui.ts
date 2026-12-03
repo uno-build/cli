@@ -2,7 +2,7 @@ import { ResourcesUI, UI } from 'uno/ui'
 import type { Model, UIOptions } from './game'
 
 // The UI of the game, drawn with @uno.build/ui in front of the scene: a row at the bottom with a
-// square button that pauses the model and plays it again, and one that switches between the fox
+// square button that pauses the animation of the model and plays it again, and one that switches between the fox
 // and the dancer.
 let ui: UI | undefined
 

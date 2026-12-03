@@ -1,5 +1,6 @@
 import { Canvas } from 'uno'
 import * as THREE from 'three/webgpu'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { Model, UIOptions } from './game'
 import * as UI from './ui'
@@ -24,7 +25,10 @@ sun.position.set(2, 4, 3)
 scene.add(sun)
 
 const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100)
-camera.position.set(0, 0, 5)
+camera.position.set(0, 1.5, 4)
+
+// The floor under the model, a grid of 10 by 10 with a line every 0.5.
+scene.add(new THREE.GridHelper(10, 20, 0x5a6273, 0x363c48))
 
 function resize() {
     renderer.setPixelRatio(devicePixelRatio)
@@ -35,15 +39,23 @@ function resize() {
 resize()
 window.addEventListener('resize', resize)
 
+// Dragging turns the camera around the model, pinching or the wheel zooms, and with damping it
+// slows down after letting go.
+const controls = new OrbitControls(camera, canvas)
+controls.enableDamping = true
+// Around the middle of the model, which stands on the floor.
+controls.target.set(0, 0.75, 0)
+
 const loader = new GLTFLoader()
 
-// Scales a model to fit a unit cube and centers it.
+// Scales a model to 1.5 at most and stands it on the floor, at the middle.
 function place(model: THREE.Object3D) {
     const box = new THREE.Box3().setFromObject(model)
     const size = box.getSize(new THREE.Vector3())
     const scale = 1.5 / Math.max(size.x, size.y, size.z)
     model.scale.setScalar(scale)
-    model.position.copy(box.getCenter(new THREE.Vector3()).multiplyScalar(-scale))
+    const center = box.getCenter(new THREE.Vector3())
+    model.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale)
 }
 
 // Michelle is a Mixamo character that three.js hosts for its examples. It is not licensed for
@@ -93,10 +105,8 @@ const timer = new THREE.Timer()
 function frame() {
     timer.update()
     const delta = timer.getDelta()
-    if (shown && !paused) {
-        shown.mixer.update(delta)
-        shown.scene.rotation.y += delta * 0.5
-    }
+    if (shown && !paused) shown.mixer.update(delta)
+    controls.update()
     renderer.render(scene, camera)
     UI.update()
     requestAnimationFrame(frame)

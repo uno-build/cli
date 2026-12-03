@@ -10,6 +10,6 @@ export type UIOptions = {
     // Shows a model in place of the one shown, loading it the first time: it resolves when the
     // model is in the scene, and rejects when it could not be loaded, so that it can be tried again.
     show: (model: Model) => Promise<void>
-    // Stops the model, its animation and its turn, or plays it again; the model shown next too.
+    // Stops the animation of the model, or plays it again; that of the model shown next too.
     setPaused: (paused: boolean) => void
 }
