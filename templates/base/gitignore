@@ -1,9 +1,9 @@
-node_modules
-dist
-secret
+node_modules/
+dist/
+.DS_Store
+xcuserdata/
 platforms/ios/uno.xcframework
 platforms/ios/.xcode.env.local
-xcuserdata/
 platforms/android/.gradle
 platforms/android/build
 platforms/android/app/build
