@@ -32,14 +32,13 @@ export function timeText(time) {
     return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`
 }
 
-// A date as the tables show it, like when a build started or an upload to Apple: Nov 27, 10:00,
-// with the year when it is not this one.
+// A date as the TUI shows it, in the local time: 2026-12-03 10:22, like when a build started or an
+// upload to Apple, or without time: 2026-12-03, like when a certificate expires.
 export function dateText(iso, { time = true } = {}) {
     const date = new Date(iso)
-    const year = date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }
-    const day = date.toLocaleDateString("en", { month: "short", day: "numeric", ...year })
     const pad = (value) => String(value).padStart(2, "0")
-    return time ? `${day}, ${pad(date.getHours())}:${pad(date.getMinutes())}` : day
+    const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+    return time ? `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}` : day
 }
 
 export function formatBytes(size) {

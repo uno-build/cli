@@ -21,6 +21,7 @@ import { downloadsFolder, tildePath } from '../paths.js'
 import { appIdArg } from '../app-id.js'
 import { runUno } from '../runner.js'
 import { PLACES, SECTIONS } from '../places.js'
+import { dateText } from '../events.js'
 import { theme } from '../theme.js'
 import { Button } from './Button.jsx'
 import { PathLabel } from './PathLabel.jsx'
@@ -664,7 +665,7 @@ function AndroidKeys({ dir, inert, onModal }) {
                                   {
                                       key: 'keystore',
                                       cells: [
-                                          { text: row.key.expires.slice(0, 10) },
+                                          { text: dateText(row.key.expires, { time: false }) },
                                           { text: row.key.sha256 },
                                       ],
                                       exportId: `export-${row.id}`,
@@ -864,7 +865,7 @@ function Certificates({ inert, onModal, onApiKeys }) {
                                 {
                                     text: CERTIFICATE_KINDS[certificate.kind] ?? certificate.name,
                                 },
-                                { text: certificate.expires.slice(0, 10) },
+                                { text: dateText(certificate.expires, { time: false }) },
                                 certificateIdCell(
                                     { id: certificate.appleId, status: certificate.status },
                                     quiet,
@@ -1081,7 +1082,7 @@ function ApiKeys({ inert, onModal }) {
                                         ? { text: key.team }
                                         : { text: '–', color: theme.text.disabled, value: '' },
                                     { text: key.issuerId },
-                                    { text: key.created.slice(0, 10) },
+                                    { text: dateText(key.created, { time: false }) },
                                 ],
                                 exportId: `export-${key.id}`,
                                 onExport: () => setDialog({ export: key }),
@@ -1358,7 +1359,7 @@ function ServiceAccountKeys({ inert, onModal }) {
                                             />
                                         ),
                                     },
-                                    { text: key.created.slice(0, 10) },
+                                    { text: dateText(key.created, { time: false }) },
                                 ],
                                 exportId: `export-${key.id}`,
                                 onExport: () => setDialog({ export: key }),
@@ -1583,7 +1584,7 @@ function IosProfiles({ dir, inert, onModal, onCertificates }) {
                                 key: profile.id,
                                 cells: [
                                     { text: DISTRIBUTION_LABELS[profile.distribution] },
-                                    { text: profile.expires.slice(0, 10) },
+                                    { text: dateText(profile.expires, { time: false }) },
                                     devices
                                         ? { text: String(profile.devices.length) }
                                         : { text: '–', color: theme.text.disabled, value: '' },

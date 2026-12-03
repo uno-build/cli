@@ -68,6 +68,7 @@ import {
     rememberProject,
 } from '../lib/projects.js'
 import { appIdArg } from './app-id.js'
+import { dateText } from './events.js'
 import { Runner, findDevices, runUno, useTargets } from './runner.js'
 import { PLACES } from './places.js'
 import { SCREEN_MARGIN, theme } from './theme.js'
@@ -381,7 +382,7 @@ const SIGNING_ARG = {
             if (option.value !== 'project') return [option]
             if (keystore) {
                 const sha = `${keystore.sha256.split(':').slice(0, 4).join(':')}…`
-                return [{ ...option, hint: `(expires ${keystore.expires.slice(0, 10)} · ${sha})` }]
+                return [{ ...option, hint: `(expires ${dateText(keystore.expires, { time: false })} · ${sha})` }]
             }
             if (id)
                 return [
@@ -450,7 +451,7 @@ function iosSigningOptions(options, distribution) {
             return [
                 {
                     ...option,
-                    hint: `(the ${name} profile, expires ${profile.expires.slice(0, 10)})`,
+                    hint: `(the ${name} profile, expires ${dateText(profile.expires, { time: false })})`,
                 },
             ]
         if (!id) return [{ ...option, hint: '(the project has no id in uno.config.json)' }]
@@ -545,7 +546,7 @@ function profileProblem(distribution) {
         ],
     })
     if (new Date(profile.expires) < new Date())
-        return again(`The ${name} profile expired on ${profile.expires.slice(0, 10)}`)
+        return again(`The ${name} profile expired on ${dateText(profile.expires, { time: false })}`)
     const apple = appleSays.get(profile.id)
     if (apple?.status === 'invalid') return again(`Apple says the ${name} profile is invalid`)
     if (apple?.status === 'deleted') return again(`Apple no longer has the ${name} profile`)
@@ -586,7 +587,7 @@ function certificateOptions(args) {
             label: [
                 certificateHolder(certificate.name),
                 certificate.appleId ?? `${certificate.sha1.slice(0, 8)}…`,
-                `exp: ${certificate.expires.slice(0, 10)}`,
+                `exp: ${dateText(certificate.expires, { time: false })}`,
             ].join(' · '),
             hint: index === 0 ? '(newest)' : undefined,
         }))
