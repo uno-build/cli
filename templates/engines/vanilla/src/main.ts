@@ -20,7 +20,7 @@ async function main() {
     let paused = false
     let cubeTime = 0
     let lastTime: number | undefined
-    await UI.init({ canvas, context, device, actions: { Pause: () => (paused = !paused) } })
+    await UI.init({ canvas, context, device, togglePause: () => (paused = !paused) })
 
     const module = device.createShaderModule({ code: cubeWGSL })
 

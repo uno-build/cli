@@ -82,31 +82,30 @@ play(fox, 'Walk')
 // shipping.
 const DANCER_URL =
     'https://raw.githubusercontent.com/mrdoob/three.js/r187/examples/models/gltf/Michelle.glb'
-let dancer: AssetContainer | undefined
-let loadingDancer = false
-async function loadDancer() {
-    if (dancer || loadingDancer) return
-    loadingDancer = true
-    try {
-        const container = await load(DANCER_URL)
-        container.addAllToScene()
-        place(fox_model, -0.9)
-        place(container.meshes[0]!, 0.9)
-        play(container, 'SambaDance')
-        dancer = container
-        console.log('[babylon] rendering fox.glb and Michelle.glb')
-    } catch (error) {
-        console.error('[babylon] could not load the dancer:', error)
-    } finally {
-        loadingDancer = false
-    }
+let dancer: Promise<void> | undefined
+function loadDancer() {
+    dancer ??= load(DANCER_URL).then(
+        (container) => {
+            container.addAllToScene()
+            place(fox_model, -0.9)
+            place(container.meshes[0]!, 0.9)
+            play(container, 'SambaDance')
+            console.log('[babylon] rendering fox.glb and Michelle.glb')
+        },
+        (error) => {
+            // So that it can be tried again.
+            dancer = undefined
+            throw error
+        },
+    )
+    return dancer
 }
 // The UI draws with the device and the context of Babylon.
 await UI.init({
     canvas,
     context: canvas.getContext('webgpu')!,
     device: engine._device,
-    actions: { 'Load Dancer': loadDancer },
+    loadDancer,
 })
 
 engine.runRenderLoop(() => {

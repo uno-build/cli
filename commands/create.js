@@ -1,16 +1,16 @@
-// Creates a new project: copies templates/base and templates/engines/<engine> over it, fills in the files that depend on the options
-// and installs the dependencies. "uno create --help" lists the options, generated from ARGS.
-import { chmodSync, cpSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+// Creates a new project: copies the template folders of its engine and ui over it (see
+// create/templates.mjs), fills in the files that depend on the options and installs the dependencies. "uno create --help" lists the options, generated from ARGS.
+import { chmodSync, cpSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { dirname, join, relative, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join, resolve } from 'node:path'
 import { CommandError, fail, parseFlags, resolveArgs, run } from '../lib/args.js'
 import { step } from '../lib/output.js'
 import { rememberProject } from '../lib/projects.js'
 import { slug } from '../lib/text.js'
 import { writeXcodeEnv } from './build/ios/xcode.mjs'
 import { ARGS } from './create/args.mjs'
+import { copiesFile, readTemplate, templateDirs } from './create/templates.mjs'
 
 // The questions live in create/args.mjs, which the TUI asks too.
 export { ARGS }
@@ -25,21 +25,6 @@ const UI_PACKAGES = {
     react: ['react', 'react-reconciler', '@types/react'],
 }
 
-const TEMPLATES_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates')
-const TEMPLATE_DIR = join(TEMPLATES_DIR, 'base')
-// templates/engines/<engine>, then templates/ui/<ui>, are copied over templates/base, replacing
-// the files they have in common, all but their template.json, which says what else each needs:
-//   copy: { "<destination in the project>": "<source relative to templates/>" }, the files it
-//     shares with others, like templates/shared/assets/fox.glb.
-//   packages: the packages it installs.
-//   sameVersionAs: { "<package>": "<package>" }, the packages that @uno.build/ui does not use, so
-//     they are not among its peerDependencies, and that go at the version of one that is.
-// A folder without one copies its files only and installs nothing.
-const ENGINES_DIR = join(TEMPLATES_DIR, 'engines')
-// Each one has src/ui.ts, which main.ts imports, with init() and update(). The ui options that
-// have no folder yet, the frameworks, take that of none, whose functions do nothing.
-const UIS_DIR = join(TEMPLATES_DIR, 'ui')
-const TEMPLATE_FILE = 'template.json'
 // Template files with {{title}}, {{executable}} and {{app-id}} placeholders, and how each escapes the title.
 const TEMPLATED_FILES = {
     'platforms/ios/Info.plist': escapeXml,
@@ -50,16 +35,13 @@ const TEMPLATED_FILES = {
 }
 
 // The uno packages, installed by name with npm install, which saves each one pinned to its
-// current version (^x.y.z). @uno.build/ui only goes with a UI.
-function unoPackages(args) {
-    return ['@uno.build/runtime', ...(args.ui !== 'none' ? ['@uno.build/ui'] : [])]
-}
+// current version (^x.y.z).
+const UNO_PACKAGES = ['@uno.build/runtime', '@uno.build/ui']
 
 // The packages of the chosen engine and ui, at the versions declared by the @uno.build/ui that
-// npm install picks (its latest). Asked even with --ui none, since they are the versions uno
-// supports. A package it has no version for is an error rather than an unchecked latest.
-async function choiceDependencies(dir, args) {
-    const templates = templateDirs(args).map(readTemplate)
+// npm install picks (its latest). A package it has no version for is an error rather than an unchecked latest.
+async function choiceDependencies(dir, dirs, args) {
+    const templates = dirs.map(readTemplate)
     const names = [
         ...templates.flatMap((template) => template.packages ?? []),
         ...(UI_PACKAGES[args.ui] ?? []),
@@ -80,8 +62,8 @@ async function choiceDependencies(dir, args) {
 
 // Writes the engine and ui packages to package.json with their versions, types (@types/…) as
 // devDependencies, then npm install adds the uno packages next to them and installs everything.
-async function installDependencies(dir, args) {
-    const versions = Object.entries(await choiceDependencies(dir, args))
+async function installDependencies(dir, dirs, args) {
+    const versions = Object.entries(await choiceDependencies(dir, dirs, args))
     const dependencies = Object.fromEntries(
         versions.filter(([name]) => !name.startsWith('@types/')),
     )
@@ -95,7 +77,7 @@ async function installDependencies(dir, args) {
         if (Object.keys(devDependencies).length > 0) pkg.devDependencies = devDependencies
         writeFileSync(path, JSON.stringify(pkg, null, 4) + '\n')
     }
-    await npm(dir, ['install', ...unoPackages(args)])
+    await npm(dir, ['install', ...UNO_PACKAGES])
 }
 
 function escapeXml(text) {
@@ -151,38 +133,9 @@ function npm(dir, args) {
     })
 }
 
-// The folders copied over templates/base, in order: that of the engine, then that of the ui.
-function templateDirs(args) {
-    const uiDir = join(UIS_DIR, args.ui)
-    return [join(ENGINES_DIR, args.engine), existsSync(uiDir) ? uiDir : join(UIS_DIR, 'none')]
-}
-
-// <folder>/template.json, or {} when the folder has none.
-function readTemplate(folder) {
-    const path = join(folder, TEMPLATE_FILE)
-    return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {}
-}
-
-// Copies a template folder, without its template.json, then each file of its copy. A source that
-// does not exist is an error here, rather than a file the game misses when it runs.
-function copyTemplateDir(dir, folder) {
-    cpSync(folder, dir, {
-        recursive: true,
-        filter: (source) => source !== join(folder, TEMPLATE_FILE),
-    })
-    for (const [destination, source] of Object.entries(readTemplate(folder).copy ?? {})) {
-        const from = join(TEMPLATES_DIR, source)
-        if (!existsSync(from))
-            fail(
-                `${relative(TEMPLATES_DIR, folder)}/${TEMPLATE_FILE} copies ${source}, which does not exist.`,
-            )
-        cpSync(from, join(dir, destination), { recursive: true })
-    }
-}
-
-function copyTemplate(dir, executable, args, id) {
-    cpSync(TEMPLATE_DIR, dir, { recursive: true })
-    for (const folder of templateDirs(args)) copyTemplateDir(dir, folder)
+function copyTemplate(dir, dirs, executable, args, id) {
+    for (const folder of dirs)
+        cpSync(folder, dir, { recursive: true, filter: (source) => copiesFile(folder, source) })
     // npm drops .gitignore when packing the CLI, so the template ships it as "gitignore".
     renameSync(join(dir, 'gitignore'), join(dir, '.gitignore'))
     for (const [file, escapeName] of Object.entries(TEMPLATED_FILES)) {
@@ -218,22 +171,24 @@ async function main() {
             arg: 'title',
         })
     }
+    // Before anything is written, so that a combination without a template leaves nothing behind.
+    const { dirs, error, arg } = templateDirs(args)
+    if (error) fail(error, { code: 'invalid_arg', exitCode: 2, arg })
     const dir = resolve(args.dir)
     const id = randomUUID()
 
-    await step('Copying template', async () => copyTemplate(dir, executable, args, id))
+    await step('Copying template', async () => copyTemplate(dir, dirs, executable, args, id))
     // So that uno knows it, by its id, from now on, also when it is not open in the TUI.
     rememberProject(dir)
 
-    const packages = unoPackages(args)
     try {
-        await step('Installing dependencies', () => installDependencies(dir, args))
+        await step('Installing dependencies', () => installDependencies(dir, dirs, args))
     } catch (installError) {
         // A missing version is our own error, already worded; anything else comes from npm,
         // whose output says what went wrong. The project is not usable without its dependencies.
         if (installError instanceof CommandError) throw installError
         fail('npm install failed.', {
-            hint: `Run "npm install ${packages.join(' ')}" in ${dir} when the problem is fixed.`,
+            hint: `Run "npm install ${UNO_PACKAGES.join(' ')}" in ${dir} when the problem is fixed.`,
             output: installError.message,
         })
     }

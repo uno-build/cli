@@ -1,6 +1,7 @@
 import { Canvas } from 'uno'
 import * as THREE from 'three/webgpu'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import type { UIOptions } from './game'
 import * as UI from './ui'
 
 // Renders the fox from assets, and the Load Dancer button of the UI loads a dancer from the network
@@ -13,7 +14,7 @@ const context = canvas.getContext('webgpu')
 const renderer = new THREE.WebGPURenderer({ canvas, context, antialias: true })
 await renderer.init()
 // The UI draws with the device of three.
-const { device } = renderer.backend as unknown as Pick<UI.UIOptions, 'device'>
+const { device } = renderer.backend as unknown as Pick<UIOptions, 'device'>
 
 const scene = new THREE.Scene()
 scene.background = new THREE.Color(0x202530)
@@ -60,28 +61,27 @@ if (walk) mixer.clipAction(walk).play()
 // shipping.
 const DANCER_URL =
     'https://raw.githubusercontent.com/mrdoob/three.js/r187/examples/models/gltf/Michelle.glb'
-let dancer: THREE.Object3D | undefined
 let dancerMixer: THREE.AnimationMixer | undefined
-let loadingDancer = false
-async function loadDancer() {
-    if (dancer || loadingDancer) return
-    loadingDancer = true
-    try {
-        const gltf = await loader.loadAsync(DANCER_URL)
-        place(fox.scene, -0.9)
-        place(gltf.scene, 0.9)
-        dancerMixer = new THREE.AnimationMixer(gltf.scene)
-        const samba = gltf.animations.find((clip) => clip.name === 'SambaDance')
-        if (samba) dancerMixer.clipAction(samba).play()
-        dancer = gltf.scene
-        console.log('[three] rendering fox.glb and Michelle.glb')
-    } catch (error) {
-        console.error('[three] could not load the dancer:', error)
-    } finally {
-        loadingDancer = false
-    }
+let dancer: Promise<void> | undefined
+function loadDancer() {
+    dancer ??= loader.loadAsync(DANCER_URL).then(
+        (gltf) => {
+            place(fox.scene, -0.9)
+            place(gltf.scene, 0.9)
+            dancerMixer = new THREE.AnimationMixer(gltf.scene)
+            const samba = gltf.animations.find((clip) => clip.name === 'SambaDance')
+            if (samba) dancerMixer.clipAction(samba).play()
+            console.log('[three] rendering fox.glb and Michelle.glb')
+        },
+        (error) => {
+            // So that it can be tried again.
+            dancer = undefined
+            throw error
+        },
+    )
+    return dancer
 }
-await UI.init({ canvas, context, device, actions: { 'Load Dancer': loadDancer } })
+await UI.init({ canvas, context, device, loadDancer })
 
 const timer = new THREE.Timer()
 function frame() {

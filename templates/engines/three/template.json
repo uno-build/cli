@@ -1,7 +1,4 @@
 {
-    "copy": {
-        "assets/fox.glb": "shared/assets/fox.glb",
-        "assets/fox.LICENSE.md": "shared/assets/fox.LICENSE.md"
-    },
+    "demo": "models",
     "packages": ["three", "@types/three"]
 }

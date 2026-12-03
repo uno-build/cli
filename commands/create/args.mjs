@@ -34,7 +34,8 @@ export const ARGS = defineArgs({
     // lib/app-id.js). An agent that knows it passes it here.
     'app-id': {
         badge: 'app id',
-        description: 'The app id, the bundle id of iOS and the application id of Android; by default a provisional one, set later with uno app-id',
+        description:
+            'The app id, the bundle id of iOS and the application id of Android; by default a provisional one, set later with uno app-id',
         default: (args) => provisionalAppId(args.title),
         validate: APP_ID_PATTERN,
         ask: false,
@@ -52,10 +53,9 @@ export const ARGS = defineArgs({
             { value: 'typegpu', label: 'TypeGPU', hint: '(@typegpu/kit)' },
             { value: 'vanilla', label: 'WebGPU', hint: '(Vanilla)' },
         ],
-        default: 'vanilla',
+        default: 'three',
     },
-    // A framework adds @uno.build/ui with its components, plain adds it without a framework, and
-    // none leaves it out.
+    // Every game has a UI with @uno.build/ui, with the components of a framework or, plain, without one.
     ui: {
         badge: 'ui',
         description: 'UI framework',
@@ -63,9 +63,8 @@ export const ARGS = defineArgs({
             { value: 'react', label: 'React' },
             { value: 'solid', label: 'Solid' },
             { value: 'vue', label: 'Vue' },
-            { value: 'plain', label: 'Plain', hint: '(@uno.build/ui without a framework)' },
-            { value: 'none', label: 'None', hint: '(Only the game, no UI)' },
+            { value: 'plain', label: 'Plain', hint: '(uno/ui without a framework)' },
         ],
-        default: 'none',
+        default: 'plain',
     },
 })
