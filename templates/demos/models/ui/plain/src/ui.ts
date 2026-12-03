@@ -27,7 +27,7 @@ export async function init({ canvas, context, device, events }: UIOptions) {
     resources.registerImage('play', { image: await loadImage('assets/play.png') })
     resources.registerImage('pause', { image: await loadImage('assets/pause.png') })
     ;({ ui } = await UI.create({ resources }))
-    hud = await createHud(resources)
+    hud = await createHud(resources, events)
 
     const root = ui.root!
     root.style('flexDirection', 'column')
@@ -133,7 +133,7 @@ const PADDING_X = 12
 const PADDING_Y = 6
 const ARROW = 10
 
-async function createHud(resources: ResourcesUI) {
+async function createHud(resources: ResourcesUI, events: UIOptions['events']) {
     const { ui } = await UI.create({ resources, yoga: false })
     const box = ui.create()!
     box.style('backgroundColor', '#000000')
@@ -143,15 +143,25 @@ async function createHud(resources: ResourcesUI) {
     arrow.style('height', `${ARROW}px`)
     arrow.style('backgroundColor', '#000000')
     arrow.style('rotate', 45)
+    // So that the pointer over the arrow and the text is over the box.
+    arrow.style('pointerEvents', 'none')
     const text = ui.create()!
     text.style('fontFamily', 'ChangaOne')
     text.style('fontSize', '16px')
     text.style('color', '#FFFFFF')
     text.style('left', `${PADDING_X}px`)
     text.style('top', `${PADDING_Y}px`)
+    text.style('pointerEvents', 'none')
     box.add(arrow)
     box.add(text)
     ui.root!.add(box)
+    // The label is part of the model: the mouse over it lights the model, and a click or a tap on
+    // it selects the model, as on the model itself.
+    box.on('pointerover', (event) =>
+        events.emit('labelOver', { pointerType: event.source_event.pointerType }),
+    )
+    box.on('pointerout', () => events.emit('labelOut'))
+    box.on('click', () => events.emit('labelClick'))
 
     // The frames per second, counted over half a second, at the top right.
     const fps = ui.create()!

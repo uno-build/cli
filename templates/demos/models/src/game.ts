@@ -22,6 +22,11 @@ export type GameEvents = {
     // Stop the animation of the model, or play it again; that of the model shown next too.
     pause: undefined
     play: undefined
+    // The pointer went over the label of the model, of this type, mouse, touch or pen, or out of
+    // it, and it clicked it.
+    labelOver: { pointerType: string }
+    labelOut: undefined
+    labelClick: undefined
     // The model is in the scene.
     shown: { model: Model }
     // The model could not be loaded, and the next show tries again.

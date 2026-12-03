@@ -40,8 +40,8 @@ function place(model: THREE.Object3D) {
 
 // The model shown and what happens to it: it is shown when the UI emits show, then the models emit
 // shown, or showFailed when it could not be loaded; its animation stops with pause and plays again
-// with play; and it lights up while the mouse is over it, and a click or a tap on it selects it,
-// lit until another click on it.
+// with play; and it lights up while the mouse is over it or its label, and a click or a tap on
+// either selects it, lit until another click.
 export function createModels({ canvas, scene, camera }: World, events: Emitter<GameEvents>) {
     const loader = new GLTFLoader()
 
@@ -61,6 +61,8 @@ export function createModels({ canvas, scene, camera }: World, events: Emitter<G
     let paused = false
     let hovered = false
     let selected = false
+    // The type of the pointer over the label of the model, if any.
+    let label: string | undefined
 
     // Shows a model in place of the one shown, unlit, loading it the first time. It rejects when
     // the model could not be loaded, so that it can be tried again.
@@ -83,6 +85,9 @@ export function createModels({ canvas, scene, camera }: World, events: Emitter<G
     })
     events.on('pause', () => (paused = true))
     events.on('play', () => (paused = false))
+    events.on('labelOver', ({ pointerType }) => (label = pointerType))
+    events.on('labelOut', () => (label = undefined))
+    events.on('labelClick', () => (selected = !selected))
 
     // Whether the pointer at these CSS pixels of the canvas is on the box around the model. Not on
     // its triangles: those of a skinned mesh are posed on the CPU one by one, which takes a long
@@ -113,6 +118,11 @@ export function createModels({ canvas, scene, camera }: World, events: Emitter<G
         if (!down) return
         const moved = Math.hypot(event.offsetX - down.x, event.offsetY - down.y)
         down = undefined
+        // A click on the label is not one on the model behind it too. The UI listens to the canvas
+        // after the models, which listened first, so it tells that the pointer is over the label
+        // before the pointerup: on the pointermove before it with a mouse, and on the pointerdown
+        // with a finger, and that it is out after it.
+        if (label) return
         if (moved < 5 && hits(event.offsetX, event.offsetY)) selected = !selected
     })
 
@@ -122,7 +132,7 @@ export function createModels({ canvas, scene, camera }: World, events: Emitter<G
         },
         // Whether the model is lit, with the pointer over it or selected.
         get lit() {
-            return hovered || selected
+            return hovered || selected || label === 'mouse'
         },
         show,
         // The animation of the model goes on, unless paused.
