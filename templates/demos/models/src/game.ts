@@ -1,6 +1,9 @@
 // The models that the game shows, one at a time: the fox at first, and the dancer.
 export type Model = 'fox' | 'dancer'
 
+// The color of the model and its label while lit, with the pointer over it or selected.
+export const LIT = '#FFFFFF'
+
 // What src/main.ts gives to src/ui.ts, the same whichever engine and UI the game has.
 export type UIOptions = {
     canvas: HTMLCanvasElement
@@ -15,8 +18,10 @@ export type UIOptions = {
 }
 
 // What src/main.ts gives to src/ui.ts in each frame: the model shown, and where its top is on the
-// screen, in CSS pixels from the top left corner, or undefined while it is out of the view.
+// screen, in CSS pixels from the top left corner, or undefined while it is out of the view, and
+// whether it is lit, with the pointer over it or selected, so that its label lights up too.
 export type Frame = {
     model: Model
     top: { x: number; y: number } | undefined
+    lit: boolean
 }

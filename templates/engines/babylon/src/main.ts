@@ -143,10 +143,12 @@ function frameOf(shown: Loaded): Frame {
         camera.viewport.toGlobal(width, height),
     )
     // Behind the camera, or past its far plane.
-    if (top.z > 1) return { model: shown.model, top: undefined }
+    // Babylon does not light the model yet, only three does.
+    if (top.z > 1) return { model: shown.model, top: undefined, lit: false }
     // From the pixels of the render to the CSS pixels of the canvas.
     return {
         model: shown.model,
+        lit: false,
         top: {
             x: (top.x * canvas.clientWidth) / width,
             y: (top.y * canvas.clientHeight) / height,

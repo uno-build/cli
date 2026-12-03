@@ -1,9 +1,9 @@
 import { ResourcesUI, UI } from 'uno/ui'
-import type { Frame, Model, UIOptions } from './game'
+import { LIT, type Frame, type Model, type UIOptions } from './game'
 
 // The UI of the game, drawn with @uno.build/ui in front of the scene, in two layers:
 // - a HUD without Yoga, a label with the name of the model that follows it on the screen, which
-//   main.ts tells in each frame;
+//   main.ts tells in each frame, and the frames per second at the top right;
 // - over it, a row at the bottom laid out with Yoga, with a square button that pauses the animation
 //   of the model and plays it again, and one that switches between the fox and the dancer.
 let ui: UI | undefined
@@ -150,6 +150,26 @@ async function createHud(resources: ResourcesUI) {
     box.add(text)
     ui.root!.add(box)
 
+    // The frames per second, counted over half a second, at the top right.
+    const fps = ui.create()!
+    fps.style('fontFamily', 'ChangaOne')
+    fps.style('fontSize', '16px')
+    fps.style('color', '#FFFFFF')
+    fps.style('top', '16px')
+    fps.style('right', '16px')
+    fps.text('0 FPS')
+    ui.root!.add(fps)
+    let frames = 0
+    let since = performance.now()
+    function count() {
+        frames++
+        const now = performance.now()
+        if (now - since < 500) return
+        fps.text(`${Math.round((frames * 1000) / (now - since))} FPS`)
+        frames = 0
+        since = now
+    }
+
     let model: Model | undefined
     let width = 0
     let height = 0
@@ -167,8 +187,19 @@ async function createHud(resources: ResourcesUI) {
         arrow.style('top', `${height - ARROW / 2}px`)
     }
 
-    function update({ model: shown, top }: Frame) {
+    // Lit, the label takes the color of the outline of the model, with black text.
+    let lit = false
+    function setLit(next: boolean) {
+        lit = next
+        box.style('backgroundColor', lit ? LIT : '#000000')
+        arrow.style('backgroundColor', lit ? LIT : '#000000')
+        text.style('color', lit ? '#000000' : '#FFFFFF')
+    }
+
+    function update({ model: shown, top, lit: next }: Frame) {
+        count()
         if (shown !== model) setModel(shown)
+        if (next !== lit) setLit(next)
         box.style('display', top ? 'unset' : 'none')
         if (top) {
             // Centered over the top of the model, with the point of the arrow a little above it.
