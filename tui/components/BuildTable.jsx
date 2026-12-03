@@ -35,10 +35,16 @@ const CHROME = 2 + LIST_CHROME + 2
 // The last command of a build that ran "uno <name>", like build.
 export const commandOf = (build, name) => build.commands?.findLast((command) => command.args[0] === name)
 
+// The result of a build, once built: the one of its command, or, for one of the history, of its manifest.
+export function resultOf(build) {
+    if (build.result) return build.result
+    const built = commandOf(build, "build")
+    return built?.gotResult ? built.result : null
+}
+
 // The file a build made, once built: the .ipa, the .aab, the .apk, the .app or the site.
 export function builtFile(build) {
-    const built = commandOf(build, "build")
-    const data = built?.gotResult ? built.result : null
+    const data = resultOf(build)
     return data && (data.ipa ?? data.aab ?? data.apk ?? data.app ?? data.dir)
 }
 
@@ -68,10 +74,10 @@ export function shownPath(dir, file) {
 // colour, its version and its build number, and its second row, which is the file it made, with its
 // size, the step it is on, why it failed, or the step it was on when cancelled.
 function rowOf(build, dir, onAccount) {
-    const built = commandOf(build, "build")
     const last = build.commands?.at(-1)
-    const data = built?.gotResult ? built.result : null
+    const data = resultOf(build)
     const file = builtFile(build)
+    const error = last?.error ?? build.error
     const step = { text: last?.step ?? "", color: theme.text.secondary }
     const status = (() => {
         switch (build.status) {
@@ -97,9 +103,9 @@ function rowOf(build, dir, onAccount) {
                     status: "Failed",
                     color: theme.status.danger,
                     second: {
-                        text: last?.error?.message ?? last?.failure ?? "",
+                        text: error?.message ?? last?.failure ?? "",
                         color: theme.status.danger,
-                        link: placeLink(errorPlace(last?.error), onAccount),
+                        link: placeLink(errorPlace(error), onAccount),
                     },
                 }
             default:
@@ -132,7 +138,7 @@ function rowOf(build, dir, onAccount) {
     }
 }
 
-// The builds of the session, newest first, like a table (see JobList): STATUS, PLATFORM, TYPE,
+// The builds, newest first, those of the history of the project and those of the session, like a table (see JobList): STATUS, PLATFORM, TYPE,
 // VERSION and BUILD, and + Build under it, with how many there are. The first row of a build has its
 // mark and its status on the left, and on the right its platform, its type, its version and its
 // build number; the second, the file it made, relative to the project, as a link that shows it (see
@@ -140,8 +146,8 @@ function rowOf(build, dir, onAccount) {
 // cancelled, and on its right Log, and Cancel while it builds (see actionsOf). With none yet, it says
 // how to make one. It takes no more rows than its builds do, with + Build right under it, and
 // scrolls once they do not fit. + Build waits while one builds. What goes to the stores is in the tab of Submit (see SubmitTable).
-// builds: the targets of the builder (see Runner), oldest first, with the type that buildTarget
-// gives them. onCancel(key): cancels a build. onLogs(id): opens the panel of the session on a
+// builds: oldest first, the ones of the history, which have no log, and the targets of the builder
+// (see Runner), with the type that buildTarget gives them. onCancel(key): cancels a build. onLogs(id): opens the panel of the session on a
 // command. onNew: opens the dialog of + Build. inert: no focus, keys nor clicks.
 export function BuildTable({ builds, dir, selected, onSelect, building, onCancel, onLogs, onNew, onAccount, inert = false }) {
     const ref = useRef(null)
@@ -175,8 +181,8 @@ export function BuildTable({ builds, dir, selected, onSelect, building, onCancel
     )
 }
 
-// The actions of a build: Log, which opens its last command in the panel of the session, and Cancel
-// while it builds, a danger button like Remove. reveal: the link of the file it made, once built (see PathLink).
+// The actions of a build: Log, which opens its last command in the panel of the session, for one of
+// the session, since the logs are not kept, and Cancel while it builds, a danger button like Remove. reveal: the link of the file it made, once built (see PathLink).
 function actionsOf(build, { onCancel, onLogs }) {
     const last = build.commands?.at(-1)
     const log = last && { label: "Log", onPress: () => onLogs(last.id) }

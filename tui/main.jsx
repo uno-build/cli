@@ -24,6 +24,7 @@ import { P12_PASSWORD_ARG, asFlags as buildFlags } from '../commands/build/ios/a
 import { ARGS as CREATE_ARGS } from '../commands/create/args.mjs'
 import { apiKeyOptions, profileCertificateOptions } from '../commands/credentials/args.mjs'
 import { ARGS as RUN_ARGS, findDevice, setDevices } from '../commands/run/args.mjs'
+import { listBuilds } from '../lib/builds.js'
 import { Button } from './components/Button.jsx'
 import { CredentialsTab } from './components/CredentialsTab.jsx'
 import { BuildTable, builtFile } from './components/BuildTable.jsx'
@@ -149,14 +150,37 @@ const DISTRIBUTION_NAMES = {
     'app-store': 'App Store',
     enterprise: 'Enterprise',
 }
-function buildDetail({ platform, target, configuration, distribution, format }) {
+function buildDetail({ platform, target, configuration, distribution, signing, format }) {
     if (platform === 'ios') {
         const debug = configuration === 'debug' ? ', debug' : ''
         if (target === 'simulator') return `Simulator${debug}`
+        // Built unsigned on the command line, for no distribution yet.
+        if (signing === 'unsigned') return `Unsigned${debug}`
         return `${DISTRIBUTION_NAMES[distribution]}${debug}`
     }
     if (platform === 'android') return format.toUpperCase()
     return 'Site'
+}
+
+// A build of the history of the project (see lib/builds.js), as a row of the table of the builds, like
+// the targets of the builder: built or failed, with its manifest as its result, and its error, but
+// without commands, whose logs the TUI does not keep.
+function historyBuild(manifest) {
+    return {
+        key: `history:${manifest.id}`,
+        id: manifest.id,
+        status: manifest.status === 'built' ? 'exited' : 'failed',
+        label: PLATFORM_NAMES[manifest.platform] ?? manifest.platform,
+        type: buildDetail(manifest),
+        ...(manifest.status === 'built' ? { result: manifest } : { error: manifest.error }),
+    }
+}
+
+// The id of the build of the history that a build of the session made: in its result, or in its
+// error when it failed and stayed.
+function historyId(build) {
+    const last = build.commands?.findLast((command) => command.args[0] === 'build')
+    return last?.result?.id ?? last?.error?.id
 }
 
 // The passwords the TUI asks go in the environment of the build, not in its flags, so that they
@@ -1029,9 +1053,18 @@ function ProjectScreen({
     // That of uno.config.json, or the folder for a project without one, created before.
     const name = useMemo(() => projectName(dir) ?? basename(dir), [dir])
     const targets = useTargets(runner)
-    const builds = useTargets(builder)
+    const sessionBuilds = useTargets(builder)
     const submits = useTargets(submitter)
     const [tab, setTab] = useState('run')
+    // The builds of the history, read again on the tab of the builds and when one of the session
+    // ends, which has its own row instead, with its log; then the ones of the session, oldest first.
+    const ended = sessionBuilds.filter((build) => build.status !== 'running').length
+    const history = useMemo(() => (tab === 'build' ? listBuilds(dir) : []), [dir, tab, ended])
+    const builds = useMemo(() => {
+        const made = new Set(sessionBuilds.map(historyId).filter(Boolean))
+        const past = history.filter((manifest) => !made.has(manifest.id)).reverse().map(historyBuild)
+        return [...past, ...sessionBuilds]
+    }, [history, sessionBuilds])
     const [selected, setSelected] = useState(null)
     const [selectedBuild, setSelectedBuild] = useState(null)
     // The platform of the tab of submit, iOS or Android.
@@ -1193,7 +1226,7 @@ function ProjectScreen({
                 ) : (
                     <SubmitTable
                         dir={dir}
-                        builds={builds}
+                        builds={sessionBuilds}
                         submits={submits}
                         platform={submitPlatform}
                         onPlatform={setSubmitPlatform}
