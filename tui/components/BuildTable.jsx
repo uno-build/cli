@@ -2,7 +2,7 @@ import { statSync } from "node:fs"
 import { relative } from "node:path"
 import { useRef } from "react"
 import { Box, Text, useBoxMetrics } from "ink"
-import { formatBytes } from "../events.js"
+import { dateText, formatBytes } from "../events.js"
 import { errorPlace } from "../places.js"
 import { theme } from "../theme.js"
 import { Button } from "./Button.jsx"
@@ -14,21 +14,22 @@ import { canReveal, reveal } from "../reveal.js"
 import { JobList, LIST_CHROME, ROWS } from "./JobList.jsx"
 
 // The columns of a build, on its first row, each with its width, which takes 2 for the space
-// between it and the next: the status on the left, and the rest on the right, the version and the
-// build number each in its own, as in Submit, the build number last, aligned to its right. The type
-// takes from 14 to 28, which fits the longest of buildDetail; with less room, the table leaves out
-// their build number, and then their version.
+// between it and the next: the status on the left, and the rest on the right, when it started, the
+// version and the build number each in its own, as in Submit, the build number last, aligned to its
+// right. The type takes from 14 to 28, which fits the longest of buildDetail; with less room, the
+// table leaves out their build number, then their version, and then when they started.
 const COLUMNS = [
     { name: "status", title: "STATUS", width: 15 },
     { name: "platform", title: "PLATFORM", width: 14 },
     { name: "type", title: "TYPE", min: 14, max: 28 },
+    { name: "created", title: "CREATED", width: 16 },
     { name: "version", title: "VERSION", width: 12 },
     { name: "build", title: "BUILD", width: 9, right: true },
 ]
-const DROPS = ["build", "version"]
+const DROPS = ["build", "version", "created"]
 // The actions of a build, on the right of its second row, in the order of Tab, after the link of
 // its file, which is on the left of it (see actionsOf).
-const ACTIONS = ["reveal", "cancel", "log"]
+const ACTIONS = ["reveal", "cancel", "delete"]
 // What the table takes besides its list: its padding, and + Build, with a blank row over it.
 const CHROME = 2 + LIST_CHROME + 2
 
@@ -78,6 +79,8 @@ function rowOf(build, dir, onAccount) {
     const data = resultOf(build)
     const file = builtFile(build)
     const error = last?.error ?? build.error
+    // When it started: in its manifest, or, for one of the session, when its target did.
+    const created = data?.created ?? build.created ?? build.started
     const step = { text: last?.step ?? "", color: theme.text.secondary }
     const status = (() => {
         switch (build.status) {
@@ -123,6 +126,7 @@ function rowOf(build, dir, onAccount) {
             status: status.status,
             platform: build.label,
             type: build.type ?? build.detail,
+            created: created ? dateText(created) : "—",
             version: data?.version ?? "—",
             build: data?.buildNumber ?? "—",
         },
@@ -130,6 +134,7 @@ function rowOf(build, dir, onAccount) {
             status: status.color,
             platform: theme.text.primary,
             type: theme.text.secondary,
+            created: theme.text.secondary,
             version: theme.text.secondary,
             build: theme.text.secondary,
         },
@@ -138,18 +143,20 @@ function rowOf(build, dir, onAccount) {
     }
 }
 
-// The builds, newest first, those of the history of the project and those of the session, like a table (see JobList): STATUS, PLATFORM, TYPE,
-// VERSION and BUILD, and + Build under it, with how many there are. The first row of a build has its
-// mark and its status on the left, and on the right its platform, its type, its version and its
-// build number; the second, the file it made, relative to the project, as a link that shows it (see
-// PathLink), with its size, or the step it is on, why it failed, in red, or the step it was on when
-// cancelled, and on its right Log, and Cancel while it builds (see actionsOf). With none yet, it says
-// how to make one. It takes no more rows than its builds do, with + Build right under it, and
-// scrolls once they do not fit. + Build waits while one builds. What goes to the stores is in the tab of Submit (see SubmitTable).
-// builds: oldest first, the ones of the history, which have no log, and the targets of the builder
-// (see Runner), with the type that buildTarget gives them. onCancel(key): cancels a build. onLogs(id): opens the panel of the session on a
-// command. onNew: opens the dialog of + Build. inert: no focus, keys nor clicks.
-export function BuildTable({ builds, dir, selected, onSelect, building, onCancel, onLogs, onNew, onAccount, inert = false }) {
+// The builds, newest first, those of the history of the project and those of the session, like a
+// table (see JobList): STATUS, PLATFORM, TYPE, CREATED, VERSION and BUILD, and + Build under it, with
+// how many there are. The first row of a build has its mark and its status on the left, and on the
+// right its platform, its type, when it started, its version and its build number; the second, the
+// file it made, relative to the project, as a link that shows it (see PathLink), with its size, or
+// the step it is on, why it failed, in red, or the step it was on when cancelled, and on its right
+// Delete, or Cancel while it builds (see actionsOf). With none yet, it says how to make one. It
+// takes no more rows than its builds do, with + Build right under it, and scrolls once they do not
+// fit. + Build waits while one builds. What goes to the stores is in the tab of Submit (see
+// SubmitTable).
+// builds: oldest first, the ones of the history and the targets of the builder (see Runner), with
+// the type that buildTarget gives them. onCancel(key): cancels a build. onDelete(build): deletes
+// one, without asking. onNew: opens the dialog of + Build. inert: no focus, keys nor clicks.
+export function BuildTable({ builds, dir, selected, onSelect, building, onCancel, onDelete, onNew, onAccount, inert = false }) {
     const ref = useRef(null)
     const { width, height } = useBoxMetrics(ref)
     const newest = [...builds].reverse()
@@ -165,7 +172,7 @@ export function BuildTable({ builds, dir, selected, onSelect, building, onCancel
                 drops={DROPS}
                 rowOf={(build) => rowOf(build, dir, onAccount)}
                 actions={ACTIONS}
-                actionsOf={(build) => actionsOf(build, { onCancel, onLogs })}
+                actionsOf={(build) => actionsOf(build, { onCancel, onDelete })}
                 empty={<NothingBuilt onNew={building ? undefined : onNew} inert={inert} />}
                 width={Math.max(0, width - 4)}
                 fits={Math.max(1, Math.floor((height - CHROME + 1) / ROWS))}
@@ -181,20 +188,23 @@ export function BuildTable({ builds, dir, selected, onSelect, building, onCancel
     )
 }
 
-// The actions of a build: Log, which opens its last command in the panel of the session, for one of
-// the session, since the logs are not kept, and Cancel while it builds, a danger button like Remove. reveal: the link of the file it made, once built (see PathLink).
-function actionsOf(build, { onCancel, onLogs }) {
-    const last = build.commands?.at(-1)
-    const log = last && { label: "Log", onPress: () => onLogs(last.id) }
+// The actions of a build: Cancel while it builds, and else Delete, which deletes it, both danger
+// buttons like Remove. reveal: the link of the file it made, once built (see PathLink).
+function actionsOf(build, { onCancel, onDelete }) {
     switch (build.status) {
         case "running":
-            return { cancel: { label: "Cancel", variant: "danger", onPress: () => onCancel(build.key) }, log }
+            return { cancel: { label: "Cancel", variant: "danger", onPress: () => onCancel(build.key) } }
+        case "stopping":
+            return {}
         case "exited": {
             const file = builtFile(build)
-            return { reveal: file && canReveal() && { onPress: () => reveal(file) }, log }
+            return {
+                reveal: file && canReveal() && { onPress: () => reveal(file) },
+                delete: { label: "Delete", variant: "danger", onPress: () => onDelete(build) },
+            }
         }
         default:
-            return { log }
+            return { delete: { label: "Delete", variant: "danger", onPress: () => onDelete(build) } }
     }
 }
 

@@ -32,6 +32,16 @@ export function timeText(time) {
     return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`
 }
 
+// A date as the tables show it, like when a build started or an upload to Apple: Nov 27, 10:00,
+// with the year when it is not this one.
+export function dateText(iso, { time = true } = {}) {
+    const date = new Date(iso)
+    const year = date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }
+    const day = date.toLocaleDateString("en", { month: "short", day: "numeric", ...year })
+    const pad = (value) => String(value).padStart(2, "0")
+    return time ? `${day}, ${pad(date.getHours())}:${pad(date.getMinutes())}` : day
+}
+
 export function formatBytes(size) {
     if (size < 1024) return `${size} B`
     const units = ["KB", "MB", "GB"]

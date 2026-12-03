@@ -235,10 +235,11 @@ export class Command extends EventEmitter {
 // Runs "uno <args>" to the end, in another process, so that the TUI does not freeze meanwhile, and
 // resolves with its result and the warnings it gave, as { data, warnings }; it rejects with an Error
 // of the message of its error event, with the event as its event. env: variables for it, like a
-// password, which never goes in the arguments. Its log is in the session.
-export function runUno(args, { env } = {}) {
+// password, which never goes in the arguments. cwd: the folder it runs in, that of the TUI by default.
+// Its log is in the session.
+export function runUno(args, { env, cwd } = {}) {
     return new Promise((resolve, reject) => {
-        const command = new Command({ args, env })
+        const command = new Command({ args, env, cwd })
         command.once("close", () => {
             if (command.gotResult) return resolve({ data: command.result, warnings: command.warnings })
             const message =
@@ -320,6 +321,12 @@ export class Runner extends EventEmitter {
         })
         command.once("close", () => this.#closed(target, command))
         command.start()
+    }
+
+    // Forgets a target that does not run, like a build that was deleted: it is no longer in targets.
+    forget(key) {
+        if (this.targets.get(key)?.command) return
+        if (this.targets.delete(key)) this.#changed()
     }
 
     stop(key) {

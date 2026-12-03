@@ -9,6 +9,7 @@ import { openBrowser } from '../../lib/browser.js'
 import { canReveal, reveal } from '../reveal.js'
 import { runUno } from '../runner.js'
 import { PLACES, errorPlace, storeKeyPlace } from '../places.js'
+import { dateText } from '../events.js'
 import { theme } from '../theme.js'
 import { builtFile, commandOf, placeLink, shownPath, sizeOf } from './BuildTable.jsx'
 import { Spinner } from './DeviceList.jsx'
@@ -236,15 +237,6 @@ function actionsOf(build, context) {
         key: submits && !hasKey && { label: keyLabel, onPress: () => onAccount(storeKeyPlace(build.store)) },
         log,
     }
-}
-
-// A date of Apple as the table shows it: Nov 27, 10:00, with the year when it is not this one.
-function dateText(iso, { time = true } = {}) {
-    const date = new Date(iso)
-    const year = date.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }
-    const day = date.toLocaleDateString('en', { month: 'short', day: 'numeric', ...year })
-    const pad = (value) => String(value).padStart(2, '0')
-    return time ? `${day}, ${pad(date.getHours())}:${pad(date.getMinutes())}` : day
 }
 
 // Where a build that App Store Connect has is, as the status of its row and the colour of its mark:

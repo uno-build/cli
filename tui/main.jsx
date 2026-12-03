@@ -1059,7 +1059,9 @@ function ProjectScreen({
     // The builds of the history, read again on the tab of the builds and when one of the session
     // ends, which has its own row instead, with its log; then the ones of the session, oldest first.
     const ended = sessionBuilds.filter((build) => build.status !== 'running').length
-    const history = useMemo(() => (tab === 'build' ? listBuilds(dir) : []), [dir, tab, ended])
+    // Changes when a build is deleted, which reads the history again.
+    const [deleted, setDeleted] = useState(0)
+    const history = useMemo(() => (tab === 'build' ? listBuilds(dir) : []), [dir, tab, ended, deleted])
     const builds = useMemo(() => {
         const made = new Set(sessionBuilds.map(historyId).filter(Boolean))
         const past = history.filter((manifest) => !made.has(manifest.id)).reverse().map(historyBuild)
@@ -1107,6 +1109,20 @@ function ProjectScreen({
         const build = buildTarget(answers)
         builder.start(build)
         setSelectedBuild(build.key)
+    }
+
+    // Deletes a build: its folder of the history, with uno builds, and its row. One of the
+    // session that left no folder, cancelled or failed before it built, is only its row.
+    const deleteBuild = (build) => {
+        const id = build.id ?? historyId(build)
+        const forget = () => {
+            if (builder.targets.has(build.key)) builder.forget(build.key)
+            setDeleted((count) => count + 1)
+        }
+        if (!id) return forget()
+        runUno(['builds', '--action', 'delete', '--id', id], { cwd: dir })
+            .catch(() => {})
+            .finally(forget)
     }
 
     // A build of the session that goes to a store, uploaded with uno submit, as a build to test that
@@ -1215,7 +1231,7 @@ function ProjectScreen({
                         onSelect={setSelectedBuild}
                         building={building}
                         onCancel={(key) => builder.stop(key)}
-                        onLogs={onLogs}
+                        onDelete={deleteBuild}
                         onAccount={onAccount}
                         onNew={() => {
                             askApple()
