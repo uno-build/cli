@@ -170,6 +170,22 @@ describe('uno build --platform web', () => {
                 [first.id, first.dir],
             ],
         )
+        assert.ok(builds.every((build) => !Number.isNaN(Date.parse(build.created))))
+
+        // uno builds lists them, and deletes one by its id, with its folder.
+        const listed = uno(['builds'], { cwd: root }).events.at(-1).data.builds
+        assert.deepEqual(listed.map((build) => build.id), [second.id, first.id])
+        const deleted = uno(['builds', '--action', 'delete', '--id', first.id], { cwd: root })
+        assert.equal(deleted.code, 0)
+        assert.deepEqual(deleted.events.at(-1).data, { id: first.id, folder: join(root, 'dist/builds', first.id) })
+        assert.ok(!existsSync(join(root, 'dist/builds', first.id)))
+        assert.deepEqual(listBuilds(root).map((build) => build.id), [second.id])
+        // Only a build of the history: not one that is not there, nor a path out of it.
+        for (const id of [first.id, '..', '../builds']) {
+            const missing = uno(['builds', '--action', 'delete', '--id', id], { cwd: root })
+            assert.equal(missing.events.at(-1).code, 'not_found', id)
+        }
+        assert.ok(existsSync(join(root, 'dist/builds', second.id)))
     })
 
     test('a build that fails before it builds leaves nothing in the history', () => {

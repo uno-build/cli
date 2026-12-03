@@ -211,12 +211,12 @@ describe('uno submit --action upload of Android', () => {
         const root = join(dir, 'aab-game')
         mkdirSync(join(root, 'platforms/android/app'), { recursive: true })
         // The history: the newest signed .aab, an older one, and a newer one that is unsigned.
-        const build = (id, date, signing, file) => {
+        const build = (id, created, signing, file) => {
             mkdirSync(join(root, 'dist/builds', id), { recursive: true })
             writeFileSync(join(root, 'dist/builds', id, file), `versionCode=${id.slice(-2)}`)
             writeFileSync(
                 join(root, 'dist/builds', id, 'build.json'),
-                JSON.stringify({ id, date, status: 'built', platform: 'android', format: 'aab', signing, aab: file }),
+                JSON.stringify({ id, created, status: 'built', platform: 'android', format: 'aab', signing, aab: file }),
             )
         }
         build('20261201-100000-android-09', '2026-12-01T10:00:00.000Z', 'keystore', 'my-game.aab')
