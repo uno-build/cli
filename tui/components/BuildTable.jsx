@@ -44,7 +44,7 @@ function columnsOf(rows) {
 
 // The actions of a build, on the right of its second row, in the order of Tab, after the link of
 // its file, which is on the left of it (see actionsOf).
-const ACTIONS = ["reveal", "cancel", "delete", "install"]
+const ACTIONS = ["reveal", "cancel", "install", "delete"]
 // What the table takes besides its list: its padding, and + Build, with a blank row over it.
 const CHROME = 2 + LIST_CHROME + 2
 
@@ -206,8 +206,8 @@ export function BuildTable({ builds, dir, selected, onSelect, building, onCancel
 }
 
 // The actions of a build: Cancel while it builds, and else Delete, which deletes it, both danger
-// buttons like Remove, and on its right Install & Run, for one that installs somewhere (see
-// installTarget), which asks where and runs it there. reveal: the link of the file it made, once
+// buttons like Remove, and on its left Run, for one that installs somewhere (see installTarget),
+// which asks where, installs it there and runs it. reveal: the link of the file it made, once
 // built (see PathLink).
 function actionsOf(build, { onCancel, onDelete, onInstall }) {
     switch (build.status) {
@@ -221,7 +221,7 @@ function actionsOf(build, { onCancel, onDelete, onInstall }) {
             return {
                 reveal: file && canReveal() && { onPress: () => reveal(file) },
                 delete: { label: "Delete", variant: "danger", onPress: () => onDelete(build) },
-                install: installs && { label: "Install & Run", variant: "tinted", onPress: () => onInstall(build) },
+                install: installs && { label: "Run", variant: "tinted", onPress: () => onInstall(build) },
             }
         }
         default:

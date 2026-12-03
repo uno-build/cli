@@ -130,8 +130,7 @@ function runTarget({ platform, device, team, build }) {
     }
 }
 
-// The question of where a build of the history installs and runs, Install & Run of the table of the
-// builds: the devices of its platform of the kinds it takes (see installTarget), looked for first.
+// The question of where a build of the history installs and runs, Run of the table of the builds: the devices of its platform of the kinds it takes (see installTarget), looked for first.
 function installArgs({ platform, kinds }) {
     return {
         device: {
@@ -1315,7 +1314,7 @@ function ProjectScreen({
             {dialog?.install && (
                 <QuestionsDialog
                     ARGS={dialog.ARGS}
-                    title="Install & Run"
+                    title="Run"
                     note={`uno run --build ${dialog.install.id ?? historyId(dialog.install)}`}
                     prepare={dialog.prepare}
                     onSubmit={({ device }) => install(dialog.install, device)}
