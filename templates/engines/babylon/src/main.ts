@@ -11,10 +11,11 @@ import { Color3, Color4 } from '@babylonjs/core/Maths/math.color.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import '@babylonjs/loaders/glTF/2.0/index.js'
+import type { Model } from './game'
 import * as UI from './ui'
 
-// Renders the fox from assets, and the Load Dancer button of the UI loads a dancer from the network
-// next to it.
+// Renders the fox from assets, or a dancer from the network, one at a time: the button of the UI
+// switches between them.
 // Fox: a Khronos glTF sample asset. Model by PixelMannen (CC0), rigging and animation by tomkranis,
 // and glTF conversion by @AsoboStudio and @scurest (both CC BY 4.0), credited in
 // assets/fox.LICENSE.md.
@@ -52,68 +53,81 @@ async function load(url: string) {
         pluginExtension: '.glb',
     })
 }
-const fox = await load('assets/fox.glb')
 
-// Scales a model to fit a unit cube and centers it at x.
-function place(model: AbstractMesh, x: number) {
-    model.scaling.setAll(1)
-    model.position.setAll(0)
+// Scales a model to fit a unit cube and centers it.
+function place(model: AbstractMesh) {
     const { min, max } = model.getHierarchyBoundingVectors()
     const size = max.subtract(min)
     const scale = 1.5 / Math.max(size.x, size.y, size.z)
     model.scaling.setAll(scale)
     model.position = min.add(max).scaleInPlace(-scale / 2)
-    model.position.x += x
 }
-fox.addAllToScene()
-const fox_model = fox.meshes[0]!
-place(fox_model, 0)
-
-// The loader starts the first animation of each model, so every other one is stopped.
-function play(container: AssetContainer, name: string) {
-    container.animationGroups.forEach((group) =>
-        group.name === name ? group.start(true) : group.stop(),
-    )
-}
-play(fox, 'Walk')
 
 // Michelle is a Mixamo character that three.js hosts for its examples. It is not licensed for
 // redistribution, so the game only loads it from there: replace it with a model of your own before
 // shipping.
 const DANCER_URL =
     'https://raw.githubusercontent.com/mrdoob/three.js/r187/examples/models/gltf/Michelle.glb'
-let dancer: Promise<void> | undefined
-function loadDancer() {
-    dancer ??= load(DANCER_URL).then(
-        (container) => {
-            container.addAllToScene()
-            place(fox_model, -0.9)
-            place(container.meshes[0]!, 0.9)
-            play(container, 'SambaDance')
-            console.log('[babylon] rendering fox.glb and Michelle.glb')
-        },
-        (error) => {
-            // So that it can be tried again.
-            dancer = undefined
-            throw error
-        },
-    )
-    return dancer
+// Where each model is and the animation it plays.
+const MODELS = {
+    fox: { url: 'assets/fox.glb', animation: 'Walk' },
+    dancer: { url: DANCER_URL, animation: 'SambaDance' },
 }
+
+type Loaded = { container: AssetContainer; root: AbstractMesh; animation: string }
+async function loadModel(model: Model): Promise<Loaded> {
+    const { url, animation } = MODELS[model]
+    const container = await load(url)
+    const root = container.meshes[0]!
+    // Measured in the scene, where its bounds are computed.
+    container.addAllToScene()
+    place(root)
+    container.removeAllFromScene()
+    return { container, root, animation }
+}
+
+// Each model is loaded once, and again only when it failed.
+const loaded: Partial<Record<Model, Promise<Loaded>>> = {}
+let shown: Loaded | undefined
+async function show(model: Model) {
+    loaded[model] ??= loadModel(model).catch((error) => {
+        delete loaded[model]
+        throw error
+    })
+    const next = await loaded[model]
+    shown?.container.animationGroups.forEach((group) => group.stop())
+    shown?.container.removeAllFromScene()
+    next.container.addAllToScene()
+    // The loader starts the first animation, so every other one is stopped.
+    next.container.animationGroups.forEach((group) =>
+        group.name === next.animation ? group.start(true) : group.stop(),
+    )
+    shown = next
+    console.log(`[babylon] rendering the ${model}`)
+}
+await show('fox')
+
+// The animations play with the time of the scene, which stops while paused.
+let paused = false
+function setPaused(value: boolean) {
+    paused = value
+    scene.animationTimeScale = paused ? 0 : 1
+}
+
 // The UI draws with the device and the context of Babylon.
 await UI.init({
     canvas,
     context: canvas.getContext('webgpu')!,
     device: engine._device,
-    loadDancer,
+    show,
+    setPaused,
 })
 
 engine.runRenderLoop(() => {
     const delta = engine.getDeltaTime() / 1000
-    fox_model.rotate(Axis.Y, delta * 0.5)
+    if (!paused) shown?.root.rotate(Axis.Y, delta * 0.5)
     scene.render()
     // Submits the scene, which Babylon does at the end of the frame, so that the UI draws over it.
     engine.flushFramebuffer()
     UI.update()
 })
-console.log('[babylon] rendering fox.glb')
