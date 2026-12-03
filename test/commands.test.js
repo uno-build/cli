@@ -135,6 +135,8 @@ describe('uno bundle', () => {
 describe('uno build --platform web', () => {
     test('bundles and copies the site into a folder of its own of the history, whose site is its result', () => {
         const root = project('site', 'console.log(1)\n')
+        const config = JSON.parse(readFileSync(join(root, 'uno.config.json'), 'utf8'))
+        writeFileSync(join(root, 'uno.config.json'), JSON.stringify({ ...config, version: '1.2.3' }))
         mkdirSync(join(root, 'platforms/web'), { recursive: true })
         writeFileSync(join(root, 'platforms/web/index.html'), '<script src="web.js"></script>')
         const { code, events } = uno(['build', '--platform', 'web'], { cwd: root })
@@ -146,7 +148,7 @@ describe('uno build --platform web', () => {
         const { data } = events.at(-1)
         assert.match(data.id, /^\d{8}-\d{6}-web(-\d+)?$/)
         const folder = join(root, 'dist/builds', data.id)
-        assert.deepEqual(data, { id: data.id, platform: 'web', dir: join(folder, 'site') })
+        assert.deepEqual(data, { id: data.id, platform: 'web', dir: join(folder, 'site'), version: '1.2.3' })
         assert.ok(existsSync(join(folder, 'site/index.html')))
         assert.ok(existsSync(join(folder, 'site/web.js')))
         const manifest = JSON.parse(readFileSync(join(folder, 'build.json'), 'utf8'))

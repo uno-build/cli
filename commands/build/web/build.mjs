@@ -1,7 +1,8 @@
 // Builds the app for the web into a folder of its own of the history of the builds, <dist>/builds/<id>
 // (see lib/builds.js), as site/: the page of platforms/web, the assets and the web bundle, in the
 // folders the page and the code load them from, so that the folder is the whole site to serve.
-// "uno build --platform web" runs it. Its result is { id, platform, dir }, dir being the site.
+// "uno build --platform web" runs it. Its result is { id, platform, dir, version }, dir being the
+// site and version the one of uno.config.json, when it has one; a site has no build number.
 //
 // The bundle goes first, with the options of bundles.web in uno.config.json, so that the build is
 // always of the code as it is. Its source map stays in <dist>/bundle, out of the site.
@@ -88,7 +89,11 @@ async function main() {
         await step(`Copying the site into ${path.relative(cwd, site_dir)}`, () =>
             copySite(uno_config, bundle_path, site_dir),
         )
-        return { platform: 'web', dir: site_dir }
+        return {
+            platform: 'web',
+            dir: site_dir,
+            ...(typeof uno_config.version === 'string' ? { version: uno_config.version } : {}),
+        }
     })
 }
 
