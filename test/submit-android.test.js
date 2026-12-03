@@ -207,17 +207,27 @@ describe('uno submit --action upload of Android', () => {
         assert.equal(uploaded.data.serviceAccount, 'second@my-game-123.iam.gserviceaccount.com')
     })
 
-    test('the .aab is the one uno build makes of the project of the folder, and the package its applicationId', () => {
+    test('the .aab is the newest signed one of the history of the project of the folder, and the package its applicationId', () => {
         const root = join(dir, 'aab-game')
         mkdirSync(join(root, 'platforms/android/app'), { recursive: true })
-        mkdirSync(join(root, 'dist/build/android'), { recursive: true })
+        // The history: the newest signed .aab, an older one, and a newer one that is unsigned.
+        const build = (id, date, signing, file) => {
+            mkdirSync(join(root, 'dist/builds', id), { recursive: true })
+            writeFileSync(join(root, 'dist/builds', id, file), `versionCode=${id.slice(-2)}`)
+            writeFileSync(
+                join(root, 'dist/builds', id, 'build.json'),
+                JSON.stringify({ id, date, status: 'built', platform: 'android', format: 'aab', signing, aab: file }),
+            )
+        }
+        build('20261201-100000-android-09', '2026-12-01T10:00:00.000Z', 'keystore', 'my-game.aab')
+        build('20261202-100000-android-10', '2026-12-02T10:00:00.000Z', 'keystore', 'my-game.aab')
+        build('20261203-100000-android-11', '2026-12-03T10:00:00.000Z', 'unsigned', 'my-game-unsigned.aab')
         writeFileSync(join(root, 'uno.config.json'), JSON.stringify({ dist: 'dist/' }))
         writeFileSync(join(root, 'platforms/android/settings.gradle'), "rootProject.name = 'my-game'\n")
         writeFileSync(
             join(root, 'platforms/android/app/build.gradle'),
             "android {\n    defaultConfig {\n        applicationId = 'com.example.game'\n    }\n}\n",
         )
-        writeFileSync(join(root, 'dist/build/android/my-game.aab'), 'versionCode=10')
         const result = spawnSync(process.execPath, [UNO, 'submit', '--platform', 'android'], {
             cwd: root,
             encoding: 'utf8',
@@ -231,7 +241,7 @@ describe('uno submit --action upload of Android', () => {
         })
         const last = JSON.parse(result.stdout.trim().split('\n').at(-1))
         assert.equal(last.type, 'result', result.stdout)
-        assert.equal(last.data.aab, join(root, 'dist/build/android/my-game.aab'))
+        assert.equal(last.data.aab, join(root, 'dist/builds/20261202-100000-android-10/my-game.aab'))
         assert.equal(last.data.versionCode, '10')
     })
 })

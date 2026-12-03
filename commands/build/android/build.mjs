@@ -1,6 +1,7 @@
-// Builds the app for Android with Gradle, from the project of platforms/android, into <dist>/build/android: a debug APK
-// for the emulator and devices, with arm64-v8a, armeabi-v7a and x86_64. "uno build --platform android" runs it. Its result is
-// { platform, apk | aab, variant, format, signing, keystore, abi, version, buildNumber, log }.
+// Builds the app for Android with Gradle, from the project of platforms/android, into a folder of its own of the history
+// of the builds, <dist>/builds/<id> (see lib/builds.js): a debug APK for the emulator and devices, with arm64-v8a,
+// armeabi-v7a and x86_64. "uno build --platform android" runs it. Its result is
+// { id, platform, apk | aab, variant, format, signing, keystore, abi, version, buildNumber, log }.
 //
 // The app has the version and the build number of uno.config.json, its version and build, as versionName and
 // versionCode, which app/build.gradle reads; --build-number gives another build number, which Gradle gets as
@@ -11,11 +12,11 @@
 // key kept for the project, which uno credentials makes; without either, it fails before the build. With --unsigned, it
 // stays unsigned, as Gradle makes it: <project>-unsigned.apk or <project>-unsigned.aab, which installs nowhere until it
 // is signed. The debug one is <project>-debug.apk. So the name only says what is not the signed release, the one that
-// ships, and each kind of build has its own: one replaces the earlier build of its kind only.
+// ships, out of its folder too.
 //
-// With --abi, for uno run, the APK goes into <dist>/run/android instead, with the native libraries of that ABI only, the
-// one of the device where it runs: half the size, and quicker to install. So the one of <dist>/build/android is always
-// one for every device.
+// With --abi, for uno run, the APK goes into <dist>/run/android instead, out of the history, replacing the earlier one
+// of its kind, with the native libraries of that ABI only, the one of the device where it runs: half the size, and
+// quicker to install. So the builds of the history are always for every device.
 //
 // It bundles the code and downloads the runtime first, the AAR build.uno:runtime in a Maven repository of the cache
 // of ~/.uno/runtime, which the Gradle project takes from there, and then runs the Gradle wrapper of the project, whose
@@ -34,6 +35,7 @@ import process from 'node:process'
 import { spawn } from 'node:child_process'
 import { parseArgs } from 'node:util'
 import { buildNumberOf, checkBuildNumber } from '../../../lib/build-number.js'
+import { recordBuild } from '../../../lib/builds.js'
 import { projectId } from '../../../lib/credentials.js'
 import { CommandError, emit, fail, run, step } from '../../../lib/output.js'
 import { loadUnoConfig } from '../../bundle/config.mjs'
@@ -188,8 +190,24 @@ async function main() {
         })
     }
     const sdk = androidSdk()
-    const build_dir = path.join(cwd, uno_config.dist, options.abi ? 'run/android' : 'build/android')
-    await mkdir(build_dir, { recursive: true })
+    const what = {
+        variant: options.release ? 'release' : 'debug',
+        format: options.format,
+        signing: !options.release ? 'debug' : options.unsigned ? 'unsigned' : 'keystore',
+    }
+    // A build of uno run replaces the one of its kind; one of uno build goes into the history.
+    if (options.abi) {
+        const build_dir = path.join(cwd, uno_config.dist, 'run/android')
+        await mkdir(build_dir, { recursive: true })
+        return build(uno_config, options, sdk, build_number, build_dir)
+    }
+    return recordBuild(cwd, uno_config.dist, 'android', what, (build_dir) =>
+        build(uno_config, options, sdk, build_number, build_dir),
+    )
+}
+
+// Builds into build_dir and resolves to the result.
+async function build(uno_config, options, sdk, build_number, build_dir) {
     // The key first, so that a missing or wrong one fails before the build.
     const key =
         options.release && !options.unsigned
@@ -223,9 +241,8 @@ async function main() {
 
     // The build goes out of the folder of Gradle, which names it after the project and the variant,
     // as <project>-release-unsigned.apk, or <project>-release.aab even unsigned. Its name here is the
-    // project, and -debug or -unsigned when it is one (see above). It replaces the one of an earlier
-    // build of its kind, and its .idsig; any other file of the folder stays as it is, like the build
-    // of another kind, or one renamed to keep it.
+    // project, and -debug or -unsigned when it is one (see above). In the folder of uno run, it
+    // replaces the one of an earlier build of its kind, and its .idsig.
     const outputs_dir = aab
         ? path.join(PROJECT_DIR, 'app/build/outputs/bundle', variant)
         : path.join(PROJECT_DIR, 'app/build/outputs/apk', variant)

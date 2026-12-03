@@ -3,10 +3,11 @@
 import { after, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { listBuilds } from '../lib/builds.js'
 const UNO = join(import.meta.dirname, '../bin/uno.js')
 
 // Its real path, as process.cwd() of the commands has it: /var of macOS is a link to /private/var.
@@ -132,7 +133,7 @@ describe('uno bundle', () => {
 })
 
 describe('uno build --platform web', () => {
-    test('bundles and copies the site, whose folder is its result', () => {
+    test('bundles and copies the site into a folder of its own of the history, whose site is its result', () => {
         const root = project('site', 'console.log(1)\n')
         mkdirSync(join(root, 'platforms/web'), { recursive: true })
         writeFileSync(join(root, 'platforms/web/index.html'), '<script src="web.js"></script>')
@@ -142,12 +143,43 @@ describe('uno build --platform web', () => {
             events.filter((event) => event.type === 'step' && event.status === 'done').length,
             2,
         )
-        assert.deepEqual(events.at(-1), {
-            type: 'result',
-            data: { platform: 'web', dir: join(root, 'dist/build/web') },
-        })
-        assert.ok(existsSync(join(root, 'dist/build/web/index.html')))
-        assert.ok(existsSync(join(root, 'dist/build/web/web.js')))
+        const { data } = events.at(-1)
+        assert.match(data.id, /^\d{8}-\d{6}-web(-\d+)?$/)
+        const folder = join(root, 'dist/builds', data.id)
+        assert.deepEqual(data, { id: data.id, platform: 'web', dir: join(folder, 'site') })
+        assert.ok(existsSync(join(folder, 'site/index.html')))
+        assert.ok(existsSync(join(folder, 'site/web.js')))
+        const manifest = JSON.parse(readFileSync(join(folder, 'build.json'), 'utf8'))
+        assert.equal(manifest.status, 'built')
+        assert.equal(manifest.dir, 'site')
+    })
+
+    test('a build does not replace an earlier one: the history has both, newest first', () => {
+        const root = project('history', 'console.log(1)\n')
+        mkdirSync(join(root, 'platforms/web'), { recursive: true })
+        writeFileSync(join(root, 'platforms/web/index.html'), '<script src="web.js"></script>')
+        const first = uno(['build', '--platform', 'web'], { cwd: root }).events.at(-1).data
+        const second = uno(['build', '--platform', 'web'], { cwd: root }).events.at(-1).data
+        assert.notEqual(first.id, second.id)
+        assert.ok(existsSync(first.dir))
+        const builds = listBuilds(root)
+        assert.deepEqual(
+            builds.map((build) => [build.id, build.dir]),
+            [
+                [second.id, second.dir],
+                [first.id, first.dir],
+            ],
+        )
+    })
+
+    test('a build that fails before it builds leaves nothing in the history', () => {
+        const root = project('broken', 'this is not javascript (\n')
+        mkdirSync(join(root, 'platforms/web'), { recursive: true })
+        writeFileSync(join(root, 'platforms/web/index.html'), '<script src="web.js"></script>')
+        const { code } = uno(['build', '--platform', 'web'], { cwd: root })
+        assert.notEqual(code, 0)
+        assert.deepEqual(listBuilds(root), [])
+        assert.ok(!existsSync(join(root, 'dist/builds')) || readdirSync(join(root, 'dist/builds')).length === 0)
     })
 
     test('an unsigned iOS build is for no distribution yet: one given does not apply', () => {

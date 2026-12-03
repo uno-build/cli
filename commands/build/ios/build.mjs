@@ -1,19 +1,20 @@
 // Builds the app for the iOS simulator or a device with xcodebuild, from the Xcode project of
-// platforms/ios, App.xcodeproj, into <dist>/build/ios, in the configuration of
-// --configuration, Release by default or Debug. "uno build --platform ios" and "uno run --platform ios" run it. Its result
-// is { platform, target, configuration, distribution, ipa | app, profile, dsyms, log }.
+// platforms/ios, App.xcodeproj, into a folder of its own of the history of the builds, <dist>/builds/<id>
+// (see lib/builds.js), in the configuration of --configuration, Release by default or Debug. "uno build --platform
+// ios" and "uno run --platform ios" run it. Its result is { id, platform, target, configuration, distribution,
+// signing, ipa | app, profile, dsyms, log }.
 //
-// Each kind of build has a name of its own there, the one of the app, <App>, as Xcode names it after the project, and
-// what it is when it is not the one of the App Store: -ad-hoc, -app-development or -enterprise, its distribution, -unsigned,
-// or -simulator, and -debug for the Debug configuration. Like <App>.ipa, <App>-ad-hoc.ipa or <App>-unsigned.app. A
-// device build to install or upload is its .ipa, <name>.ipa, without the app next to it, which the .ipa has, as
-// Payload/<App>.app, with the name Xcode gives it; an unsigned one, or one for the simulator, is its app, <name>.app.
-// Its dSYMs have that name too, <name>.app.dSYM and <name>.uno.dSYM, the one of the framework, and one replaces the
-// earlier build of its kind only.
+// The build has the name of the app, <App>, as Xcode names it after the project, and what it is when it is not the
+// one of the App Store: -ad-hoc, -app-development or -enterprise, its distribution, -unsigned, or -simulator, and
+// -debug for the Debug configuration. Like <App>.ipa, <App>-ad-hoc.ipa or <App>-unsigned.app, so that it says what
+// it is out of its folder too. A device build to install or upload is its .ipa, <name>.ipa, without the app next to
+// it, which the .ipa has, as Payload/<App>.app, with the name Xcode gives it; an unsigned one, or one for the
+// simulator, is its app, <name>.app. Its dSYMs have that name too, <name>.app.dSYM and <name>.uno.dSYM, the one of
+// the framework, and stay with it, so that the crashes of any build of the history symbolicate.
 //
-// With --device, for uno run, the app goes into <dist>/run/ios/device, or <dist>/run/ios/simulator, instead: Xcode
-// builds it for that device or simulator only, a device build with the images of its model, which the App Store does
-// not take. So the ones of <dist>/build/ios are always the ones uno build made.
+// With --device, for uno run, the app goes into <dist>/run/ios/device, or <dist>/run/ios/simulator, instead, out of
+// the history, replacing the earlier one of its kind: Xcode builds it for that device or simulator only, a device
+// build with the images of its model, which the App Store does not take.
 //
 // The project runs the steps that are uno's own as build phases (see xcode.mjs). This script
 // runs the first, prepare, itself, so that the steps of the bundle and of the runtime are its own,
@@ -62,6 +63,7 @@ import { CommandError, emit, fail, run, step } from '../../../lib/output.js'
 import { loadUnoConfig } from '../../bundle/config.mjs'
 import { DISTRIBUTIONS, projectBundleId } from '../../../lib/apple.js'
 import { requireAppId } from '../../../lib/app-id.js'
+import { recordBuild } from '../../../lib/builds.js'
 import { buildNumberOf, checkBuildNumber } from '../../../lib/build-number.js'
 import { projectId } from '../../../lib/credentials.js'
 import { signingFor } from './credentials.mjs'
@@ -209,10 +211,16 @@ function builtApp(products_dir) {
     return apps.sort((a, b) => modified(b) - modified(a))[0]
 }
 
-// Where the app goes: <dist>/run/ios/device or <dist>/run/ios/simulator for the device or the
-// simulator of --device, of uno run, or else <dist>/build/ios.
-function buildDir(uno_config, { device, target }) {
-    return path.join(cwd, uno_config.dist, device ? `run/ios/${target}` : 'build/ios')
+// Where the app of uno run goes: <dist>/run/ios/device or <dist>/run/ios/simulator, for the device or the
+// simulator of --device.
+function runDir(uno_config, { target }) {
+    return path.join(cwd, uno_config.dist, `run/ios/${target}`)
+}
+
+// How the build is signed, as --signing says it: undefined for the simulator, which Xcode signs ad hoc.
+function signingOf(options) {
+    if (options.target === 'simulator') return undefined
+    return ['team', 'identity', 'identity-p12', 'managed', 'unsigned'].find((name) => options[name])
 }
 
 // The version and the build number of an app, as its Info.plist has them.
@@ -272,8 +280,8 @@ async function buildApp(uno_config, options, build_dir, signing) {
     const target_options = TARGETS[options.target]
     const configuration = CONFIGURATIONS[options.configuration]
     const log_path = path.join(build_dir, 'xcodebuild.log')
-    // Kept between builds, so that Xcode only builds again what changed.
-    const derived_dir = path.join(cwd, uno_config.dist, 'build/ios/xcode')
+    // Kept between builds, out of the history, so that Xcode only builds again what changed.
+    const derived_dir = path.join(cwd, uno_config.dist, 'xcode')
 
     const details = [
         configuration,
@@ -282,10 +290,21 @@ async function buildApp(uno_config, options, build_dir, signing) {
         ...(options.team ? [`team ${options.team}`] : []),
         ...(options.unsigned ? ['unsigned'] : []),
     ]
-    // A distribution Xcode signs is archived, into a folder of its own, and exported from there.
-    const archive_dir = path.join(cwd, uno_config.dist, 'build/ios/archive')
+    // A distribution Xcode signs is archived, into a folder of its own, and exported from there; the
+    // archive goes once the build has its .ipa and its dSYMs.
+    const archive_dir = path.join(build_dir, 'archive')
     const archive_path = path.join(archive_dir, 'App.xcarchive')
-    if (exports(options)) await rm(archive_dir, { recursive: true, force: true })
+    await rm(archive_dir, { recursive: true, force: true })
+    try {
+        return await compile(options, build_dir, signing, { derived_dir, archive_dir, archive_path, log_path, details })
+    } finally {
+        await rm(archive_dir, { recursive: true, force: true })
+    }
+}
+
+async function compile(options, build_dir, signing, { derived_dir, archive_dir, archive_path, log_path, details }) {
+    const target_options = TARGETS[options.target]
+    const configuration = CONFIGURATIONS[options.configuration]
     await step(`Compiling with Xcode (${details.join(', ')})`, () =>
         xcodebuild(
             [
@@ -321,9 +340,8 @@ async function buildApp(uno_config, options, build_dir, signing) {
 
     // The app goes out of the folder of Xcode, with the dSYMs that symbolicate crash reports: the
     // one of the app, which Xcode makes, and the one of the framework, when the release has one.
-    // They have the name of the build (see above): the ones of an earlier build of its kind are
-    // replaced, and its .ipa goes, which this one may not make; any other file of the folder stays
-    // as it is, like a build of another kind, or one renamed to keep it.
+    // They have the name of the build (see above). In the folder of uno run, the ones of an earlier
+    // build of its kind are replaced, and its .ipa goes, which this one may not make.
     const products_dir = exports(options)
         ? path.join(archive_path, 'Products/Applications')
         : path.join(derived_dir, 'Build/Products', `${configuration}-${target_options.sdk}`)
@@ -557,8 +575,23 @@ async function main() {
     if (options.target === 'device' && !options.unsigned) requireAppId(bundleId(), 'A signed build for a device')
 
     const uno_config = loadUnoConfig(cwd, options.config)
-    const build_dir = buildDir(uno_config, options)
-    await mkdir(build_dir, { recursive: true })
+    const what = {
+        target: options.target,
+        configuration: options.configuration,
+        ...(options.target === 'device' && !options.unsigned ? { distribution: options.distribution } : {}),
+        ...(signingOf(options) ? { signing: signingOf(options) } : {}),
+    }
+    // A build of uno run replaces the one of its kind; one of uno build goes into the history.
+    if (options.device) {
+        const build_dir = runDir(uno_config, options)
+        await mkdir(build_dir, { recursive: true })
+        return build(uno_config, options, what, build_dir)
+    }
+    return recordBuild(cwd, uno_config.dist, 'ios', what, (build_dir) => build(uno_config, options, what, build_dir))
+}
+
+// Builds into build_dir and resolves to the result: what the build is, and what it made.
+async function build(uno_config, options, what, build_dir) {
     // The identity and the profile first, so that a missing one fails before the build.
     const signs = options.target === 'device' && !options.team && !options.unsigned
     const signing = signs
@@ -587,13 +620,9 @@ async function main() {
     )
     return {
         platform: 'ios',
-        target: options.target,
-        configuration: options.configuration,
+        ...what,
         version,
         buildNumber,
-        ...(options.target === 'device' && !options.unsigned
-            ? { distribution: options.distribution }
-            : {}),
         ...built,
         ...(signing
             ? {

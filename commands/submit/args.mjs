@@ -31,12 +31,13 @@ export const ARGS = defineArgs({
         ],
         default: 'upload',
     },
-    // The build, by default the one uno build makes of the project for the store: an .ipa for the App Store, or a
-    // signed .aab.
+    // The build, by default the newest one uno build made of the project for the store, in its history (see
+    // lib/builds.js): an .ipa for the App Store, or a signed .aab.
     file: {
         badge: 'file',
-        description: 'Which file? By default the one uno build makes for the store, an .ipa or an .aab',
-        placeholder: (args) => (android(args) ? 'dist/build/android/my-game.aab' : 'dist/build/ios/App.ipa'),
+        description: 'Which file? By default the newest one uno build made for the store, an .ipa or an .aab',
+        placeholder: (args) =>
+            android(args) ? 'dist/builds/20261203-141205-android/my-game.aab' : 'dist/builds/20261203-141205-ios/App.ipa',
         path: true,
         required: true,
         default: (args) => (android(args) ? projectAab() : projectIpa()) ?? '',

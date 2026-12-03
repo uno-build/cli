@@ -1,6 +1,7 @@
-// Builds the app for the web into <dist>/build/web: the page of platforms/web, the assets and the
-// web bundle, in the folders the page and the code load them from, so that the folder is the
-// whole site to serve. "uno build --platform web" runs it. Its result is { platform, dir }.
+// Builds the app for the web into a folder of its own of the history of the builds, <dist>/builds/<id>
+// (see lib/builds.js), as site/: the page of platforms/web, the assets and the web bundle, in the
+// folders the page and the code load them from, so that the folder is the whole site to serve.
+// "uno build --platform web" runs it. Its result is { id, platform, dir }, dir being the site.
 //
 // The bundle goes first, with the options of bundles.web in uno.config.json, so that the build is
 // always of the code as it is. Its source map stays in <dist>/bundle, out of the site.
@@ -12,6 +13,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { recordBuild } from '../../../lib/builds.js'
 import { fail, forward, run, step } from '../../../lib/output.js'
 import { loadUnoConfig, resolveBundleArgs } from '../../bundle/config.mjs'
 
@@ -79,12 +81,15 @@ async function main() {
     }
 
     const uno_config = loadUnoConfig(cwd, options.config)
-    const build_dir = path.join(cwd, uno_config.dist, 'build/web')
+    // The bundle goes first, so that one that fails leaves no build.
     const bundle_path = await bundleWeb(uno_config)
-    await step(`Copying the site into ${path.relative(cwd, build_dir)}`, () =>
-        copySite(uno_config, bundle_path, build_dir),
-    )
-    return { platform: 'web', dir: build_dir }
+    return recordBuild(cwd, uno_config.dist, 'web', {}, async (build_dir) => {
+        const site_dir = path.join(build_dir, 'site')
+        await step(`Copying the site into ${path.relative(cwd, site_dir)}`, () =>
+            copySite(uno_config, bundle_path, site_dir),
+        )
+        return { platform: 'web', dir: site_dir }
+    })
 }
 
 run(main)
