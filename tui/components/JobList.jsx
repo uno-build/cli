@@ -39,8 +39,8 @@ function layoutOf(columns, drops, width) {
 // or a text, and on its right its actions, which every item shows and takes clicks.
 // The keys choose an item, for Tab to reach its actions: ↑ ↓ with the focus, from the newest, until
 // another is chosen, which has the brand tint while the list or its actions have the focus and a key
-// was pressed (see focus.js). The mouse chooses none, nor lightens the one under it, since every item
-// shows its actions. Its focus, and that of the actions of the chosen item, are its own, kept here
+// was pressed (see focus.js). The mouse chooses none, since every item shows its actions, but the
+// one under it is lighter. Its focus, and that of the actions of the chosen item, are its own, kept here
 // instead of in each button, like the Stop of DeviceList: Ink goes through what takes focus in the
 // order it showed up, so a button that shows when another item is chosen would come last. With the
 // focus, Enter or Space press the action. The actions of the others take clicks only. With no items
@@ -92,6 +92,9 @@ export function JobList({
     // Whether the scrollbar is dragged, which lightens its thumb.
     const [scrolling, setScrolling] = useState(false)
     const [offset, setOffset] = useState(0)
+    // The item under the pointer, whose rows are lighter, and the boxes of those in view, by key.
+    const [hovered, setHovered] = useState(null)
+    const rowRefs = useRef(new Map())
     const layout = layoutOf(columns, drops, width)
     const index_of = Object.fromEntries(columns.map((column, index) => [column.name, index]))
     const clearSelection = useClearSelection()
@@ -152,7 +155,16 @@ export function JobList({
     }
 
     useMouse((event) => {
-        if (inert) return
+        if (inert) {
+            if (hovered !== null) setHovered(null)
+            return
+        }
+        if (event.type === "move") {
+            const key = [...rowRefs.current].find(([, node]) => isInside({ current: node }, event))?.[0] ?? null
+            if (key !== hovered) setHovered(key)
+        }
+        // The wheel moves the items under the pointer: none is lighter until it moves.
+        if ((event.type === "wheelUp" || event.type === "wheelDown") && hovered !== null) setHovered(null)
         if (scrolling) {
             if (event.type === "drag") scrollToPointer(event.y)
             else if (event.type === "up") setScrolling(false)
@@ -198,9 +210,18 @@ export function JobList({
                                 return (
                                     <Box
                                         key={item.key}
+                                        ref={(node) =>
+                                            node ? rowRefs.current.set(item.key, node) : rowRefs.current.delete(item.key)
+                                        }
                                         flexDirection="column"
                                         flexShrink={0}
-                                        backgroundColor={isCurrent && showsFocus ? palette.brand[950] : undefined}
+                                        backgroundColor={
+                                            isCurrent && showsFocus
+                                                ? palette.brand[950]
+                                                : hovered === item.key
+                                                  ? theme.bg.raised
+                                                  : undefined
+                                        }
                                     >
                                         <Columns
                                             layout={layout}

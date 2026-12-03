@@ -1,5 +1,6 @@
-import { Fragment } from "react"
+import { Fragment, useRef, useState } from "react"
 import { Box, Text } from "ink"
+import { isInside, useMouse } from "../mouse.js"
 import { theme } from "../theme.js"
 import { Button } from "./Button.jsx"
 import { Rule } from "./Rule.jsx"
@@ -21,7 +22,7 @@ import { SelectableCell, SelectionGroup } from "./Selectable.jsx"
 // { text, color, bold }, or { node } to show something else, and value, what it copies when it is
 // not its text. The last cell of the header takes what the others leave.
 //
-// Mouse: a drag over the cells selects them, like a spreadsheet does, and so the titles of the
+// Mouse: the row under the pointer is lighter; a drag over the cells selects them, like a spreadsheet does, and so the titles of the
 // columns, the headers of the groups and what they say without rows, whole even when they show cut
 // (see Selectable, a grid).
 // inert: the buttons take no clicks, and nothing is selected.
@@ -105,7 +106,7 @@ function Group({ group, columns, inert }) {
             )}
             {group.rows.length > 0
                 ? group.rows.map((row) => (
-                      <Box key={row.key} height={1}>
+                      <Row key={row.key} inert={inert}>
                           {row.cells.map((cell, column) => (
                               <Cell key={column} column={columns[column]} shrinks={column === columns.length - 1}>
                                   <Content cell={cell} />
@@ -131,7 +132,7 @@ function Group({ group, columns, inert }) {
                                   onPress={row.onRemove}
                               />
                           )}
-                      </Box>
+                      </Row>
                   ))
                 : group.empty && (
                       <Box height={1} overflow="hidden">
@@ -143,6 +144,26 @@ function Group({ group, columns, inert }) {
                     {group.footer}
                 </Box>
             )}
+        </Box>
+    )
+}
+
+// A row of a group, lighter while the pointer is over it, as in the tables of the builds (see JobList).
+function Row({ inert, children }) {
+    const ref = useRef(null)
+    const [hovered, setHovered] = useState(false)
+    useMouse((event) => {
+        if (inert) {
+            if (hovered) setHovered(false)
+            return
+        }
+        if (event.type !== "move") return
+        const inside = isInside(ref, event)
+        if (inside !== hovered) setHovered(inside)
+    })
+    return (
+        <Box ref={ref} height={1} backgroundColor={hovered ? theme.bg.raised : undefined}>
+            {children}
         </Box>
     )
 }
