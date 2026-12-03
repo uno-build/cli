@@ -93,7 +93,9 @@ function atLeast(version, other) {
 function blockedBy(build, { uploaded, versionCodes }) {
     const data = resultOf(build)
     if (build.store === 'android') {
-        return versionCodes?.includes(data?.buildNumber) ? 'raise build in uno.config.json' : undefined
+        return versionCodes?.includes(data?.buildNumber)
+            ? 'raise build in uno.config.json'
+            : undefined
     }
     if (build.store !== 'ios' || !uploaded || !data?.version) return undefined
     const closed = uploaded.find(
@@ -102,11 +104,11 @@ function blockedBy(build, { uploaded, versionCodes }) {
             [...APPROVED, ...RELEASED].includes(one.appStore.state) &&
             atLeast(one.appStore.version, data.version),
     )
-    if (closed) return 'raise version in uno.config.json'
+    if (closed) return 'raise "version" and "build" in uno.config.json'
     if (
         uploaded.some((one) => one.version === data.version && one.buildNumber === data.buildNumber)
     )
-        return 'raise build in uno.config.json'
+        return 'raise "build" in uno.config.json'
     return undefined
 }
 
@@ -243,7 +245,8 @@ function actionsOf(build, context) {
                 disabled: busy || context.checking,
                 onPress: () => onSubmit(build),
             },
-        key: submits && !hasKey && { label: keyLabel, onPress: () => onAccount(storeKeyPlace(build.store)) },
+        key: submits &&
+            !hasKey && { label: keyLabel, onPress: () => onAccount(storeKeyPlace(build.store)) },
         log,
     }
 }
@@ -425,8 +428,7 @@ export function SubmitTable({
     // The key of the store of the platform kept by uno: a team key of App Store Connect, which uploads
     // the .ipa, or the key of a Google service account.
     const hasKey = useMemo(
-        () =>
-            (platform === 'ios' ? savedApiKeys() : savedServiceAccountKeys()).length > 0,
+        () => (platform === 'ios' ? savedApiKeys() : savedServiceAccountKeys()).length > 0,
         [inert, platform],
     )
     // The app of the project in the store: its bundle id, or its package name; none while it is the
@@ -492,7 +494,9 @@ export function SubmitTable({
                 paddingY={1}
                 overflow="hidden"
             >
-                {pending.length === 0 && <NothingToSubmit platform={platform} onBuild={onBuild} inert={inert} />}
+                {pending.length === 0 && (
+                    <NothingToSubmit platform={platform} onBuild={onBuild} inert={inert} />
+                )}
                 <Box
                     ref={listRef}
                     flexGrow={1}
@@ -527,7 +531,13 @@ export function SubmitTable({
                         inert={inert}
                     />
                     {asks && uploadedItems.length === 0 && (
-                        <AskingUploaded store={store} hasKey={hasKey} platform={platform} onAccount={onAccount} inert={inert} />
+                        <AskingUploaded
+                            store={store}
+                            hasKey={hasKey}
+                            platform={platform}
+                            onAccount={onAccount}
+                            inert={inert}
+                        />
                     )}
                 </Box>
             </Box>
@@ -572,8 +582,22 @@ function AskingUploaded({ store, hasKey, platform, onAccount, inert }) {
               {
                   parts:
                       platform === 'ios'
-                          ? ['To list the builds you need an ', { link: PLACES.appStoreConnectKey.label, onPress: () => onAccount(PLACES.appStoreConnectKey) }, '.']
-                          : ['To list the releases you need a ', { link: PLACES.serviceAccountKey.label, onPress: () => onAccount(PLACES.serviceAccountKey) }, '.'],
+                          ? [
+                                'To list the builds you need an ',
+                                {
+                                    link: PLACES.appStoreConnectKey.label,
+                                    onPress: () => onAccount(PLACES.appStoreConnectKey),
+                                },
+                                '.',
+                            ]
+                          : [
+                                'To list the releases you need a ',
+                                {
+                                    link: PLACES.serviceAccountKey.label,
+                                    onPress: () => onAccount(PLACES.serviceAccountKey),
+                                },
+                                '.',
+                            ],
               },
           ]
         : store?.error
@@ -593,7 +617,12 @@ function AskingUploaded({ store, hasKey, platform, onAccount, inert }) {
     return (
         <Box flexDirection="column" flexShrink={0} alignItems="center" paddingY={1} gap={1}>
             {title.parts ? (
-                <Sentence align="center" inert={inert} color={theme.text.secondary} parts={title.parts} />
+                <Sentence
+                    align="center"
+                    inert={inert}
+                    color={theme.text.secondary}
+                    parts={title.parts}
+                />
             ) : (
                 <Selectable wrap="wrap" align="center" lines={[title]} />
             )}
@@ -623,7 +652,9 @@ function NothingToSubmit({ platform, onBuild, inert }) {
                 parts={[
                     'Go to ',
                     { link: 'Build', onPress: onBuild },
-                    platform === 'ios' ? ', and create an App Store release.' : ', and create an AAB release.',
+                    platform === 'ios'
+                        ? ', and create an App Store release.'
+                        : ', and create an AAB release.',
                 ]}
             />
         </Box>
