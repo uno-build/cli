@@ -13,20 +13,34 @@ import { tildePath } from "../paths.js"
 import { canReveal, reveal } from "../reveal.js"
 import { JobList, LIST_CHROME, ROWS } from "./JobList.jsx"
 
-// The columns of a build, on its first row, each with its width, which takes 2 for the space
-// between it and the next: the status on the left, and the rest on the right, when it started, the
-// version and the build number each in its own, as in Submit, the build number last, aligned to its
-// right. The type takes from 14 to 28, which fits the longest of buildDetail; with less room, the
-// table leaves out their build number, then their version, and then when they started.
+// The columns of a build, on its first row: the status on the left, and the rest on the right, its
+// platform, its type, when it started, its version and its build number, the last aligned to its
+// right, each as wide as the longest of its title and its cells, with 3 for the space before it (see
+// columnsOf). With less room, the table leaves out their build number, then their version, and then
+// when they started.
 const COLUMNS = [
     { name: "status", title: "STATUS", width: 15 },
-    { name: "platform", title: "PLATFORM", width: 14 },
-    { name: "type", title: "TYPE", min: 14, max: 28 },
-    { name: "created", title: "CREATED", width: 16 },
-    { name: "version", title: "VERSION", width: 12 },
-    { name: "build", title: "BUILD", width: 9, right: true },
+    { name: "platform", title: "PLATFORM" },
+    { name: "type", title: "TYPE" },
+    { name: "created", title: "CREATED" },
+    { name: "version", title: "VERSION" },
+    { name: "build", title: "BUILD", right: true },
 ]
 const DROPS = ["build", "version", "created"]
+
+// The columns for the rows given: those on the right as wide as the longest of their title and their
+// cells, and 3 for the space between them: JobList puts 2 before each, and this 1 more.
+function columnsOf(rows) {
+    return COLUMNS.map((column, index) =>
+        index === 0
+            ? column
+            : {
+                  ...column,
+                  width: 3 + Math.max(column.title.length, ...rows.map((row) => String(row.cells[column.name] ?? "").length)),
+              },
+    )
+}
+
 // The actions of a build, on the right of its second row, in the order of Tab, after the link of
 // its file, which is on the left of it (see actionsOf).
 const ACTIONS = ["reveal", "cancel", "delete"]
@@ -126,7 +140,7 @@ function rowOf(build, dir, onAccount) {
             status: status.status,
             platform: build.label,
             type: build.type ?? build.detail,
-            created: created ? dateText(created) : "—",
+            created: created ? dateText(created, { time: false }) : "—",
             version: data?.version ?? "—",
             build: data?.buildNumber ?? "—",
         },
@@ -161,6 +175,8 @@ export function BuildTable({ builds, dir, selected, onSelect, building, onCancel
     const { width, height } = useBoxMetrics(ref)
     const newest = [...builds].reverse()
     const current = newest.find((build) => build.key === selected) ?? newest[0]
+    // Every row, also those out of view, so that the columns do not change as it scrolls.
+    const rows = newest.map((build) => rowOf(build, dir, onAccount))
 
     const count = `${builds.length} ${builds.length === 1 ? "build" : "builds"}`
     return (
@@ -168,9 +184,9 @@ export function BuildTable({ builds, dir, selected, onSelect, building, onCancel
             <JobList
                 items={newest}
                 current={current}
-                columns={COLUMNS}
+                columns={columnsOf(rows)}
                 drops={DROPS}
-                rowOf={(build) => rowOf(build, dir, onAccount)}
+                rowOf={(build) => rows[newest.indexOf(build)]}
                 actions={ACTIONS}
                 actionsOf={(build) => actionsOf(build, { onCancel, onDelete })}
                 empty={<NothingBuilt onNew={building ? undefined : onNew} inert={inert} />}
