@@ -10,9 +10,8 @@
 // With --release, the build is a release one instead, not debuggable: an APK, <project>.apk, or with --format aab the
 // bundle that Google Play takes, <project>.aab. sign.mjs signs it after Gradle, with the key of --keystore or the upload
 // key kept for the project, which uno credentials makes; without either, it fails before the build. With --unsigned, it
-// stays unsigned, as Gradle makes it: <project>-unsigned.apk or <project>-unsigned.aab, which installs nowhere until it
-// is signed. The debug one is <project>-debug.apk. So the name only says what is not the signed release, the one that
-// ships, out of its folder too.
+// stays unsigned, as Gradle makes it, which installs nowhere until it is signed. The debug one is <project>.apk too:
+// the name is the project only, since its folder has that build only, and its build.json says what it is.
 //
 // With --abi, for uno run, the APK goes into <dist>/run/android instead, out of the history, replacing the earlier one
 // of its kind, with the native libraries of that ABI only, the one of the device where it runs: half the size, and
@@ -241,15 +240,14 @@ async function build(uno_config, options, sdk, build_number, build_dir) {
 
     // The build goes out of the folder of Gradle, which names it after the project and the variant,
     // as <project>-release-unsigned.apk, or <project>-release.aab even unsigned. Its name here is the
-    // project, and -debug or -unsigned when it is one (see above). In the folder of uno run, it
+    // project only (see above). In the folder of uno run, it
     // replaces the one of an earlier build of its kind, and its .idsig.
     const outputs_dir = aab
         ? path.join(PROJECT_DIR, 'app/build/outputs/bundle', variant)
         : path.join(PROJECT_DIR, 'app/build/outputs/apk', variant)
     const built = readdirSync(outputs_dir).find((file) => file.endsWith(`.${options.format}`))
     const project = built.replace(new RegExp(`-${variant}(-unsigned)?\\.${options.format}$`), '')
-    const suffix = !options.release ? '-debug' : key ? '' : '-unsigned'
-    const output_path = path.join(build_dir, `${project}${suffix}.${options.format}`)
+    const output_path = path.join(build_dir, `${project}.${options.format}`)
     for (const file of [output_path, `${output_path}.idsig`]) await rm(file, { force: true })
     if (key) {
         const sign = aab

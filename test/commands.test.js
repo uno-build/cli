@@ -150,7 +150,7 @@ describe('uno run --build', () => {
         const root = history('installs', [
             { id: 'aab', platform: 'android', format: 'aab', signing: 'keystore', aab: 'game.aab' },
             { id: 'store', platform: 'ios', target: 'device', distribution: 'app-store', signing: 'managed', ipa: 'Game.ipa' },
-            { id: 'unsigned', platform: 'android', format: 'apk', signing: 'unsigned', apk: 'game-unsigned.apk' },
+            { id: 'unsigned', platform: 'android', format: 'apk', signing: 'unsigned', apk: 'game.apk' },
             { id: 'failed', platform: 'android', status: 'failed' },
         ])
         assert.equal(run(root, ['--build', 'missing']).code, 'not_found')

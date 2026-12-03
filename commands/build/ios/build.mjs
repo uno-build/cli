@@ -4,10 +4,8 @@
 // ios" and "uno run --platform ios" run it. Its result is { id, platform, target, configuration, distribution,
 // signing, ipa | app, profile, dsyms, log }.
 //
-// The build has the name of the app, <App>, as Xcode names it after the project, and what it is when it is not the
-// one of the App Store: -ad-hoc, -app-development or -enterprise, its distribution, -unsigned, or -simulator, and
-// -debug for the Debug configuration. Like <App>.ipa, <App>-ad-hoc.ipa or <App>-unsigned.app, so that it says what
-// it is out of its folder too. A device build to install or upload is its .ipa, <name>.ipa, without the app next to
+// The build has the name of the app, <App>, as Xcode names it after the project, and nothing more: its folder has
+// that build only, and its build.json says what it is. A device build to install or upload is its .ipa, <name>.ipa, without the app next to
 // it, which the .ipa has, as Payload/<App>.app, with the name Xcode gives it; an unsigned one, or one for the
 // simulator, is its app, <name>.app. Its dSYMs have that name too, <name>.app.dSYM and <name>.uno.dSYM, the one of
 // the framework, and stay with it, so that the crashes of any build of the history symbolicate.
@@ -231,17 +229,9 @@ async function appVersion(app_path) {
     }
 }
 
-// The name of a build, without extension: the one of the app Xcode built, and what it is when it
-// is not the one of the App Store (see above), like three-brawlers-ad-hoc.
-function buildName(app, options) {
-    const kind =
-        options.target === 'simulator'
-            ? 'simulator'
-            : options.unsigned
-              ? 'unsigned'
-              : options.distribution !== 'app-store' && options.distribution
-    const debug = options.configuration === 'debug' && 'debug'
-    return [app.replace(/\.app$/, ''), kind, debug].filter(Boolean).join('-')
+// The name of a build, without extension: the one of the app Xcode built (see above).
+function buildName(app) {
+    return app.replace(/\.app$/, '')
 }
 
 // The app in Payload/, zipped as an .ipa next to it, which installs on a device or uploads as it
@@ -346,7 +336,7 @@ async function compile(options, build_dir, signing, { derived_dir, archive_dir, 
         ? path.join(archive_path, 'Products/Applications')
         : path.join(derived_dir, 'Build/Products', `${configuration}-${target_options.sdk}`)
     const app = builtApp(products_dir)
-    const name = buildName(app, options)
+    const name = buildName(app)
     const app_path = path.join(build_dir, `${name}.app`)
     const dsyms = [
         [

@@ -221,7 +221,7 @@ describe('uno submit --action upload of Android', () => {
         }
         build('20261201-100000-android-09', '2026-12-01T10:00:00.000Z', 'keystore', 'my-game.aab')
         build('20261202-100000-android-10', '2026-12-02T10:00:00.000Z', 'keystore', 'my-game.aab')
-        build('20261203-100000-android-11', '2026-12-03T10:00:00.000Z', 'unsigned', 'my-game-unsigned.aab')
+        build('20261203-100000-android-11', '2026-12-03T10:00:00.000Z', 'unsigned', 'my-game.aab')
         writeFileSync(join(root, 'uno.config.json'), JSON.stringify({ dist: 'dist/' }))
         writeFileSync(join(root, 'platforms/android/settings.gradle'), "rootProject.name = 'my-game'\n")
         writeFileSync(
