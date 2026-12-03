@@ -15,7 +15,7 @@ import { JobList, LIST_CHROME, ROWS } from "./JobList.jsx"
 
 // The columns of a build, on its first row: the status on the left, and the rest on the right, its
 // platform, its type, when it started, its version and its build number, the last aligned to its
-// right, each as wide as the longest of its title and its cells, with 3 for the space before it (see
+// right, each as wide as the longest of its title and its cells, with 4 for the space before it (see
 // columnsOf). With less room, the table leaves out their build number, then their version, and then
 // when they started.
 const COLUMNS = [
@@ -29,14 +29,14 @@ const COLUMNS = [
 const DROPS = ["build", "version", "created"]
 
 // The columns for the rows given: those on the right as wide as the longest of their title and their
-// cells, and 3 for the space between them: JobList puts 2 before each, and this 1 more.
+// cells, and 4 for the space between them: JobList puts 2 before each, and this 2 more.
 function columnsOf(rows) {
     return COLUMNS.map((column, index) =>
         index === 0
             ? column
             : {
                   ...column,
-                  width: 3 + Math.max(column.title.length, ...rows.map((row) => String(row.cells[column.name] ?? "").length)),
+                  width: 4 + Math.max(column.title.length, ...rows.map((row) => String(row.cells[column.name] ?? "").length)),
               },
     )
 }
