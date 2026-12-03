@@ -10,9 +10,12 @@
 // When the app closes by itself, the tombstone of its crash, if it crashed, goes next to the APK, and its log event says
 // what crashed where.
 //
-// Usage: node commands/run/android.mjs --device <serial|virtual device> [--config <file>] [--timeout <seconds>]
-//                                      [--exit-on-error]
-import { readFileSync } from 'node:fs'
+// With --apk, it installs that APK instead of building one, like a build of the history (see uno run --build), whose
+// application id aapt2 of the build-tools of the SDK reads from it.
+//
+// Usage: node commands/run/android.mjs --device <serial|virtual device> [--apk <file>] [--config <file>]
+//                                      [--timeout <seconds>] [--exit-on-error]
+import { existsSync, readFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
@@ -22,6 +25,7 @@ import { parseArgs } from 'node:util'
 import { emit, fail, forward, run, step } from '../../lib/output.js'
 import { runNativeConsole } from '../bundle/console.mjs'
 import { androidSdk } from '../build/android/sdk.mjs'
+import { buildTools } from '../build/android/sign.mjs'
 import { exec, homePath } from '../build/native.mjs'
 import { androidDevices } from './devices.mjs'
 
@@ -34,7 +38,7 @@ const BUILDER = path.join(
     'build.mjs',
 )
 const USAGE =
-    'Usage: node commands/run/android.mjs --device <serial|virtual device> [--config <file>] [--timeout <seconds>] [--exit-on-error]'
+    'Usage: node commands/run/android.mjs --device <serial|virtual device> [--apk <file>] [--config <file>] [--timeout <seconds>] [--exit-on-error]'
 // The output of Gradle that says which APK it built and its application id.
 const OUTPUT_METADATA = 'platforms/android/app/build/outputs/apk/debug/output-metadata.json'
 // The ABIs of the runtime, which the app has.
@@ -132,6 +136,7 @@ async function main() {
             args: process.argv.slice(2),
             options: {
                 device: { type: 'string' },
+                apk: { type: 'string' },
                 config: { type: 'string', default: 'uno.config.json' },
                 timeout: { type: 'string' },
                 'exit-on-error': { type: 'boolean', default: false },
@@ -155,18 +160,38 @@ async function main() {
     const abi = deviceAbi(adb, device)
     const booted = device.booted ? undefined : await startEmulator(sdk, adb, device.name)
 
-    // The build has its own steps, and its result is the APK.
-    const { apk: apk_path } = await forward(BUILDER, ['--abi', abi, '--config', options.config], {
-        cwd,
-        failure: 'The Android build failed.',
-    })
+    let apk_path
+    let app_id
+    if (options.apk) {
+        if (!existsSync(options.apk)) {
+            fail(`There is no APK ${options.apk}.`, { code: 'invalid_arg', exitCode: 2, arg: 'apk', value: options.apk })
+        }
+        apk_path = path.resolve(options.apk)
+        app_id = (await exec(path.join(buildTools(sdk), 'aapt2'), ['dump', 'packagename', apk_path])).trim()
+    } else {
+        // The build has its own steps, and its result is the APK.
+        ;({ apk: apk_path } = await forward(BUILDER, ['--abi', abi, '--config', options.config], {
+            cwd,
+            failure: 'The Android build failed.',
+        }))
+        app_id = JSON.parse(readFileSync(path.join(cwd, OUTPUT_METADATA), 'utf8')).applicationId
+    }
 
     const serial = booted ? await step(`Booting ${device.name}`, booted) : device.udid
-    const metadata = JSON.parse(readFileSync(path.join(cwd, OUTPUT_METADATA), 'utf8'))
-    const app_id = metadata.applicationId
-    await step(`Installing on ${device.name}`, () =>
-        exec(adb, ['-s', serial, 'install', '-r', apk_path]),
-    )
+    await step(`Installing on ${device.name}`, async () => {
+        try {
+            await exec(adb, ['-s', serial, 'install', '-r', apk_path])
+        } catch (error) {
+            // The app is there signed with another key, like a debug build of uno run under a release one: Android
+            // takes no update of it, only the app again, without its data, which is not for uno to drop.
+            if (/INSTALL_FAILED_UPDATE_INCOMPATIBLE/.test(error.details?.output ?? '')) {
+                error.message = `${device.name} has ${app_id} signed with another key, like a debug build: it takes no update of it.`
+                error.code = 'signature_mismatch'
+                error.details.hint = `Uninstall it first, which deletes its data: adb -s ${serial} uninstall ${app_id}`
+            }
+            throw error
+        }
+    })
 
     // The launcher activity that the APK declares, which the last line of resolve-activity names as package/class.
     const activity = (

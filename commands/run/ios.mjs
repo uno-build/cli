@@ -3,13 +3,16 @@
 // --exit-on-error its first error. "uno run --platform ios" runs it through commands/run.js. Its result is
 // { platform, device, app, bundleId, ended, logs, errors } (see runNativeConsole).
 //
+// With --app, it installs that app instead of building one: an .app, or an .ipa, whose app it takes
+// out of it first, like a build of the history (see uno run --build).
+//
 // The app sends its console and its errors as messages of the Chrome DevTools Protocol, which the
 // log events have with their positions in the bundle mapped back to the sources. Both simctl and
 // devicectl give the app the variables of their environment that start with SIMCTL_CHILD_ or
 // DEVICECTL_CHILD_, without the prefix, and pass its output on. A device with iOS 16 or older,
 // which devicectl does not reach, goes through ios-deploy instead (see runOnLegacyDevice).
 //
-// Usage: node commands/run/ios.mjs --device <udid> --target simulator|device [--team <id>]
+// Usage: node commands/run/ios.mjs --device <udid> --target simulator|device [--team <id> | --app <.app|.ipa>]
 //            [--config <file>] [--timeout <seconds>] [--exit-on-error]
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -40,7 +43,7 @@ const CRASH_REPORT_LIMIT = 25
 // without one has none, so it is looked for this long.
 const DEVICE_CRASH_REPORT_WAIT = 5000
 const USAGE =
-    'Usage: node commands/run/ios.mjs --device <udid> --target simulator|device [--team <id>] [--config <file>] [--timeout <seconds>] [--exit-on-error]'
+    'Usage: node commands/run/ios.mjs --device <udid> --target simulator|device [--team <id> | --app <.app|.ipa>] [--config <file>] [--timeout <seconds>] [--exit-on-error]'
 
 // Tools run in the project root.
 const exec = (command, args) => execIn(command, args, { cwd })
@@ -340,6 +343,18 @@ function lldbCrash([thread = '', ...frames]) {
 }
 
 // Resolves once the app closed, as runNativeConsole does.
+// The platforms an app is built for, as its Info.plist says, iPhoneOS or iPhoneSimulator, in lower case.
+async function builtFor(app_path) {
+    try {
+        const platforms = JSON.parse(
+            await exec('plutil', ['-extract', 'CFBundleSupportedPlatforms', 'json', '-o', '-', path.join(app_path, 'Info.plist')]),
+        )
+        return platforms.map((platform) => platform.toLowerCase())
+    } catch {
+        return []
+    }
+}
+
 function launch(command, args, env, bundle_id, options) {
     emit('info', { text: `Launching ${bundle_id}` })
     return runNativeConsole(cwd, command, args, { ...process.env, ...env }, options)
@@ -354,6 +369,7 @@ async function main() {
                 device: { type: 'string' },
                 target: { type: 'string' },
                 team: { type: 'string' },
+                app: { type: 'string' },
                 config: { type: 'string', default: 'uno.config.json' },
                 timeout: { type: 'string' },
                 'exit-on-error': { type: 'boolean', default: false },
@@ -376,21 +392,53 @@ async function main() {
         })
     }
 
-    // The build has its own steps, and its result is the app. It gets the device or the simulator
-    // too, which it builds for only, into run/ios, and a device Xcode registers in the team.
-    const { device: _device, timeout, 'exit-on-error': exitOnError, ...build_options } = options
-    build_options.device = device.udid
-    const build_args = Object.entries(build_options)
-        .filter(([, value]) => value !== undefined && value !== '')
-        .flatMap(([name, value]) => [`--${name}`, value])
-    // The app the build made, which its result names: it goes apart, into run/ios/device or
-    // run/ios/simulator, with only what that device needs (see build/ios/build.mjs). Its bundle id is
-    // the one Xcode wrote into its Info.plist, from the project.
-    const built = await forward(BUILDER, build_args, { cwd, failure: 'The iOS build failed.' })
-    const app_path = built?.app
-    if (!app_path || !existsSync(app_path)) {
-        fail('The build did not leave an app.', { code: 'build_failed' })
+    const { device: _device, app, timeout, 'exit-on-error': exitOnError, ...build_options } = options
+    let app_path
+    // The .ipa of --app is unzipped here, and goes once the app closes.
+    let unzipped
+    if (app) {
+        if (!existsSync(app)) fail(`There is no app ${app}.`, { code: 'invalid_arg', exitCode: 2, arg: 'app', value: app })
+        if (app.endsWith('.ipa')) {
+            unzipped = await mkdtemp(path.join(tmpdir(), 'uno-ipa-'))
+            app_path = await step(`Unpacking ${path.basename(app)}`, () => unpackIpa(app, unzipped))
+        } else {
+            app_path = path.resolve(app)
+        }
+    } else {
+        // The build has its own steps, and its result is the app. It gets the device or the simulator
+        // too, which it builds for only, into run/ios, and a device Xcode registers in the team.
+        build_options.device = device.udid
+        const build_args = Object.entries(build_options)
+            .filter(([, value]) => value !== undefined && value !== '')
+            .flatMap(([name, value]) => [`--${name}`, value])
+        // The app the build made, which its result names: it goes apart, into run/ios/device or
+        // run/ios/simulator, with only what that device needs (see build/ios/build.mjs). Its bundle id is
+        // the one Xcode wrote into its Info.plist, from the project.
+        const built = await forward(BUILDER, build_args, { cwd, failure: 'The iOS build failed.' })
+        app_path = built?.app
+        if (!app_path || !existsSync(app_path)) {
+            fail('The build did not leave an app.', { code: 'build_failed' })
+        }
     }
+    try {
+        return await runApp(device, app ?? app_path, app_path, { timeout, exitOnError })
+    } finally {
+        if (unzipped) await rm(unzipped, { recursive: true, force: true })
+    }
+}
+
+// The app of an .ipa, Payload/<App>.app, unzipped into dir.
+async function unpackIpa(ipa, dir) {
+    await exec('ditto', ['-x', '-k', ipa, dir])
+    const payload = path.join(dir, 'Payload')
+    const app = existsSync(payload) && readdirSync(payload).find((file) => file.endsWith('.app'))
+    if (!app) fail(`${ipa} has no app in Payload/.`, { code: 'invalid_arg', exitCode: 2, arg: 'app', value: ipa })
+    return path.join(payload, app)
+}
+
+// Installs the app of app_path on the device and runs it. shown is what the result names as the app:
+// the .ipa it came from, if it did.
+async function runApp(device, shown, app_path, { timeout, exitOnError }) {
     const bundle_id = await exec('plutil', [
         '-extract',
         'CFBundleIdentifier',
@@ -399,6 +447,15 @@ async function main() {
     ])
 
     const console_options = { timeout: timeout ? Number(timeout) : undefined, exitOnError }
+    // An app for devices does not run on a simulator, nor one for the simulator on a device.
+    const platforms = await builtFor(app_path)
+    const wanted = device.kind === 'simulator' ? 'iphonesimulator' : 'iphoneos'
+    if (platforms.length > 0 && !platforms.includes(wanted)) {
+        fail(
+            `${path.basename(shown)} is built for ${wanted === 'iphoneos' ? 'the simulator' : 'devices'}: it does not run on ${device.name}.`,
+            { code: 'not_installable' },
+        )
+    }
     const runOn =
         device.kind === 'simulator'
             ? runOnSimulator
@@ -409,7 +466,7 @@ async function main() {
     return {
         platform: 'ios',
         device: { udid: device.udid, name: device.name, kind: device.kind },
-        app: app_path,
+        app: path.resolve(shown),
         bundleId: bundle_id,
         ...ran,
     }

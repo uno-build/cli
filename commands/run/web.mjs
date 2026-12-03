@@ -13,7 +13,10 @@
 // links to the files of platforms/web and to the assets, instead of copies, so a change to them
 // shows on the next reload too.
 //
-// Usage: node commands/run/web.mjs [--config <file>] [--timeout <seconds>] [--exit-on-error]
+// With --site, it serves that site as it is instead, like the one of a build of the history (see uno run --build): it
+// bundles nothing, and its result has the site instead of the counts of the bundles.
+//
+// Usage: node commands/run/web.mjs [--site <dir>] [--config <file>] [--timeout <seconds>] [--exit-on-error]
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, rm, symlink } from 'node:fs/promises'
 import path from 'node:path'
@@ -27,7 +30,7 @@ import { esbuildOptions, projectTsOptions } from '../bundle/bundler.mjs'
 
 const cwd = process.cwd()
 const USAGE =
-    'Usage: node commands/run/web.mjs [--config <file>] [--timeout <seconds>] [--exit-on-error]'
+    'Usage: node commands/run/web.mjs [--site <dir>] [--config <file>] [--timeout <seconds>] [--exit-on-error]'
 const SOURCES_DIR = path.join(cwd, 'platforms/web')
 // Prepended to the bundle: reloads the page when esbuild bundled again.
 const LIVE_RELOAD =
@@ -103,6 +106,7 @@ function parseOptions() {
             args: process.argv.slice(2),
             options: {
                 config: { type: 'string', default: 'uno.config.json' },
+                site: { type: 'string' },
                 timeout: { type: 'string' },
                 'exit-on-error': { type: 'boolean', default: false },
             },
@@ -112,8 +116,42 @@ function parseOptions() {
     }
 }
 
+// Serves the site of dir as it is, and opens it, until Ctrl+C or the timeout.
+async function serveSite(dir, options) {
+    if (!existsSync(path.join(dir, 'index.html'))) {
+        fail(`There is no index.html in ${dir}.`, { code: 'invalid_arg', exitCode: 2, arg: 'site', value: dir })
+    }
+    let end
+    const ended = new Promise((resolve) => (end = resolve))
+    process.on('SIGINT', () => end('stopped'))
+    if (options.timeout) setTimeout(() => end('timeout'), Number(options.timeout) * 1000)
+    const ctx = await context({ logLevel: 'silent' })
+    const url = await serve(ctx, dir)
+    const how = await ended
+    await ctx.dispose()
+    return { platform: 'web', url, site: path.resolve(dir), ended: how }
+}
+
+// Serves dir with the server of esbuild, says its URLs and opens the first, which it resolves to.
+async function serve(ctx, dir) {
+    const { hosts, port } = await ctx.serve({ servedir: dir })
+
+    // localhost first: it is the one that opens, and a secure context, which WebGPU needs.
+    const local_url = `http://localhost:${port}`
+    emit('url', { kind: 'local', url: local_url })
+    for (const host of hosts.filter(
+        (host) => host !== '127.0.0.1' && host !== '::1' && !host.includes(':'),
+    )) {
+        // Without WebGPU: it is not a secure context.
+        emit('url', { kind: 'network', url: `http://${host}:${port}`, secure: false })
+    }
+    openBrowser(local_url)
+    return local_url
+}
+
 async function main() {
     const options = parseOptions()
+    if (options.site) return serveSite(options.site, options)
     if (!existsSync(path.join(SOURCES_DIR, 'index.html'))) {
         fail(`There is no index.html in ${path.relative(cwd, SOURCES_DIR)}.`, {
             code: 'no_platform',
@@ -167,18 +205,7 @@ async function main() {
 
     await ctx.watch()
     await first_bundle
-    const { hosts, port } = await ctx.serve({ servedir: site_dir })
-
-    // localhost first: it is the one that opens, and a secure context, which WebGPU needs.
-    const local_url = `http://localhost:${port}`
-    emit('url', { kind: 'local', url: local_url })
-    for (const host of hosts.filter(
-        (host) => host !== '127.0.0.1' && host !== '::1' && !host.includes(':'),
-    )) {
-        // Without WebGPU: it is not a secure context.
-        emit('url', { kind: 'network', url: `http://${host}:${port}`, secure: false })
-    }
-    openBrowser(local_url)
+    const local_url = await serve(ctx, site_dir)
 
     const how = await ended
     await ctx.dispose()

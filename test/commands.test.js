@@ -132,6 +132,41 @@ describe('uno bundle', () => {
     })
 })
 
+describe('uno run --build', () => {
+    // A project whose history has the builds given, as manifests with their files.
+    function history(name, builds) {
+        const root = project(name, '')
+        for (const build of builds) {
+            const folder = join(root, 'dist/builds', build.id)
+            mkdirSync(folder, { recursive: true })
+            for (const key of ['ipa', 'app', 'aab', 'apk']) if (build[key]) writeFileSync(join(folder, build[key]), '')
+            writeFileSync(join(folder, 'build.json'), JSON.stringify({ created: '2026-12-03T10:00:00.000Z', status: 'built', ...build }))
+        }
+        return root
+    }
+    const run = (root, args) => uno(['run', ...args], { cwd: root }).events.at(-1)
+
+    test('installs a build that installs somewhere, and says why one does not', () => {
+        const root = history('installs', [
+            { id: 'aab', platform: 'android', format: 'aab', signing: 'keystore', aab: 'game.aab' },
+            { id: 'store', platform: 'ios', target: 'device', distribution: 'app-store', signing: 'managed', ipa: 'Game.ipa' },
+            { id: 'unsigned', platform: 'android', format: 'apk', signing: 'unsigned', apk: 'game-unsigned.apk' },
+            { id: 'failed', platform: 'android', status: 'failed' },
+        ])
+        assert.equal(run(root, ['--build', 'missing']).code, 'not_found')
+        for (const id of ['aab', 'store', 'unsigned', 'failed']) {
+            assert.equal(run(root, ['--build', id]).code, 'not_installable', id)
+        }
+    })
+
+    test('the platform is the one of the build, and another fails', () => {
+        const root = history('platform', [{ id: 'apk', platform: 'android', format: 'apk', signing: 'debug', apk: 'game-debug.apk' }])
+        const error = run(root, ['--build', 'apk', '--platform', 'web'])
+        assert.equal(error.code, 'arg_not_applicable')
+        assert.equal(error.arg, 'platform')
+    })
+})
+
 describe('uno build --platform web', () => {
     test('bundles and copies the site into a folder of its own of the history, whose site is its result', () => {
         const root = project('site', 'console.log(1)\n')
