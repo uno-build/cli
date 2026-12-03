@@ -70,7 +70,8 @@ function stateOf(build, context) {
     if (upload?.status === 'exited') return { name: 'uploaded', upload }
     const blocked = blockedBy(build, context)
     if (blocked) return { name: 'blocked', upload, reason: blocked }
-    if (!upload) return { name: 'ready' }
+    // Until the store says what it has, it is not known whether it would take it.
+    if (!upload) return { name: context.checking ? 'checking' : 'ready' }
     return { name: upload.status === 'failed' ? 'failed' : 'cancelled', upload }
 }
 
@@ -153,6 +154,8 @@ function rowOf(build, context) {
                 )
             case 'cancelling':
                 return spinning('Cancelling…', command?.step)
+            case 'checking':
+                return { ...spinning('Checking…'), color: theme.text.secondary, second: shownFile }
             case 'failed':
                 return {
                     mark: <Text color={theme.status.danger}>✖</Text>,
@@ -201,7 +204,8 @@ function rowOf(build, context) {
 }
 
 // The actions of a pending build: in its column on the right of its first row, Submit, a tinted
-// button like + Build, disabled while another build of the platform uploads, which uploads an .ipa to App Store Connect with a team key that uno keeps, or
+// button like + Build, disabled while another build of the platform uploads, or while the store has
+// not said what it has, which says whether it would take it (see blockedBy), which uploads an .ipa to App Store Connect with a team key that uno keeps, or
 // an .aab to a track of Google Play with the key of a Google service account, ready, or again after
 // it failed or was cancelled, but not when the store would not take it, which its status says
 // instead (see rowOf), and Cancel while it uploads, a danger button like Remove; and on the right of
@@ -233,7 +237,12 @@ function actionsOf(build, context) {
     return {
         reveal: file && canReveal() && { onPress: () => reveal(file) },
         action: submits &&
-            hasKey && { label: 'Submit', variant: 'tinted', disabled: busy, onPress: () => onSubmit(build) },
+            hasKey && {
+                label: 'Submit',
+                variant: 'tinted',
+                disabled: busy || context.checking,
+                onPress: () => onSubmit(build),
+            },
         key: submits && !hasKey && { label: keyLabel, onPress: () => onAccount(storeKeyPlace(build.store)) },
         log,
     }
@@ -442,9 +451,13 @@ export function SubmitTable({
     )
     const asks = Boolean(appId)
 
+    // The store has not said yet what it has, the first time it is asked: once it answers, or fails,
+    // what it said goes on while it is asked again.
+    const checking = asks && hasKey && store?.data === undefined && !store?.error
     const context = {
         dir,
         submits,
+        checking,
         uploaded: platform === 'ios' ? uploaded : undefined,
         versionCodes,
         hasKey,
