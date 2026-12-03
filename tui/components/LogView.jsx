@@ -22,7 +22,7 @@ const KIND_COLORS = {
 }
 
 // The lines of a log, in their colours (see events.js), under a row with its `title`, in white,
-// its `note` after it, in grey, and `right` on the right, a text in grey or an element, like a
+// its `version` after it, in grey and not bold, like the system of a device, its `note` after it, in grey, and `right` on the right, a text in grey or an element, like a
 // button, and a line, like the panes of pine.
 // They scroll to the end while new ones arrive, unless the user scrolled up. A line longer than
 // the width goes on in the rows under it, broken at a space where there is one. Only the rows in
@@ -40,7 +40,7 @@ const KIND_COLORS = {
 // When there are no lines, `empty` shows instead. inert: it takes no focus, keys nor clicks.
 // source: what it shows, like the key of a target; another one starts again at its end.
 // id: to give it the focus from outside, and to tell it from another log on screen.
-export function LogView({ id = "logs", lines, empty, title, note, right, source, inert = false, ...box }) {
+export function LogView({ id = "logs", lines, empty, title, version, note, right, source, inert = false, ...box }) {
     const { isFocused } = useFocus({ id, isActive: !inert })
     const focusVisible = useFocusVisible()
     const { focus } = useFocusManager()
@@ -177,6 +177,7 @@ export function LogView({ id = "logs", lines, empty, title, note, right, source,
                                 {
                                     pieces: [
                                         { text: title, color: theme.text.primary, bold: true },
+                                        version && { text: ` ${version}`, color: theme.text.tertiary },
                                         note && { text: ` · ${note}`, color: theme.text.tertiary },
                                     ],
                                 },

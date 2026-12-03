@@ -29,7 +29,7 @@ import { Button } from './components/Button.jsx'
 import { CredentialsTab } from './components/CredentialsTab.jsx'
 import { BuildTable, builtFile, resultOf } from './components/BuildTable.jsx'
 import { SubmitTable } from './components/SubmitTable.jsx'
-import { DeviceList, subtitle } from './components/DeviceList.jsx'
+import { DeviceList, subtitle, targetTitle, targetVersion } from './components/DeviceList.jsx'
 import { Image } from './components/Image.jsx'
 import { LogView } from './components/LogView.jsx'
 import { PathLabel } from './components/PathLabel.jsx'
@@ -118,6 +118,7 @@ function runTarget({ platform, device, team, build }) {
         label: found.name,
         detail: found.kind,
         platformName: PLATFORM_NAMES[platform],
+        os: found.os,
         args: [
             'run',
             ...from,
@@ -1258,7 +1259,8 @@ function ProjectScreen({
 
                         <LogView
                             source={current?.key}
-                            title={current ? (current.platformName ?? current.label) : 'Logs'}
+                            title={current ? targetTitle(current) : 'Logs'}
+                            version={current && targetVersion(current)}
                             note={current && subtitle(current)}
                             lines={current?.lines ?? []}
                             empty={<NothingRunning onRun={() => setDialog('run')} inert={inert} />}

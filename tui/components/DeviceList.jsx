@@ -40,6 +40,14 @@ export const subtitle = (target) =>
         ? capitalized(target.detail)
         : `${target.label} (${capitalized(target.detail)})`
 
+// The first row of a target: its platform, and the version of its system after it in grey, iOS 17.0
+// or Android 14, or the platform alone when the device does not tell it, like an emulator that is
+// not running, or the web. They are also the title of its log and its version.
+export const targetTitle = (target) => target.platformName ?? target.label
+
+// The version of the system of a target, with no more than two numbers: 16.7.16 → 16.7.
+export const targetVersion = (target) => (target.os ?? "").split(".").slice(0, 2).join(".")
+
 // The dots of a braille cell that go round, in place of the dot of what runs. Menlo has these
 // glyphs; Monaco does not, and takes them from a fallback font.
 // Every spinner turns with one clock, together, so that they all take one frame, not one each.
@@ -147,7 +155,14 @@ export function DeviceList({ targets, selected, onSelect, onStop, onStart, inert
                             {status.spin ? <Spinner color={status.dot} /> : <Text color={status.dot}>•</Text>}
                             <Box flexGrow={1} flexShrink={1}>
                                 <Selectable
-                                    lines={[{ text: target.platformName ?? target.label, color: theme.text.primary, bold: isSelected }]}
+                                    lines={[
+                                        {
+                                            pieces: [
+                                                { text: targetTitle(target), color: theme.text.primary, bold: isSelected },
+                                                target.os && { text: ` ${targetVersion(target)}`, color: theme.text.tertiary },
+                                            ],
+                                        },
+                                    ]}
                                 />
                             </Box>
                             {status.action && (
