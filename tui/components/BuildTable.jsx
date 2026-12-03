@@ -2,6 +2,7 @@ import { statSync } from "node:fs"
 import { relative } from "node:path"
 import { useRef } from "react"
 import { Box, Text, useBoxMetrics } from "ink"
+import { installTarget } from "../../lib/builds.js"
 import { dateText, formatBytes } from "../events.js"
 import { errorPlace } from "../places.js"
 import { theme } from "../theme.js"
@@ -43,7 +44,7 @@ function columnsOf(rows) {
 
 // The actions of a build, on the right of its second row, in the order of Tab, after the link of
 // its file, which is on the left of it (see actionsOf).
-const ACTIONS = ["reveal", "cancel", "delete"]
+const ACTIONS = ["reveal", "cancel", "delete", "install"]
 // What the table takes besides its list: its padding, and + Build, with a blank row over it.
 const CHROME = 2 + LIST_CHROME + 2
 
@@ -169,8 +170,8 @@ function rowOf(build, dir, onAccount) {
 // SubmitTable).
 // builds: oldest first, the ones of the history and the targets of the builder (see Runner), with
 // the type that buildTarget gives them. onCancel(key): cancels a build. onDelete(build): deletes
-// one, without asking. onNew: opens the dialog of + Build. inert: no focus, keys nor clicks.
-export function BuildTable({ builds, dir, selected, onSelect, building, onCancel, onDelete, onNew, onAccount, inert = false }) {
+// one, without asking. onInstall(build): installs one and runs it, asking where. onNew: opens the dialog of + Build. inert: no focus, keys nor clicks.
+export function BuildTable({ builds, dir, selected, onSelect, building, onCancel, onDelete, onInstall, onNew, onAccount, inert = false }) {
     const ref = useRef(null)
     const { width, height } = useBoxMetrics(ref)
     const newest = [...builds].reverse()
@@ -188,7 +189,7 @@ export function BuildTable({ builds, dir, selected, onSelect, building, onCancel
                 drops={DROPS}
                 rowOf={(build) => rows[newest.indexOf(build)]}
                 actions={ACTIONS}
-                actionsOf={(build) => actionsOf(build, { onCancel, onDelete })}
+                actionsOf={(build) => actionsOf(build, { onCancel, onDelete, onInstall })}
                 empty={<NothingBuilt onNew={building ? undefined : onNew} inert={inert} />}
                 width={Math.max(0, width - 4)}
                 fits={Math.max(1, Math.floor((height - CHROME + 1) / ROWS))}
@@ -205,8 +206,10 @@ export function BuildTable({ builds, dir, selected, onSelect, building, onCancel
 }
 
 // The actions of a build: Cancel while it builds, and else Delete, which deletes it, both danger
-// buttons like Remove. reveal: the link of the file it made, once built (see PathLink).
-function actionsOf(build, { onCancel, onDelete }) {
+// buttons like Remove, and on its right Install & Run, for one that installs somewhere (see
+// installTarget), which asks where and runs it there. reveal: the link of the file it made, once
+// built (see PathLink).
+function actionsOf(build, { onCancel, onDelete, onInstall }) {
     switch (build.status) {
         case "running":
             return { cancel: { label: "Cancel", variant: "danger", onPress: () => onCancel(build.key) } }
@@ -214,9 +217,11 @@ function actionsOf(build, { onCancel, onDelete }) {
             return {}
         case "exited": {
             const file = builtFile(build)
+            const installs = !installTarget(resultOf(build)).reason
             return {
                 reveal: file && canReveal() && { onPress: () => reveal(file) },
                 delete: { label: "Delete", variant: "danger", onPress: () => onDelete(build) },
+                install: installs && { label: "Install & Run", variant: "tinted", onPress: () => onInstall(build) },
             }
         }
         default:

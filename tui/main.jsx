@@ -23,11 +23,11 @@ import { ARGS as BUILD_ARGS } from '../commands/build/args.mjs'
 import { P12_PASSWORD_ARG, asFlags as buildFlags } from '../commands/build/ios/args.mjs'
 import { ARGS as CREATE_ARGS } from '../commands/create/args.mjs'
 import { apiKeyOptions, profileCertificateOptions } from '../commands/credentials/args.mjs'
-import { ARGS as RUN_ARGS, findDevice, setDevices } from '../commands/run/args.mjs'
-import { listBuilds } from '../lib/builds.js'
+import { ARGS as RUN_ARGS, deviceOption, devicesOfKinds, findDevice, setDevices } from '../commands/run/args.mjs'
+import { installTarget, listBuilds } from '../lib/builds.js'
 import { Button } from './components/Button.jsx'
 import { CredentialsTab } from './components/CredentialsTab.jsx'
-import { BuildTable, builtFile } from './components/BuildTable.jsx'
+import { BuildTable, builtFile, resultOf } from './components/BuildTable.jsx'
 import { SubmitTable } from './components/SubmitTable.jsx'
 import { DeviceList, subtitle } from './components/DeviceList.jsx'
 import { Image } from './components/Image.jsx'
@@ -106,10 +106,12 @@ const RUN_PREPARE = {
 }
 
 // What to run for the answers of the run dialog, as a target of the runner: "uno run" with every
-// answer as a flag, so it asks nothing.
-function runTarget({ platform, device, team }) {
+// answer as a flag, so it asks nothing. build: the id of a build of the history to install and run
+// as it is, with --build, instead of building the app.
+function runTarget({ platform, device, team, build }) {
+    const from = build ? ['--build', build] : []
     if (platform === 'web')
-        return { key: 'web', label: 'Web', detail: 'Browser', platformName: 'Web', args: ['run', '--platform', 'web'] }
+        return { key: 'web', label: 'Web', detail: 'Browser', platformName: 'Web', args: ['run', ...from, '--platform', 'web'] }
     const found = findDevice(platform, device)
     return {
         key: `${platform}:${found.udid}`,
@@ -118,6 +120,7 @@ function runTarget({ platform, device, team }) {
         platformName: PLATFORM_NAMES[platform],
         args: [
             'run',
+            ...from,
             '--platform',
             platform,
             '--device',
@@ -126,6 +129,22 @@ function runTarget({ platform, device, team }) {
         ],
     }
 }
+
+// The question of where a build of the history installs and runs, Install & Run of the table of the
+// builds: the devices of its platform of the kinds it takes (see installTarget), looked for first.
+function installArgs({ platform, kinds }) {
+    return {
+        device: {
+            badge: 'device',
+            description: 'Where should it run?',
+            options: () => devicesOfKinds(platform, kinds).map((device) => deviceOption(platform, device)),
+            default: () => devicesOfKinds(platform, kinds)[0].udid,
+        },
+    }
+}
+const installPrepare = ({ platform }) => ({
+    device: { text: 'Looking for devices', run: async () => setDevices(platform, await findDevices(platform)) },
+})
 
 // The questions of the run dialog: those of uno run, and the app id, when an iPhone or an iPad runs
 // it, which Xcode registers in the team that signs it, while the project has the provisional one.
@@ -1078,7 +1097,7 @@ function ProjectScreen({
     const [selectedBuild, setSelectedBuild] = useState(null)
     // The platform of the tab of submit, iOS or Android.
     const [submitPlatform, setSubmitPlatform] = useState('ios')
-    // The dialog open: null, "run" or "build".
+    // The dialog open: null, "run", "build", or { install, ARGS, prepare }, of the build to install.
     const [dialog, setDialog] = useState(null)
     const inert = dialog !== null || quitting || covered
 
@@ -1116,6 +1135,24 @@ function ProjectScreen({
         const build = buildTarget(answers)
         builder.start(build)
         setSelectedBuild(build.key)
+    }
+
+    // Installs a build of the history and runs it, in the tab of Run, as + Run does: on the device asked
+    // for, or for the web its site in the browser, which needs no question.
+    const install = (build, device) => {
+        const id = build.id ?? historyId(build)
+        const { platform } = installTarget(resultOf(build))
+        const target = runTarget({ platform, device, build: id })
+        setDialog(null)
+        runner.start(target)
+        setSelected(target.key)
+        setTab('run')
+    }
+    const askInstall = (build) => {
+        const target = installTarget(resultOf(build))
+        if (target.reason) return
+        if (target.platform === 'web') return install(build)
+        setDialog({ install: build, ARGS: installArgs(target), prepare: installPrepare(target) })
     }
 
     // Deletes a build: its folder of the history, with uno builds, and its row. One of the
@@ -1239,6 +1276,7 @@ function ProjectScreen({
                         building={building}
                         onCancel={(key) => builder.stop(key)}
                         onDelete={deleteBuild}
+                        onInstall={askInstall}
                         onAccount={onAccount}
                         onNew={() => {
                             askApple()
@@ -1270,6 +1308,17 @@ function ProjectScreen({
                     note="uno run"
                     prepare={RUN_PREPARE}
                     onSubmit={start}
+                    onCancel={() => setDialog(null)}
+                />
+            )}
+
+            {dialog?.install && (
+                <QuestionsDialog
+                    ARGS={dialog.ARGS}
+                    title="Install & Run"
+                    note={`uno run --build ${dialog.install.id ?? historyId(dialog.install)}`}
+                    prepare={dialog.prepare}
+                    onSubmit={({ device }) => install(dialog.install, device)}
                     onCancel={() => setDialog(null)}
                 />
             )}
