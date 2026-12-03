@@ -8,10 +8,10 @@ import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight.js'
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader.js'
 import { Axis } from '@babylonjs/core/Maths/math.axis.js'
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color.js'
-import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import '@babylonjs/loaders/glTF/2.0/index.js'
-import type { Model } from './game'
+import type { Frame, Model } from './game'
 import * as UI from './ui'
 
 // Renders the fox from assets, or a dancer from the network, one at a time: the button of the UI
@@ -55,12 +55,14 @@ async function load(url: string) {
 }
 
 // Scales a model to fit a unit cube and centers it.
+// Returns its height.
 function place(model: AbstractMesh) {
     const { min, max } = model.getHierarchyBoundingVectors()
     const size = max.subtract(min)
     const scale = 1.5 / Math.max(size.x, size.y, size.z)
     model.scaling.setAll(scale)
     model.position = min.add(max).scaleInPlace(-scale / 2)
+    return size.y * scale
 }
 
 // Michelle is a Mixamo character that three.js hosts for its examples. It is not licensed for
@@ -74,16 +76,22 @@ const MODELS = {
     dancer: { url: DANCER_URL, animation: 'SambaDance' },
 }
 
-type Loaded = { container: AssetContainer; root: AbstractMesh; animation: string }
+type Loaded = {
+    model: Model
+    container: AssetContainer
+    root: AbstractMesh
+    animation: string
+    height: number
+}
 async function loadModel(model: Model): Promise<Loaded> {
     const { url, animation } = MODELS[model]
     const container = await load(url)
     const root = container.meshes[0]!
     // Measured in the scene, where its bounds are computed.
     container.addAllToScene()
-    place(root)
+    const height = place(root)
     container.removeAllFromScene()
-    return { container, root, animation }
+    return { model, container, root, animation, height }
 }
 
 // Each model is loaded once, and again only when it failed.
@@ -123,11 +131,34 @@ await UI.init({
     setPaused,
 })
 
+// Where the top of the model is on the screen, for the label of the UI over it. The model is
+// centered at the origin, so its top is at half its height.
+function frameOf(shown: Loaded): Frame {
+    const width = engine.getRenderWidth()
+    const height = engine.getRenderHeight()
+    const top = Vector3.Project(
+        new Vector3(0, shown.height / 2 + 0.1, 0),
+        Matrix.Identity(),
+        scene.getTransformMatrix(),
+        camera.viewport.toGlobal(width, height),
+    )
+    // Behind the camera, or past its far plane.
+    if (top.z > 1) return { model: shown.model, top: undefined }
+    // From the pixels of the render to the CSS pixels of the canvas.
+    return {
+        model: shown.model,
+        top: {
+            x: (top.x * canvas.clientWidth) / width,
+            y: (top.y * canvas.clientHeight) / height,
+        },
+    }
+}
+
 engine.runRenderLoop(() => {
     const delta = engine.getDeltaTime() / 1000
     if (!paused) shown?.root.rotate(Axis.Y, delta * 0.5)
     scene.render()
     // Submits the scene, which Babylon does at the end of the frame, so that the UI draws over it.
     engine.flushFramebuffer()
-    UI.update()
+    UI.update(frameOf(shown!))
 })

@@ -2,7 +2,7 @@ import { Canvas } from 'uno'
 import * as THREE from 'three/webgpu'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import type { Model, UIOptions } from './game'
+import type { Frame, Model, UIOptions } from './game'
 import * as UI from './ui'
 
 // Renders the fox from assets, or a dancer from the network, one at a time: the button of the UI
@@ -48,7 +48,7 @@ controls.target.set(0, 0.75, 0)
 
 const loader = new GLTFLoader()
 
-// Scales a model to 1.5 at most and stands it on the floor, at the middle.
+// Scales a model to 1.5 at most and stands it on the floor, at the middle. Returns its height.
 function place(model: THREE.Object3D) {
     const box = new THREE.Box3().setFromObject(model)
     const size = box.getSize(new THREE.Vector3())
@@ -56,6 +56,7 @@ function place(model: THREE.Object3D) {
     model.scale.setScalar(scale)
     const center = box.getCenter(new THREE.Vector3())
     model.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale)
+    return size.y * scale
 }
 
 // Michelle is a Mixamo character that three.js hosts for its examples. It is not licensed for
@@ -69,15 +70,15 @@ const MODELS = {
     dancer: { url: DANCER_URL, animation: 'SambaDance' },
 }
 
-type Loaded = { scene: THREE.Object3D; mixer: THREE.AnimationMixer }
+type Loaded = { model: Model; scene: THREE.Object3D; mixer: THREE.AnimationMixer; height: number }
 async function load(model: Model): Promise<Loaded> {
     const { url, animation } = MODELS[model]
     const gltf = await loader.loadAsync(url)
-    place(gltf.scene)
+    const height = place(gltf.scene)
     const mixer = new THREE.AnimationMixer(gltf.scene)
     const clip = gltf.animations.find((clip) => clip.name === animation)
     if (clip) mixer.clipAction(clip).play()
-    return { scene: gltf.scene, mixer }
+    return { model, scene: gltf.scene, mixer, height }
 }
 
 // Each model is loaded once, and again only when it failed.
@@ -101,6 +102,21 @@ async function show(model: Model) {
 await show('fox')
 await UI.init({ canvas, context, device, show, setPaused })
 
+// Where the top of the model is on the screen, for the label of the UI over it.
+const top = new THREE.Vector3()
+function frameOf(shown: Loaded): Frame {
+    top.set(0, shown.height + 0.1, 0).project(camera)
+    // Behind the camera, or past its far plane.
+    if (top.z > 1) return { model: shown.model, top: undefined }
+    return {
+        model: shown.model,
+        top: {
+            x: ((top.x + 1) / 2) * canvas.clientWidth,
+            y: ((1 - top.y) / 2) * canvas.clientHeight,
+        },
+    }
+}
+
 const timer = new THREE.Timer()
 function frame() {
     timer.update()
@@ -108,7 +124,7 @@ function frame() {
     if (shown && !paused) shown.mixer.update(delta)
     controls.update()
     renderer.render(scene, camera)
-    UI.update()
+    UI.update(frameOf(shown!))
     requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)

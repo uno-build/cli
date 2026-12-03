@@ -13,3 +13,10 @@ export type UIOptions = {
     // Stops the animation of the model, or plays it again; that of the model shown next too.
     setPaused: (paused: boolean) => void
 }
+
+// What src/main.ts gives to src/ui.ts in each frame: the model shown, and where its top is on the
+// screen, in CSS pixels from the top left corner, or undefined while it is out of the view.
+export type Frame = {
+    model: Model
+    top: { x: number; y: number } | undefined
+}

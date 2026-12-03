@@ -1,10 +1,13 @@
 import { ResourcesUI, UI } from 'uno/ui'
-import type { Model, UIOptions } from './game'
+import type { Frame, Model, UIOptions } from './game'
 
-// The UI of the game, drawn with @uno.build/ui in front of the scene: a row at the bottom with a
-// square button that pauses the animation of the model and plays it again, and one that switches between the fox
-// and the dancer.
+// The UI of the game, drawn with @uno.build/ui in front of the scene, in two layers:
+// - a HUD without Yoga, a label with the name of the model that follows it on the screen, which
+//   main.ts tells in each frame;
+// - over it, a row at the bottom laid out with Yoga, with a square button that pauses the animation
+//   of the model and plays it again, and one that switches between the fox and the dancer.
 let ui: UI | undefined
+let hud: Hud | undefined
 
 const NAMES: Record<Model, string> = { fox: 'Fox', dancer: 'Dancer' }
 // The height of the buttons, and the width of the square one.
@@ -24,6 +27,7 @@ export async function init({ canvas, context, device, show, setPaused }: UIOptio
     resources.registerImage('play', { image: await loadImage('assets/play.png') })
     resources.registerImage('pause', { image: await loadImage('assets/pause.png') })
     ;({ ui } = await UI.create({ resources }))
+    hud = await createHud(resources)
 
     const root = ui.root!
     root.style('flexDirection', 'column')
@@ -108,17 +112,80 @@ export async function init({ canvas, context, device, show, setPaused }: UIOptio
     })
 
     function resize() {
-        ui!.setViewport(canvas.clientWidth, canvas.clientHeight)
-        ui!.setDevicePixelRatio(devicePixelRatio)
+        for (const layer of [hud!.ui, ui!]) {
+            layer.setViewport(canvas.clientWidth, canvas.clientHeight)
+            layer.setDevicePixelRatio(devicePixelRatio)
+        }
     }
     resize()
     window.addEventListener('resize', resize)
 }
 
+type Hud = Awaited<ReturnType<typeof createHud>>
+
+// The label over the model, like a tooltip: white text on a black box with round corners and an
+// arrow under it. Without Yoga every node is placed by hand, absolute inside its parent: the box
+// takes the size of the text, and it moves with translate, which does not lay anything out again.
+const PADDING_X = 12
+const PADDING_Y = 6
+const ARROW = 10
+
+async function createHud(resources: ResourcesUI) {
+    const { ui } = await UI.create({ resources, yoga: false })
+    const box = ui.create()!
+    box.style('backgroundColor', '#000000')
+    box.style('borderRadius', '8px')
+    const arrow = ui.create()!
+    arrow.style('width', `${ARROW}px`)
+    arrow.style('height', `${ARROW}px`)
+    arrow.style('backgroundColor', '#000000')
+    arrow.style('rotate', 45)
+    const text = ui.create()!
+    text.style('fontFamily', 'ChangaOne')
+    text.style('fontSize', '16px')
+    text.style('color', '#FFFFFF')
+    text.style('left', `${PADDING_X}px`)
+    text.style('top', `${PADDING_Y}px`)
+    box.add(arrow)
+    box.add(text)
+    ui.root!.add(box)
+
+    let model: Model | undefined
+    let width = 0
+    let height = 0
+    // A text without a size takes that of its text, which the layout of update() measures.
+    function setModel(next: Model) {
+        model = next
+        text.text(NAMES[next])
+        ui.update()
+        width = (text.layout.width ?? 0) + PADDING_X * 2
+        height = (text.layout.height ?? 0) + PADDING_Y * 2
+        box.style('width', `${width}px`)
+        box.style('height', `${height}px`)
+        // Half out of the bottom, at the middle, so that it looks like a point.
+        arrow.style('left', `${(width - ARROW) / 2}px`)
+        arrow.style('top', `${height - ARROW / 2}px`)
+    }
+
+    function update({ model: shown, top }: Frame) {
+        if (shown !== model) setModel(shown)
+        box.style('display', top ? 'unset' : 'none')
+        if (top) {
+            // Centered over the top of the model, with the point of the arrow a little above it.
+            box.style('translateX', top.x - width / 2)
+            box.style('translateY', top.y - height - ARROW)
+        }
+        ui.update()
+        ui.draw()
+    }
+    return { ui, update }
+}
+
 // Applies the changes to the UI and draws it over what the frame has drawn so far, so main.ts calls
-// it last in each frame, once the scene is submitted.
-export function update() {
-    if (!ui) return
+// it last in each frame, once the scene is submitted: the HUD first, and the buttons over it.
+export function update(frame: Frame) {
+    if (!ui || !hud) return
+    hud.update(frame)
     ui.update()
     ui.draw()
 }
