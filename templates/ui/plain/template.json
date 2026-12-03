@@ -1,0 +1,6 @@
+{
+    "copy": {
+        "assets/ChangaOne.png": "shared/assets/ChangaOne.png",
+        "assets/ChangaOne.json": "shared/assets/ChangaOne.json"
+    }
+}

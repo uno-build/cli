@@ -1,4 +1,5 @@
 import { Canvas } from 'uno'
+import * as UI from './ui'
 
 const canvas = Canvas.init()
 
@@ -14,6 +15,12 @@ async function main() {
         format,
         alphaMode: 'premultiplied',
     })
+
+    // The cube turns with its own time, which the Pause button of the UI stops.
+    let paused = false
+    let cubeTime = 0
+    let lastTime: number | undefined
+    await UI.init({ canvas, context, device, actions: { Pause: () => (paused = !paused) } })
 
     const module = device.createShaderModule({ code: cubeWGSL })
 
@@ -67,10 +74,12 @@ async function main() {
     }
 
     function frame(time: number) {
+        if (!paused && lastTime !== undefined) cubeTime += (time - lastTime) / 1000
+        lastTime = time
         device.queue.writeBuffer(
             uniformBuffer,
             0,
-            new Float32Array([time / 1000, canvas.width / canvas.height, 0, 0]),
+            new Float32Array([cubeTime, canvas.width / canvas.height, 0, 0]),
         )
 
         const commandEncoder = device.createCommandEncoder()
@@ -100,6 +109,7 @@ async function main() {
         passEncoder.end()
 
         device.queue.submit([commandEncoder.finish()])
+        UI.update()
         requestAnimationFrame(frame)
     }
     requestAnimationFrame(frame)

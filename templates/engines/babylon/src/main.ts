@@ -1,5 +1,6 @@
 import { Canvas } from 'uno'
 import type { AssetContainer } from '@babylonjs/core/assetContainer.js'
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight.js'
@@ -10,10 +11,13 @@ import { Color3, Color4 } from '@babylonjs/core/Maths/math.color.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import '@babylonjs/loaders/glTF/2.0/index.js'
+import * as UI from './ui'
 
-// Renders a local GLB and one from the network side by side. Both models are Khronos glTF sample
-// assets. Fox: model by PixelMannen (CC0), rigging and animation by tomkranis, and glTF conversion
-// by @AsoboStudio and @scurest (both CC BY 4.0).
+// Renders the fox from assets, and the Load Dancer button of the UI loads a dancer from the network
+// next to it.
+// Fox: a Khronos glTF sample asset. Model by PixelMannen (CC0), rigging and animation by tomkranis,
+// and glTF conversion by @AsoboStudio and @scurest (both CC BY 4.0), credited in
+// assets/fox.LICENSE.md.
 const canvas = Canvas.init()
 const engine = new WebGPUEngine(canvas, { antialias: true, adaptToDeviceRatio: true })
 await engine.initAsync()
@@ -43,39 +47,74 @@ window.addEventListener('resize', () => engine.resize())
 // The engine downloads with XMLHttpRequest, so the GLB arrives through fetch as data.
 async function load(url: string) {
     const response = await fetch(url)
+    if (!response.ok) throw new Error(`${url}: ${response.status} ${response.statusText}`)
     return LoadAssetContainerAsync(new Uint8Array(await response.arrayBuffer()), scene, {
         pluginExtension: '.glb',
     })
 }
-const [fox, helmet] = await Promise.all([
-    load('assets/fox.glb'),
-    load(
-        'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/DamagedHelmet/glTF-Binary/DamagedHelmet.glb',
-    ),
-])
+const fox = await load('assets/fox.glb')
 
 // Scales a model to fit a unit cube and centers it at x.
-function place(container: AssetContainer, x: number) {
-    container.addAllToScene()
-    const model = container.meshes[0]!
+function place(model: AbstractMesh, x: number) {
+    model.scaling.setAll(1)
+    model.position.setAll(0)
     const { min, max } = model.getHierarchyBoundingVectors()
     const size = max.subtract(min)
     const scale = 1.5 / Math.max(size.x, size.y, size.z)
     model.scaling.setAll(scale)
     model.position = min.add(max).scaleInPlace(-scale / 2)
     model.position.x += x
-    return model
 }
-const fox_model = place(fox, -0.9)
-const helmet_model = place(helmet, 0.9)
+fox.addAllToScene()
+const fox_model = fox.meshes[0]!
+place(fox_model, 0)
 
-// The loader starts the first animation, so every other one is stopped.
-fox.animationGroups.forEach((group) => (group.name === 'Walk' ? group.start(true) : group.stop()))
+// The loader starts the first animation of each model, so every other one is stopped.
+function play(container: AssetContainer, name: string) {
+    container.animationGroups.forEach((group) =>
+        group.name === name ? group.start(true) : group.stop(),
+    )
+}
+play(fox, 'Walk')
+
+// Michelle is a Mixamo character that three.js hosts for its examples. It is not licensed for
+// redistribution, so the game only loads it from there: replace it with a model of your own before
+// shipping.
+const DANCER_URL =
+    'https://raw.githubusercontent.com/mrdoob/three.js/r187/examples/models/gltf/Michelle.glb'
+let dancer: AssetContainer | undefined
+let loadingDancer = false
+async function loadDancer() {
+    if (dancer || loadingDancer) return
+    loadingDancer = true
+    try {
+        const container = await load(DANCER_URL)
+        container.addAllToScene()
+        place(fox_model, -0.9)
+        place(container.meshes[0]!, 0.9)
+        play(container, 'SambaDance')
+        dancer = container
+        console.log('[babylon] rendering fox.glb and Michelle.glb')
+    } catch (error) {
+        console.error('[babylon] could not load the dancer:', error)
+    } finally {
+        loadingDancer = false
+    }
+}
+// The UI draws with the device and the context of Babylon.
+await UI.init({
+    canvas,
+    context: canvas.getContext('webgpu')!,
+    device: engine._device,
+    actions: { 'Load Dancer': loadDancer },
+})
 
 engine.runRenderLoop(() => {
     const delta = engine.getDeltaTime() / 1000
     fox_model.rotate(Axis.Y, delta * 0.5)
-    helmet_model.rotate(Axis.Y, delta * 0.5)
     scene.render()
+    // Submits the scene, which Babylon does at the end of the frame, so that the UI draws over it.
+    engine.flushFramebuffer()
+    UI.update()
 })
-console.log('[babylon] rendering Fox.glb and DamagedHelmet.glb')
+console.log('[babylon] rendering fox.glb')

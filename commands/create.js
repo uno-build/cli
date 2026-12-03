@@ -3,7 +3,7 @@
 import { chmodSync, cpSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CommandError, fail, parseFlags, resolveArgs, run } from '../lib/args.js'
 import { step } from '../lib/output.js'
@@ -27,15 +27,18 @@ const UI_PACKAGES = {
 
 const TEMPLATES_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates')
 const TEMPLATE_DIR = join(TEMPLATES_DIR, 'base')
-// templates/engines/<engine> is copied over templates/base, replacing the files they both have,
-// all but its template.json, which says what else the engine needs:
+// templates/engines/<engine>, then templates/ui/<ui>, are copied over templates/base, replacing
+// the files they have in common, all but their template.json, which says what else each needs:
 //   copy: { "<destination in the project>": "<source relative to templates/>" }, the files it
-//     shares with other engines, like templates/shared/assets/fox.glb.
+//     shares with others, like templates/shared/assets/fox.glb.
 //   packages: the packages it installs.
 //   sameVersionAs: { "<package>": "<package>" }, the packages that @uno.build/ui does not use, so
 //     they are not among its peerDependencies, and that go at the version of one that is.
-// An engine without one copies its folder only and installs nothing.
+// A folder without one copies its files only and installs nothing.
 const ENGINES_DIR = join(TEMPLATES_DIR, 'engines')
+// Each one has src/ui.ts, which main.ts imports, with init() and update(). The ui options that
+// have no folder yet, the frameworks, take that of none, whose functions do nothing.
+const UIS_DIR = join(TEMPLATES_DIR, 'ui')
 const TEMPLATE_FILE = 'template.json'
 // Template files with {{title}}, {{executable}} and {{app-id}} placeholders, and how each escapes the title.
 const TEMPLATED_FILES = {
@@ -56,13 +59,16 @@ function unoPackages(args) {
 // npm install picks (its latest). Asked even with --ui none, since they are the versions uno
 // supports. A package it has no version for is an error rather than an unchecked latest.
 async function choiceDependencies(dir, args) {
-    const template = readTemplate(args.engine)
-    const names = [...(template.packages ?? []), ...(UI_PACKAGES[args.ui] ?? [])]
+    const templates = templateDirs(args).map(readTemplate)
+    const names = [
+        ...templates.flatMap((template) => template.packages ?? []),
+        ...(UI_PACKAGES[args.ui] ?? []),
+    ]
     if (names.length === 0) return {}
     const peers = JSON.parse(
         await npm(dir, ['view', '@uno.build/ui', 'peerDependencies', '--json']),
     )
-    const sameVersionAs = template.sameVersionAs ?? {}
+    const sameVersionAs = Object.assign({}, ...templates.map((t) => t.sameVersionAs ?? {}))
     const version = (name) => peers[sameVersionAs[name] ?? name]
     const missing = names.filter((name) => !version(name))
     if (missing.length > 0)
@@ -145,31 +151,38 @@ function npm(dir, args) {
     })
 }
 
-// templates/engines/<engine>/template.json, or {} when the engine has none.
-function readTemplate(engine) {
-    const path = join(ENGINES_DIR, engine, TEMPLATE_FILE)
+// The folders copied over templates/base, in order: that of the engine, then that of the ui.
+function templateDirs(args) {
+    const uiDir = join(UIS_DIR, args.ui)
+    return [join(ENGINES_DIR, args.engine), existsSync(uiDir) ? uiDir : join(UIS_DIR, 'none')]
+}
+
+// <folder>/template.json, or {} when the folder has none.
+function readTemplate(folder) {
+    const path = join(folder, TEMPLATE_FILE)
     return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {}
 }
 
-// Copies the engine folder, without its template.json, then each file of its copy. A source that
+// Copies a template folder, without its template.json, then each file of its copy. A source that
 // does not exist is an error here, rather than a file the game misses when it runs.
-function copyEngine(dir, engine) {
-    const engineDir = join(ENGINES_DIR, engine)
-    cpSync(engineDir, dir, {
+function copyTemplateDir(dir, folder) {
+    cpSync(folder, dir, {
         recursive: true,
-        filter: (source) => source !== join(engineDir, TEMPLATE_FILE),
+        filter: (source) => source !== join(folder, TEMPLATE_FILE),
     })
-    for (const [destination, source] of Object.entries(readTemplate(engine).copy ?? {})) {
+    for (const [destination, source] of Object.entries(readTemplate(folder).copy ?? {})) {
         const from = join(TEMPLATES_DIR, source)
         if (!existsSync(from))
-            fail(`${engine}/${TEMPLATE_FILE} copies ${source}, which does not exist.`)
+            fail(
+                `${relative(TEMPLATES_DIR, folder)}/${TEMPLATE_FILE} copies ${source}, which does not exist.`,
+            )
         cpSync(from, join(dir, destination), { recursive: true })
     }
 }
 
 function copyTemplate(dir, executable, args, id) {
     cpSync(TEMPLATE_DIR, dir, { recursive: true })
-    copyEngine(dir, args.engine)
+    for (const folder of templateDirs(args)) copyTemplateDir(dir, folder)
     // npm drops .gitignore when packing the CLI, so the template ships it as "gitignore".
     renameSync(join(dir, 'gitignore'), join(dir, '.gitignore'))
     for (const [file, escapeName] of Object.entries(TEMPLATED_FILES)) {
