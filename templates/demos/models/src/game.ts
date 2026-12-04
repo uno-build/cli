@@ -34,6 +34,12 @@ export type WorldEvents = {
     WORLD_SHOWN: { model: Model }
     // The model could not be loaded, and the next UI_SHOW tries again.
     WORLD_SHOW_FAILED: { model: Model; error: unknown }
+    // The model lit up, with the pointer over it or its label, or selected, or it is no longer lit.
+    WORLD_LIT: { lit: boolean }
+    // The label of the model moved on the screen, when the camera moved, the canvas resized or
+    // another model is shown: top is the top of the model, where the point of the label goes, in
+    // CSS pixels from the top left corner, or undefined while it is out of the view.
+    WORLD_LABEL_MOVED: { top: { x: number; y: number } | undefined }
 }
 
 export type GameEvents = UIEvents & WorldEvents
@@ -41,12 +47,3 @@ export type GameEvents = UIEvents & WorldEvents
 // The events between the UI and the engine, both ways: on() listens to one and returns how to stop,
 // off() stops listening, and emit() calls its listeners at once, with the payload if it has one.
 export const events = new EventEmitter<GameEvents>()
-
-// What src/main.ts gives to src/ui.ts in each frame: the model shown, and where its top is on the
-// screen, in CSS pixels from the top left corner, or undefined while it is out of the view, and
-// whether it is lit, with the pointer over it or selected, so that its label lights up too.
-export type Frame = {
-    model: Model
-    top: { x: number; y: number } | undefined
-    lit: boolean
-}

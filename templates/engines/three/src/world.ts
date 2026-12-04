@@ -29,11 +29,19 @@ export async function createWorld() {
     const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100)
     camera.position.set(0, 1.5, 4)
 
+    // What listens to the camera, told when it moves, while dragged or slowing down after, and when
+    // the canvas resizes.
+    const cameraListeners = new Set<() => void>()
+    const cameraMoved = () => cameraListeners.forEach((listener) => listener())
+    // Where the camera was when the listeners last heard of it.
+    const seen = new THREE.Matrix4()
+
     function resize() {
         renderer.setPixelRatio(devicePixelRatio)
         renderer.setSize(canvas.clientWidth, canvas.clientHeight, false)
         camera.aspect = canvas.clientWidth / canvas.clientHeight
         camera.updateProjectionMatrix()
+        cameraMoved()
     }
     resize()
     window.addEventListener('resize', resize)
@@ -53,9 +61,19 @@ export async function createWorld() {
         device,
         scene,
         camera,
-        // The damping of the controls goes on in each frame.
+        // Calls the listener when the camera moves.
+        onCameraMove(listener: () => void) {
+            cameraListeners.add(listener)
+        },
+        // The damping of the controls goes on in each frame, and the listeners hear when the camera
+        // moved since the frame before, whatever moved it: the controls move it here, and also in
+        // their own handlers, as for a step of the wheel, for which this update says no change.
         update() {
             controls.update()
+            camera.updateMatrixWorld()
+            if (camera.matrixWorld.equals(seen)) return
+            seen.copy(camera.matrixWorld)
+            cameraMoved()
         },
         // Renders the frame, with an outline around this object, if any.
         render(object: THREE.Object3D | undefined) {

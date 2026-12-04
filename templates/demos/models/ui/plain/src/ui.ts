@@ -1,9 +1,9 @@
 import { ResourcesUI, UI } from 'uno/ui'
-import { events, LIT, type Frame, type Model, type UIOptions } from './game'
+import { events, LIT, type Model, type UIOptions } from './game'
 
 // The UI of the game, drawn with @uno.build/ui in front of the scene, in two layers:
 // - a HUD without Yoga, a label with the name of the model that follows it on the screen, which
-//   main.ts tells in each frame, and the frames per second at the top right;
+//   the world tells by events, and the frames per second at the top right;
 // - over it, a row at the bottom laid out with Yoga, with a square button that pauses the animation
 //   of the model and plays it again, and one that switches between the fox and Michelle.
 let ui: UI | undefined
@@ -151,6 +151,8 @@ async function createHud(resources: ResourcesUI) {
     box.style('backgroundColor', '#000000')
     box.style('borderRadius', '8px')
     box.style('opacity', OPACITY)
+    // Hidden until the world tells where it goes.
+    box.style('display', 'none')
     // The opacity of each node multiplies that of its parent, and each one is drawn on its own: the
     // half of the arrow over the box would be darker. So the arrow is cut to the half under it, by
     // a node as wide as the arrow and half as tall, which hides what is out of it.
@@ -208,13 +210,14 @@ async function createHud(resources: ResourcesUI) {
         since = now
     }
 
-    let model: Model | undefined
     let width = 0
     let height = 0
     // A text without a size takes that of its text, which the layout of update() measures.
-    function setModel(next: Model) {
-        model = next
-        text.text(NAMES[next])
+    events.on('WORLD_SHOWN', ({ model }) => {
+        text.text(NAMES[model])
+        // Shown while it measures: under a hidden box the text has no size. place() hides it again
+        // if the model is out of the view.
+        box.style('display', 'unset')
         ui.update()
         // In whole pixels, so that the bottom of the box meets the arrow with no line between them.
         width = Math.round((text.layout.width ?? 0) + PADDING_X * 2)
@@ -224,28 +227,33 @@ async function createHud(resources: ResourcesUI) {
         // Under the bottom, at the middle, so that it looks like a point.
         tail.style('left', `${(width - DIAGONAL) / 2}px`)
         tail.style('top', `${height}px`)
-    }
+        place()
+    })
 
     // Lit, the label takes the color of the outline of the model, with black text, and is opaque.
-    let lit = false
-    function setLit(next: boolean) {
-        lit = next
+    events.on('WORLD_LIT', ({ lit }) => {
         box.style('opacity', lit ? 1 : OPACITY)
         box.style('backgroundColor', lit ? LIT : '#000000')
         arrow.style('backgroundColor', lit ? LIT : '#000000')
         text.style('color', lit ? '#000000' : '#FFFFFF')
-    }
+    })
 
-    function update({ model: shown, top, lit: next }: Frame) {
-        count()
-        if (shown !== model) setModel(shown)
-        if (next !== lit) setLit(next)
+    // Centered over the top of the model, with the point of the arrow a little above it, and again
+    // when the label changes its size.
+    let top: { x: number; y: number } | undefined
+    function place() {
         box.style('display', top ? 'unset' : 'none')
-        if (top) {
-            // Centered over the top of the model, with the point of the arrow a little above it.
-            box.style('translateX', Math.round(top.x - width / 2))
-            box.style('translateY', Math.round(top.y - height - ARROW))
-        }
+        if (!top) return
+        box.style('translateX', Math.round(top.x - width / 2))
+        box.style('translateY', Math.round(top.y - height - ARROW))
+    }
+    events.on('WORLD_LABEL_MOVED', (event) => {
+        top = event.top
+        place()
+    })
+
+    function update() {
+        count()
         ui.update()
         ui.draw()
     }
@@ -254,9 +262,9 @@ async function createHud(resources: ResourcesUI) {
 
 // Applies the changes to the UI and draws it over what the frame has drawn so far, so main.ts calls
 // it last in each frame, once the scene is submitted: the HUD first, and the buttons over it.
-export function update(frame: Frame) {
+export function update() {
     if (!ui || !hud) return
-    hud.update(frame)
+    hud.update()
     ui.update()
     ui.draw()
 }

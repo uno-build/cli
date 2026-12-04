@@ -42,7 +42,7 @@ function place(model: THREE.Object3D) {
 // emit WORLD_SHOWN, or WORLD_SHOW_FAILED when it could not be loaded; its animation stops with
 // UI_PAUSE and plays again with UI_PLAY; and it lights up while the mouse is over it or its label, and a click or a tap on
 // either selects it, lit until another click.
-export function createModels({ canvas, scene, camera }: World) {
+export function createModels({ canvas, scene, camera, onCameraMove }: World) {
     const loader = new GLTFLoader()
 
     async function load(model: Model): Promise<Loaded> {
@@ -63,6 +63,9 @@ export function createModels({ canvas, scene, camera }: World) {
     let selected = false
     // The type of the pointer over the label of the model, if any.
     let label: string | undefined
+    // Whether the model is lit, with the pointer over it or its label, or selected.
+    const isLit = () => hovered || selected || label === 'mouse'
+    let lit = false
 
     // Shows a model in place of the one shown, unlit, loading it the first time. It rejects when
     // the model could not be loaded, so that it can be tried again.
@@ -78,7 +81,28 @@ export function createModels({ canvas, scene, camera }: World) {
         hovered = selected = false
         console.log(`[three] rendering the ${model}`)
         events.emit('WORLD_SHOWN', { model })
+        moveLabel()
     }
+
+    // Where the top of the model is on the screen, for the label of the UI over it. It changes
+    // only when the camera moves, the canvas resizes, or another model is shown: the box around the
+    // model is that of the pose it was loaded with, so its animation does not move it.
+    const point = new THREE.Vector3()
+    function moveLabel() {
+        if (!shown) return
+        // Before the first frame the matrices of the camera are not those of where it is.
+        camera.updateMatrixWorld()
+        point.set(0, shown.box.max.y + 0.1, 0).project(camera)
+        // Behind the camera, or past its far plane.
+        if (point.z > 1) return events.emit('WORLD_LABEL_MOVED', { top: undefined })
+        events.emit('WORLD_LABEL_MOVED', {
+            top: {
+                x: ((point.x + 1) / 2) * canvas.clientWidth,
+                y: ((1 - point.y) / 2) * canvas.clientHeight,
+            },
+        })
+    }
+    onCameraMove(moveLabel)
 
     events.on('UI_SHOW', ({ model }) => {
         show(model).catch((error) => events.emit('WORLD_SHOW_FAILED', { model, error }))
@@ -130,14 +154,18 @@ export function createModels({ canvas, scene, camera }: World) {
         get shown() {
             return shown
         },
-        // Whether the model is lit, with the pointer over it or selected.
+        // Whether the model is lit, as WORLD_LIT last said.
         get lit() {
-            return hovered || selected || label === 'mouse'
+            return lit
         },
         show,
-        // The animation of the model goes on, unless paused.
+        // The animation of the model goes on, unless paused, and WORLD_LIT tells when the model
+        // lights up or is no longer lit, once a frame at most.
         update(delta: number) {
             if (shown && !paused) shown.mixer.update(delta)
+            if (isLit() === lit) return
+            lit = !lit
+            events.emit('WORLD_LIT', { lit })
         },
     }
 }
