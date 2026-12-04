@@ -8,10 +8,7 @@ import {
     uniform,
     vec4,
 } from 'three/tsl'
-import { LIT } from './game'
-
-// The width of the outline, in CSS pixels.
-const OUTLINE = 2
+import { LIT, OUTLINE_WIDTH } from './game'
 
 // The outline of a lit model, of the color of its label: an inverted hull, a copy of each of its
 // meshes that shows only its back faces, pushed out along the normals by the same pixels all
@@ -23,7 +20,10 @@ export function createOutline(canvas: HTMLCanvasElement) {
     // Its width in clip space, which follows the size of the canvas.
     const width = uniform(new THREE.Vector2())
     function resize() {
-        width.value.set((2 * OUTLINE) / canvas.clientWidth, (2 * OUTLINE) / canvas.clientHeight)
+        width.value.set(
+            (2 * OUTLINE_WIDTH) / canvas.clientWidth,
+            (2 * OUTLINE_WIDTH) / canvas.clientHeight,
+        )
     }
     resize()
     window.addEventListener('resize', resize)
