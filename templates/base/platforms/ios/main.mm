@@ -274,7 +274,8 @@ static bool loadAppConfig(std::string* outValue,
 
 @end
 
-// The root view controller, which passes the orientation of the screen to the runtime and locks it as the app asks.
+// The root view controller, which passes the orientation of the screen to the runtime, locks it as the app asks and
+// hides the status bar.
 @interface AppViewController : UIViewController
 - (instancetype)initWithOrientation:(NSString*)orientation;
 - (void)setOrientation:(NSString*)orientation;
@@ -326,6 +327,11 @@ static bool loadAppConfig(std::string* outValue,
         return UIInterfaceOrientationMaskLandscapeRight;
     }
     return [super supportedInterfaceOrientations];
+}
+
+// The app fills the screen without the status bar, as on Android, so that it does not cover the top of the game.
+- (BOOL)prefersStatusBarHidden {
+    return YES;
 }
 
 - (void)applyOrientationToWindowScene:(UIWindowScene*)windowScene {
