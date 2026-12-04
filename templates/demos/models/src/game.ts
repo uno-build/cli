@@ -14,24 +14,29 @@ export type UIOptions = {
     device: GPUDevice
 }
 
-// The events of the game, with their payload: the UI emits the first ones and the engine listens to
-// them, and the engine emits the last ones and the UI listens to them.
-export type GameEvents = {
+// The events that the UI emits and the world listens to, with their payload.
+export type UIEvents = {
     // Show a model in place of the one shown, loading it the first time.
-    show: { model: Model }
+    UI_SHOW: { model: Model }
     // Stop the animation of the model, or play it again; that of the model shown next too.
-    pause: undefined
-    play: undefined
+    UI_PAUSE: undefined
+    UI_PLAY: undefined
     // The pointer went over the label of the model, of this type, mouse, touch or pen, or out of
     // it, and it clicked it.
-    labelOver: { pointerType: string }
-    labelOut: undefined
-    labelClick: undefined
-    // The model is in the scene.
-    shown: { model: Model }
-    // The model could not be loaded, and the next show tries again.
-    showFailed: { model: Model; error: unknown }
+    UI_LABEL_OVER: { pointerType: string }
+    UI_LABEL_OUT: undefined
+    UI_LABEL_CLICK: undefined
 }
+
+// The events that the world emits and the UI listens to, with their payload.
+export type WorldEvents = {
+    // The model is in the scene.
+    WORLD_SHOWN: { model: Model }
+    // The model could not be loaded, and the next UI_SHOW tries again.
+    WORLD_SHOW_FAILED: { model: Model; error: unknown }
+}
+
+export type GameEvents = UIEvents & WorldEvents
 
 // The events between the UI and the engine, both ways: on() listens to one and returns how to stop,
 // off() stops listening, and emit() calls its listeners at once, with the payload if it has one.

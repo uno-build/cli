@@ -38,9 +38,9 @@ function place(model: THREE.Object3D) {
     return new THREE.Box3().setFromObject(model)
 }
 
-// The model shown and what happens to it: it is shown when the UI emits show, then the models emit
-// shown, or showFailed when it could not be loaded; its animation stops with pause and plays again
-// with play; and it lights up while the mouse is over it or its label, and a click or a tap on
+// The model shown and what happens to it: it is shown when the UI emits UI_SHOW, then the models
+// emit WORLD_SHOWN, or WORLD_SHOW_FAILED when it could not be loaded; its animation stops with
+// UI_PAUSE and plays again with UI_PLAY; and it lights up while the mouse is over it or its label, and a click or a tap on
 // either selects it, lit until another click.
 export function createModels({ canvas, scene, camera }: World) {
     const loader = new GLTFLoader()
@@ -77,17 +77,17 @@ export function createModels({ canvas, scene, camera }: World) {
         shown = next
         hovered = selected = false
         console.log(`[three] rendering the ${model}`)
-        events.emit('shown', { model })
+        events.emit('WORLD_SHOWN', { model })
     }
 
-    events.on('show', ({ model }) => {
-        show(model).catch((error) => events.emit('showFailed', { model, error }))
+    events.on('UI_SHOW', ({ model }) => {
+        show(model).catch((error) => events.emit('WORLD_SHOW_FAILED', { model, error }))
     })
-    events.on('pause', () => (paused = true))
-    events.on('play', () => (paused = false))
-    events.on('labelOver', ({ pointerType }) => (label = pointerType))
-    events.on('labelOut', () => (label = undefined))
-    events.on('labelClick', () => (selected = !selected))
+    events.on('UI_PAUSE', () => (paused = true))
+    events.on('UI_PLAY', () => (paused = false))
+    events.on('UI_LABEL_OVER', ({ pointerType }) => (label = pointerType))
+    events.on('UI_LABEL_OUT', () => (label = undefined))
+    events.on('UI_LABEL_CLICK', () => (selected = !selected))
 
     // Whether the pointer at these CSS pixels of the canvas is on the box around the model. Not on
     // its triangles: those of a skinned mesh are posed on the CPU one by one, which takes a long

@@ -86,7 +86,7 @@ export async function init({ canvas, context, device }: UIOptions) {
     let paused = false
     pause.on('click', () => {
         paused = !paused
-        events.emit(paused ? 'pause' : 'play')
+        events.emit(paused ? 'UI_PAUSE' : 'UI_PLAY')
         icon.style('backgroundImage', paused ? 'play' : 'pause')
     })
 
@@ -103,20 +103,20 @@ export async function init({ canvas, context, device }: UIOptions) {
     let shown: Model = 'fox'
     const other = () => (shown === 'fox' ? 'michelle' : 'fox')
     label.text(`Load ${NAMES[other()]}`)
-    // Until the engine emits shown or showFailed, the button does nothing.
+    // Until the world emits WORLD_SHOWN or WORLD_SHOW_FAILED, the button does nothing.
     let loading = false
     load.on('click', () => {
         if (loading) return
         loading = true
         label.text('Loading...')
-        events.emit('show', { model: other() })
+        events.emit('UI_SHOW', { model: other() })
     })
-    events.on('shown', ({ model }) => {
+    events.on('WORLD_SHOWN', ({ model }) => {
         shown = model
         label.text(`Load ${NAMES[other()]}`)
         loading = false
     })
-    events.on('showFailed', ({ model, error }) => {
+    events.on('WORLD_SHOW_FAILED', ({ model, error }) => {
         console.error(`Could not load the ${model}:`, error)
         label.text(`Load ${NAMES[other()]}`)
         loading = false
@@ -183,10 +183,10 @@ async function createHud(resources: ResourcesUI) {
     // The label is part of the model: the mouse over it lights the model, and a click or a tap on
     // it selects the model, as on the model itself.
     box.on('pointerover', (event) =>
-        events.emit('labelOver', { pointerType: event.source_event.pointerType }),
+        events.emit('UI_LABEL_OVER', { pointerType: event.source_event.pointerType }),
     )
-    box.on('pointerout', () => events.emit('labelOut'))
-    box.on('click', () => events.emit('labelClick'))
+    box.on('pointerout', () => events.emit('UI_LABEL_OUT'))
+    box.on('click', () => events.emit('UI_LABEL_CLICK'))
 
     // The frames per second, counted over half a second, at the top right.
     const fps = ui.create()!

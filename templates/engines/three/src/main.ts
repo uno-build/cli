@@ -6,7 +6,8 @@ import { createWorld, type World } from './world'
 
 // Renders the fox, or Michelle, one at a time: the button of the UI switches between them.
 // world.ts draws the scene and models.ts has the model in it. The UI talks with them by the events
-// of game.ts: it emits show, pause and play, and the models emit shown, or showFailed.
+// of game.ts: it emits UI_SHOW, UI_PAUSE and UI_PLAY, and the models emit WORLD_SHOWN, or
+// WORLD_SHOW_FAILED.
 const world = await createWorld()
 const models = createModels(world)
 
