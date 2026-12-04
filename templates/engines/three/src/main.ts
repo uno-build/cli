@@ -4,7 +4,7 @@ import { createModels, type Loaded } from './models'
 import * as UI from './ui'
 import { createWorld, type World } from './world'
 
-// Renders the fox, or the dancer, one at a time: the button of the UI switches between them.
+// Renders the fox, or Michelle, one at a time: the button of the UI switches between them.
 // world.ts draws the scene and models.ts has the model in it. The UI talks with them by events: it
 // emits show, pause and play, and the models emit shown, or showFailed.
 const world = await createWorld()

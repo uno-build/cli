@@ -3,19 +3,19 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { Emitter, GameEvents, Model } from './game'
 import type { World } from './world'
 
-// The fox from assets, or a dancer from the network, one at a time.
+// The fox from assets, or Michelle from the network, one at a time.
 // Fox: a Khronos glTF sample asset. Model by PixelMannen (CC0), rigging and animation by tomkranis,
 // and glTF conversion by @AsoboStudio and @scurest (both CC BY 4.0), credited in
 // assets/fox.LICENSE.md.
 // Michelle is a Mixamo character that three.js hosts for its examples. It is not licensed for
 // redistribution, so the game only loads it from there: replace it with a model of your own before
 // shipping.
-const DANCER_URL =
+const MICHELLE_URL =
     'https://raw.githubusercontent.com/mrdoob/three.js/r187/examples/models/gltf/Michelle.glb'
 // Where each model is and the animation it plays.
 const MODELS = {
     fox: { url: 'assets/fox.glb', animation: 'Walk' },
-    dancer: { url: DANCER_URL, animation: 'SambaDance' },
+    michelle: { url: MICHELLE_URL, animation: 'SambaDance' },
 }
 
 // A model in the scene: its name, its object, the mixer of its animation and the box around it.

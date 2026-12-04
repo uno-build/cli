@@ -1,5 +1,5 @@
-// The models that the game shows, one at a time: the fox at first, and the dancer.
-export type Model = 'fox' | 'dancer'
+// The models that the game shows, one at a time: the fox at first, and Michelle.
+export type Model = 'fox' | 'michelle'
 
 // The color of the model and its label while lit, with the pointer over it or selected.
 export const LIT = '#FFFFFF'

@@ -14,7 +14,7 @@ import '@babylonjs/loaders/glTF/2.0/index.js'
 import type { Frame, Model } from './game'
 import * as UI from './ui'
 
-// Renders the fox from assets, or a dancer from the network, one at a time: the button of the UI
+// Renders the fox from assets, or Michelle from the network, one at a time: the button of the UI
 // switches between them.
 // Fox: a Khronos glTF sample asset. Model by PixelMannen (CC0), rigging and animation by tomkranis,
 // and glTF conversion by @AsoboStudio and @scurest (both CC BY 4.0), credited in
@@ -68,12 +68,12 @@ function place(model: AbstractMesh) {
 // Michelle is a Mixamo character that three.js hosts for its examples. It is not licensed for
 // redistribution, so the game only loads it from there: replace it with a model of your own before
 // shipping.
-const DANCER_URL =
+const MICHELLE_URL =
     'https://raw.githubusercontent.com/mrdoob/three.js/r187/examples/models/gltf/Michelle.glb'
 // Where each model is and the animation it plays.
 const MODELS = {
     fox: { url: 'assets/fox.glb', animation: 'Walk' },
-    dancer: { url: DANCER_URL, animation: 'SambaDance' },
+    michelle: { url: MICHELLE_URL, animation: 'SambaDance' },
 }
 
 type Loaded = {

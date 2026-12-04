@@ -5,11 +5,11 @@ import { LIT, type Frame, type Model, type UIOptions } from './game'
 // - a HUD without Yoga, a label with the name of the model that follows it on the screen, which
 //   main.ts tells in each frame, and the frames per second at the top right;
 // - over it, a row at the bottom laid out with Yoga, with a square button that pauses the animation
-//   of the model and plays it again, and one that switches between the fox and the dancer.
+//   of the model and plays it again, and one that switches between the fox and Michelle.
 let ui: UI | undefined
 let hud: Hud | undefined
 
-const NAMES: Record<Model, string> = { fox: 'Fox', dancer: 'Dancer' }
+const NAMES: Record<Model, string> = { fox: 'Fox', michelle: 'Michelle' }
 // The height of the buttons, and the width of the square one.
 const SIZE = '56px'
 // The background of the buttons: at rest, and opaque with the pointer over them or pressed.
@@ -93,7 +93,7 @@ export async function init({ canvas, context, device, events }: UIOptions) {
 
     // The game starts with the fox, and the button loads the other model.
     let shown: Model = 'fox'
-    const other = () => (shown === 'fox' ? 'dancer' : 'fox')
+    const other = () => (shown === 'fox' ? 'michelle' : 'fox')
     label.text(`Load ${NAMES[other()]}`)
     // Until the engine emits shown or showFailed, the button does nothing.
     let loading = false
