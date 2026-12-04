@@ -10,7 +10,7 @@
 // that uno keeps, the one of --team or else the only one, --set registers it in its team first, and
 // fails with bundle_id_taken, writing nothing, when another team has it. Without a key, Xcode or the
 // profile created registers it later. Google Play has no such question: the first .aab uploaded in
-// the Play Console takes it, for good. The provisioning profiles kept for the project for another
+// the Play Console registers it, and it cannot be changed. The provisioning profiles kept for the project for another
 // app id no longer sign it, which it warns of. Its result is { appId, previous, platforms, apple },
 // apple being { team, registered } when it asked Apple, registered false when the team had it, or
 // null.
@@ -117,7 +117,7 @@ async function main() {
     const platforms = writeAppId(root, id)
     if (platforms.includes('android')) {
         emit('info', {
-            text: `Google Play takes ${id} with the first .aab uploaded in the Play Console, for good.`,
+            text: `Google Play takes ${id} with the first .aab uploaded in the Play Console.`,
         })
     }
     return { appId: id, previous: current, platforms, apple }

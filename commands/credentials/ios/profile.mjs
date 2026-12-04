@@ -326,7 +326,7 @@ export async function exportProfile(id, dir) {
     return { ...describe(saved, project), ...(await exportCredential(saved, dir, name)) }
 }
 
-// Removes a provisioning profile for good, by its id.
+// Removes a provisioning profile by its id.
 export async function removeProfile(id) {
     const removed = await removeCredential('profile', id)
     if (!removed) {

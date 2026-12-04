@@ -244,7 +244,7 @@ export async function exportCertificate(id, dir) {
     return { ...describe(saved), ...files }
 }
 
-// Removes a certificate for good, by its id.
+// Removes a certificate by its id.
 export async function removeCertificate(id) {
     const removed = await removeCredential('certificate', id)
     if (!removed) {

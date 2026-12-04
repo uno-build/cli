@@ -368,7 +368,7 @@ function projectKeystore() {
 // The signing of a release build of Android, as the TUI asks it: the keystore of the project with
 // when it expires and the start of its SHA-256, so that it is known which one it is, or, when the
 // project has none, Create a project keystore or Import a keystore, which uno credentials makes or
-// imports for the project, for good, before the build. --keystore, which signs with one that uno
+// imports for the project before the build. --keystore, which signs with one that uno
 // does not keep, is for CI, and the TUI offers it only to a project without an id in its
 // uno.config.json, which uno keeps no keystore for. A build of the TUI is always signed, on iOS
 // too: an unsigned one, to sign it later, is for the command line, and so is a .p12 or an identity

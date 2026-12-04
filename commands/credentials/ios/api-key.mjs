@@ -120,7 +120,7 @@ export async function exportApiKey(id, dir) {
     return { ...describe(saved), ...(await exportCredential(saved, dir, `AuthKey_${saved.keyId}.p8`)) }
 }
 
-// Removes a key for good, by its id.
+// Removes a key by its id.
 export async function removeApiKey(id) {
     const removed = await removeCredential('api-key', id)
     if (!removed) {

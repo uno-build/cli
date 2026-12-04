@@ -114,7 +114,7 @@ export const ARGS = defineArgs({
             },
             { value: 'import', label: 'Import', hint: '(one you already have)' },
             { value: 'export', label: 'Export', hint: '(a copy of one, with its password, as import takes it)' },
-            { value: 'remove', label: 'Remove', hint: '(deletes it for good)' },
+            { value: 'remove', label: 'Remove', hint: '(deletes it)' },
         ],
     },
     // The file to import. The password of a keystore is UNO_KEYSTORE_PASSWORD, and the one of a .p12

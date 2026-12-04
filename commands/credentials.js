@@ -18,7 +18,7 @@
 //
 // Each credential kept has an id, which list gives, and export and remove take with --id. export writes a copy of it
 // into the folder of --dir, named as it is known, with its password next to it in a .password file, for the ones that
-// have one: what import takes back, as it is. It never writes over a file. remove deletes it for good.
+// have one: what import takes back, as it is. It never writes over a file. remove deletes it.
 //
 // The keystore is the upload key of a project, which signs its release builds. create makes one, and import takes
 // the one of a keystore the user has, whose password is UNO_KEYSTORE_PASSWORD, or its .password file, and the one of

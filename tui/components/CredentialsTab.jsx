@@ -198,7 +198,7 @@ const SERVICE_ACCOUNT_KEY_ARGS = {
     },
 }
 
-// What removing a credential asks first: it is gone for good.
+// What removing a credential asks first: it cannot be undone.
 const confirmArgs = (description, danger) => ({
     remove: {
         badge: 'confirm',
@@ -247,7 +247,7 @@ const IMPORT_ARGS = {
     },
 }
 
-// What removing a key asks first: it is gone for good, and with it the updates of what it signed.
+// What removing a key asks first: it cannot be undone, and with it go the updates of what it signed.
 const removeArgs = (key) =>
     confirmArgs(
         `Delete the keystore of ${key.name}?`,

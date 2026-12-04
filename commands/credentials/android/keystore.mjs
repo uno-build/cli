@@ -242,7 +242,7 @@ export async function exportKeystore(id, dir) {
     return { ...describe(saved, title, paths), ...files }
 }
 
-// Removes a keystore for good, by its id.
+// Removes a keystore by its id.
 export async function removeKeystore(id) {
     const removed = await removeCredential('keystore', id)
     if (!removed) {

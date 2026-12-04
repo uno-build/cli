@@ -1,5 +1,5 @@
 // The app id where the TUI needs it: uno create leaves a provisional one (see lib/app-id.js), and what
-// takes it for good, a signed build or a run on an iPhone or an iPad, a store build of Android, or a
+// registers it, a signed build or a run on an iPhone or an iPad, a store build of Android, or a
 // provisioning profile, asks the real one, while the project has the provisional one. The answer is
 // set right there, in the dialog, with "uno app-id --set", which registers it in Apple first: when
 // another team has it, or it cannot be set, the dialog says so and asks it again, keeping the answers

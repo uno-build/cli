@@ -74,7 +74,7 @@ export async function exportServiceAccountKey(id, dir) {
     }
 }
 
-// Removes a key for good, by its id.
+// Removes a key by its id.
 export async function removeServiceAccountKey(id) {
     const removed = (await removeCredential('service-account-key', id)) ?? notFound(id)
     return { removed: describe(removed) }

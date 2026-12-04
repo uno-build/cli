@@ -1,5 +1,5 @@
 // The app id of a project: the provisional one of uno create, uno app-id, which says it and sets another one after
-// Apple says it is free, and what takes it for good, which fails with no_app_id while it is the provisional one. Run
+// Apple says it is free, and what registers it, which fails with no_app_id while it is the provisional one. Run
 // as commands with a home of their own, and with the Apple of fake-apple.mjs.
 import { after, describe, test } from 'node:test'
 import assert from 'node:assert/strict'

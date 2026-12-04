@@ -86,7 +86,7 @@ function escapeXml(text) {
 
 function generatedFiles(args, id) {
     const pkg = {}
-    // id names the project for good: its credentials in ~/.uno/credentials, and the cloud, are
+    // id names the project: its credentials in ~/.uno/credentials, and the cloud, are
     // kept by it, so that the title, the bundle id of iOS and the application id of Android can
     // differ and change. A random UUID, unique without asking anyone.
     // title is the name of the app under its icon, and version its version: the builds write both

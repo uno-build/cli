@@ -561,7 +561,7 @@ async function main() {
         })
     }
 
-    // A signed device build registers the app id in Apple, by Xcode or by its profile, for good.
+    // A signed device build registers the app id in Apple, by Xcode or by its profile.
     if (options.target === 'device' && !options.unsigned) requireAppId(bundleId(), 'A signed build for a device')
 
     const uno_config = loadUnoConfig(cwd, options.config)
