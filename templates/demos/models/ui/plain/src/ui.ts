@@ -12,8 +12,14 @@ let hud: Hud | undefined
 const NAMES: Record<Model, string> = { fox: 'Fox', michelle: 'Michelle' }
 // The height of the buttons, and the width of the square one.
 const SIZE = '56px'
-// The background of the buttons: at rest, and opaque with the pointer over them or pressed.
-const COLORS = { rest: '#00000080', hover: '#000000', pressed: '#000000' }
+// The look of the buttons: black at 80% at rest, and opaque with a lit border with the pointer over
+// them or pressed, like the outline of a model. The border is drawn over the background, so at rest
+// it is clear: the background under it is already black at 80%, and a black one over it would be
+// darker.
+const LOOKS = {
+    rest: { background: '#000000CC', border: '2px solid #00000000' },
+    lit: { background: '#000000', border: `2px solid ${LIT}` },
+}
 
 async function loadImage(url: string) {
     return createImageBitmap(await (await fetch(url)).blob())
@@ -47,15 +53,17 @@ export async function init({ canvas, context, device, events }: UIOptions) {
         node.style('height', SIZE)
         node.style('alignItems', 'center')
         node.style('justifyContent', 'center')
-        node.style('backgroundColor', COLORS.rest)
-        node.style('border', '2px solid #000000')
         node.style('borderRadius', '12px')
         row.add(node)
-        // Turns opaque with the pointer over it, a mouse, or while pressed, also by a finger.
+        // It lights up with the pointer over it, a mouse, or while pressed, also by a finger.
         let over = false
         let pressed = false
-        const light = () =>
-            node.style('backgroundColor', COLORS[pressed ? 'pressed' : over ? 'hover' : 'rest'])
+        const light = () => {
+            const look = LOOKS[pressed || over ? 'lit' : 'rest']
+            node.style('backgroundColor', look.background)
+            node.style('border', look.border)
+        }
+        light()
         node.on('pointerover', () => ((over = true), light()))
         node.on('pointerout', () => ((over = pressed = false), light()))
         node.on('pointerdown', () => ((pressed = true), light()))
@@ -127,23 +135,40 @@ export async function init({ canvas, context, device, events }: UIOptions) {
 type Hud = Awaited<ReturnType<typeof createHud>>
 
 // The label over the model, like a tooltip: white text on a black box with round corners and an
-// arrow under it. Without Yoga every node is placed by hand, absolute inside its parent: the box
-// takes the size of the text, and it moves with translate, which does not lay anything out again.
+// arrow under it, at 80% unless lit. Without Yoga every node is placed by hand, absolute inside its
+// parent: the box takes the size of the text, and it moves with translate, which does not lay
+// anything out again.
 const PADDING_X = 12
 const PADDING_Y = 6
 const ARROW = 10
+// The arrow is a square turned 45°, as wide as its diagonal.
+const DIAGONAL = ARROW * Math.SQRT2
+const OPACITY = 0.8
 
 async function createHud(resources: ResourcesUI, events: UIOptions['events']) {
     const { ui } = await UI.create({ resources, yoga: false })
     const box = ui.create()!
     box.style('backgroundColor', '#000000')
     box.style('borderRadius', '8px')
+    box.style('opacity', OPACITY)
+    // The opacity of each node multiplies that of its parent, and each one is drawn on its own: the
+    // half of the arrow over the box would be darker. So the arrow is cut to the half under it, by
+    // a node as wide as the arrow and half as tall, which hides what is out of it.
+    const tail = ui.create()!
+    tail.style('width', `${DIAGONAL}px`)
+    tail.style('height', `${DIAGONAL / 2}px`)
+    tail.style('overflow', 'hidden')
     const arrow = ui.create()!
     arrow.style('width', `${ARROW}px`)
     arrow.style('height', `${ARROW}px`)
     arrow.style('backgroundColor', '#000000')
     arrow.style('rotate', 45)
+    // Its middle on the top of the tail, so that the half under it shows.
+    arrow.style('left', `${(DIAGONAL - ARROW) / 2}px`)
+    arrow.style('top', `${-ARROW / 2}px`)
+    tail.add(arrow)
     // So that the pointer over the arrow and the text is over the box.
+    tail.style('pointerEvents', 'none')
     arrow.style('pointerEvents', 'none')
     const text = ui.create()!
     text.style('fontFamily', 'ChangaOne')
@@ -152,7 +177,7 @@ async function createHud(resources: ResourcesUI, events: UIOptions['events']) {
     text.style('left', `${PADDING_X}px`)
     text.style('top', `${PADDING_Y}px`)
     text.style('pointerEvents', 'none')
-    box.add(arrow)
+    box.add(tail)
     box.add(text)
     ui.root!.add(box)
     // The label is part of the model: the mouse over it lights the model, and a click or a tap on
@@ -191,19 +216,21 @@ async function createHud(resources: ResourcesUI, events: UIOptions['events']) {
         model = next
         text.text(NAMES[next])
         ui.update()
-        width = (text.layout.width ?? 0) + PADDING_X * 2
-        height = (text.layout.height ?? 0) + PADDING_Y * 2
+        // In whole pixels, so that the bottom of the box meets the arrow with no line between them.
+        width = Math.round((text.layout.width ?? 0) + PADDING_X * 2)
+        height = Math.round((text.layout.height ?? 0) + PADDING_Y * 2)
         box.style('width', `${width}px`)
         box.style('height', `${height}px`)
-        // Half out of the bottom, at the middle, so that it looks like a point.
-        arrow.style('left', `${(width - ARROW) / 2}px`)
-        arrow.style('top', `${height - ARROW / 2}px`)
+        // Under the bottom, at the middle, so that it looks like a point.
+        tail.style('left', `${(width - DIAGONAL) / 2}px`)
+        tail.style('top', `${height}px`)
     }
 
-    // Lit, the label takes the color of the outline of the model, with black text.
+    // Lit, the label takes the color of the outline of the model, with black text, and is opaque.
     let lit = false
     function setLit(next: boolean) {
         lit = next
+        box.style('opacity', lit ? 1 : OPACITY)
         box.style('backgroundColor', lit ? LIT : '#000000')
         arrow.style('backgroundColor', lit ? LIT : '#000000')
         text.style('color', lit ? '#000000' : '#FFFFFF')
@@ -216,8 +243,8 @@ async function createHud(resources: ResourcesUI, events: UIOptions['events']) {
         box.style('display', top ? 'unset' : 'none')
         if (top) {
             // Centered over the top of the model, with the point of the arrow a little above it.
-            box.style('translateX', top.x - width / 2)
-            box.style('translateY', top.y - height - ARROW)
+            box.style('translateX', Math.round(top.x - width / 2))
+            box.style('translateY', Math.round(top.y - height - ARROW))
         }
         ui.update()
         ui.draw()
