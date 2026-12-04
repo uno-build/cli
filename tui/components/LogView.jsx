@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { Box, Text, useBoxMetrics, useFocus, useFocusManager, useInput } from "ink"
+import { openBrowser } from "../../lib/browser.js"
 import { copyToClipboard, holdSelection } from "../clipboard.js"
 import { useFocusVisible } from "../focus.js"
 import { boxOf, isInside, useMouse } from "../mouse.js"
@@ -37,6 +38,9 @@ const KIND_COLORS = {
 // else, or a dialog over it let it go.
 // Its title, its note and `right` when it is a text are selected as the rest of the screen, and so is
 // what `empty` says, apart from what is next to it (see SelectionGroup).
+// A piece with href is a link, underlined in the blue of the links of the web (see the url Button),
+// which lightens to mist under the pointer: a click on it, released over it, opens it in the
+// browser; a drag from it selects, as from the rest of the line.
 // When there are no lines, `empty` shows instead. inert: it takes no focus, keys nor clicks.
 // source: what it shows, like the key of a target; another one starts again at its end.
 // id: to give it the focus from outside, and to tell it from another log on screen.
@@ -64,6 +68,9 @@ export function LogView({ id = "logs", lines, empty, title, version, note, right
     const anchorRef = useRef(null)
     const movedRef = useRef(false)
     const copyingRef = useRef(false)
+    // The link the button went down on, and the one under the pointer, each { line, href }.
+    const pressedLinkRef = useRef(null)
+    const [hoveredLink, setHoveredLink] = useState(null)
     const viewport = useBoxMetrics(viewportRef)
 
     const height = viewport.height
@@ -80,7 +87,10 @@ export function LogView({ id = "logs", lines, empty, title, version, note, right
     }, [source])
 
     useEffect(() => {
-        if (inert) setSelection(null)
+        if (inert) {
+            setSelection(null)
+            setHoveredLink(null)
+        }
     }, [inert])
 
     useEffect(() => () => holdSelection(holder, false), [])
@@ -110,6 +120,25 @@ export function LogView({ id = "logs", lines, empty, title, version, note, right
         return { line: at.line, column: at.from + Math.max(0, Math.min(at.to - at.from, event.x - box.x)) }
     }
 
+    // The link under the pointer, { line, href }, or null: only on the text of a piece with href,
+    // not past the end of its row.
+    const linkAt = (event) => {
+        if (!isInside(viewportRef, event)) return null
+        const box = boxOf(viewportRef)
+        const at = rows[y + event.y - box.y]
+        if (!at) return null
+        const column = at.from + event.x - box.x
+        if (column >= at.to) return null
+        let start = 0
+        for (const piece of lines[at.line].pieces) {
+            const end = start + piece.text.length
+            if (column >= start && column < end) return piece.href ? { line: at.line, href: piece.href } : null
+            start = end
+        }
+        return null
+    }
+    const sameLink = (a, b) => Boolean(a && b && a.line === b.line && a.href === b.href)
+
     useInput(
         (_input, key) => {
             if (key.escape) setSelection(null)
@@ -121,9 +150,15 @@ export function LogView({ id = "logs", lines, empty, title, version, note, right
 
     useMouse((event) => {
         if (inert) return
+        if (event.type === "move" || event.type === "drag") {
+            const link = event.type === "move" ? linkAt(event) : null
+            if (!sameLink(link, hoveredLink) && (link || hoveredLink)) setHoveredLink(link)
+        }
         if (event.type === "up") {
             draggingRef.current = false
             setDragging(false)
+            const pressedLink = pressedLinkRef.current
+            pressedLinkRef.current = null
             if (selectingRef.current) {
                 selectingRef.current = false
                 const text = selectionRef.current ? selectedText(lines, selectionRef.current) : ""
@@ -132,7 +167,7 @@ export function LogView({ id = "logs", lines, empty, title, version, note, right
                 } else if (copyingRef.current) {
                     if (text) copyToClipboard(text)
                     setSelection(null)
-                }
+                } else if (sameLink(pressedLink, linkAt(event))) openBrowser(pressedLink.href)
             }
             return
         }
@@ -159,6 +194,7 @@ export function LogView({ id = "logs", lines, empty, title, version, note, right
                 movedRef.current = false
                 copyingRef.current = copying
                 anchorRef.current = at
+                pressedLinkRef.current = event.consumed ? null : linkAt(event)
             }
             return
         }
@@ -198,7 +234,13 @@ export function LogView({ id = "logs", lines, empty, title, version, note, right
                             : rows
                                   .slice(y, y + height)
                                   .map((row, i) => (
-                                      <LogLine key={y + i} line={lines[row.line]} row={row} range={rangeOf(selection, row.line)} />
+                                      <LogLine
+                                          key={y + i}
+                                          line={lines[row.line]}
+                                          row={row}
+                                          range={rangeOf(selection, row.line)}
+                                          hoveredHref={hoveredLink?.line === row.line ? hoveredLink.href : null}
+                                      />
                                   ))}
                     </Box>
                     <Box ref={scrollbarRef} width={1} flexDirection="column">
@@ -280,8 +322,8 @@ function selectedText(lines, selection) {
 }
 
 // A row of a line in its colours, with the part in the selection, if any, on the colour of the
-// selection.
-function LogLine({ line, row, range }) {
+// selection. hoveredHref: the link of the line under the pointer, in mist.
+function LogLine({ line, row, range, hoveredHref }) {
     const base = KIND_COLORS[line.kind]
     const own = slice(line.pieces, row.from, row.to)
     const shifted = range && [Math.max(0, range[0] - row.from), range[1] - row.from]
@@ -293,9 +335,18 @@ function LogLine({ line, row, range }) {
             {pieces.map((piece, i) => (
                 <Text
                     key={i}
-                    color={piece.selected ? theme.text.primary : (piece.fg ?? base)}
+                    color={
+                        piece.selected
+                            ? theme.text.primary
+                            : piece.href
+                              ? piece.href === hoveredHref
+                                  ? palette.mist
+                                  : palette.blue
+                              : (piece.fg ?? base)
+                    }
                     backgroundColor={piece.selected ? SELECTION : undefined}
                     bold={piece.bold}
+                    underline={Boolean(piece.href)}
                 >
                     {piece.text}
                 </Text>

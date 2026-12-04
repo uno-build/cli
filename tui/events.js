@@ -1,6 +1,7 @@
 // The events of the commands of uno (see lib/output.js) as the lines of a log, for people: each
-// line is { pieces, kind }, its pieces being { text, fg, bold } in the colours of the design
-// system, and kind the colour of the pieces without one (see LogView). The commands print no
+// line is { pieces, kind }, its pieces being { text, fg, bold, href } in the colours of the design
+// system, and kind the colour of the pieces without one (see LogView). A piece with href is a link
+// to it, which LogView shows in the blue of the links of the web and opens with a click. The commands print no
 // colours: the look is all here.
 import path from "node:path"
 import { theme } from "./theme.js"
@@ -352,7 +353,7 @@ export function eventLines(event) {
             return [
                 line(
                     "out",
-                    { text: event.url, fg: theme.highlight },
+                    { text: event.url, href: event.url },
                     event.secure === false ? muted("   (network, without WebGPU: not a secure context)") : null,
                 ),
             ]

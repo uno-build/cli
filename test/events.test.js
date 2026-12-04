@@ -124,6 +124,11 @@ describe('eventLines', () => {
         })
         assert.match(text(shown), /^http:\/\/10\.0\.0\.2:8000 +\(network, without WebGPU/)
     })
+
+    test('a url is a link to it', () => {
+        const [shown] = eventLines({ type: 'url', kind: 'local', url: 'http://localhost:8000' })
+        assert.deepEqual(shown.pieces, [{ text: 'http://localhost:8000', href: 'http://localhost:8000' }])
+    })
 })
 
 describe('resultLines', () => {

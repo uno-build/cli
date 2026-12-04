@@ -44,7 +44,7 @@ export const theme = {
         default: "#2A2A3A",
         strong: "#3A3A4E",
     },
-    // What stands out without being a status: the folders of the projects, the URLs, and what goes on,
+    // What stands out without being a status: the folders of the projects, and what goes on,
     // like Stopping… or Building….
     highlight: palette.orange,
     // In dark mode the brand inverts: #8080FD fill with a dark label (5.6:1). Never white on #8080FD.
