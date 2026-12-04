@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import type { Emitter, GameEvents, Model } from './game'
+import { events, type Model } from './game'
 import type { World } from './world'
 
 // The fox from assets, or Michelle from the network, one at a time.
@@ -42,7 +42,7 @@ function place(model: THREE.Object3D) {
 // shown, or showFailed when it could not be loaded; its animation stops with pause and plays again
 // with play; and it lights up while the mouse is over it or its label, and a click or a tap on
 // either selects it, lit until another click.
-export function createModels({ canvas, scene, camera }: World, events: Emitter<GameEvents>) {
+export function createModels({ canvas, scene, camera }: World) {
     const loader = new GLTFLoader()
 
     async function load(model: Model): Promise<Loaded> {

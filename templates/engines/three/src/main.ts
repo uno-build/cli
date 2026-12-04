@@ -1,19 +1,18 @@
 import * as THREE from 'three/webgpu'
-import { Emitter, type Frame, type GameEvents } from './game'
+import type { Frame } from './game'
 import { createModels, type Loaded } from './models'
 import * as UI from './ui'
 import { createWorld, type World } from './world'
 
 // Renders the fox, or Michelle, one at a time: the button of the UI switches between them.
-// world.ts draws the scene and models.ts has the model in it. The UI talks with them by events: it
-// emits show, pause and play, and the models emit shown, or showFailed.
+// world.ts draws the scene and models.ts has the model in it. The UI talks with them by the events
+// of game.ts: it emits show, pause and play, and the models emit shown, or showFailed.
 const world = await createWorld()
-const events = new Emitter<GameEvents>()
-const models = createModels(world, events)
+const models = createModels(world)
 
 await models.show('fox')
 const { canvas, context, device } = world
-await UI.init({ canvas, context, device, events })
+await UI.init({ canvas, context, device })
 // The shaders of the outline compile the first time it renders, which would stop the first select
 // for a moment.
 world.render(models.shown!.scene)
@@ -45,4 +44,5 @@ function frame() {
     UI.update(frameOf(world, shown, models.lit))
     requestAnimationFrame(frame)
 }
+
 requestAnimationFrame(frame)

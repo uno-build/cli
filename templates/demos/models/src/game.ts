@@ -1,3 +1,5 @@
+import { EventEmitter } from 'uno/ui/events'
+
 // The models that the game shows, one at a time: the fox at first, and Michelle.
 export type Model = 'fox' | 'michelle'
 
@@ -10,8 +12,6 @@ export type UIOptions = {
     // The UI draws with the context and the device of the engine.
     context: GPUCanvasContext
     device: GPUDevice
-    // The events between the UI and the engine, both ways.
-    events: Emitter<GameEvents>
 }
 
 // The events of the game, with their payload: the UI emits the first ones and the engine listens to
@@ -33,29 +33,9 @@ export type GameEvents = {
     showFailed: { model: Model; error: unknown }
 }
 
-// An event emitter typed by its events: on() listens to one, off() stops listening, and emit()
-// calls its listeners at once, in the order they were added, with the payload if it has one.
-export class Emitter<Events extends Record<string, unknown>> {
-    private listeners = new Map<keyof Events, Set<(payload: never) => void>>()
-
-    on<K extends keyof Events>(type: K, listener: (payload: Events[K]) => void) {
-        let listeners = this.listeners.get(type)
-        if (!listeners) this.listeners.set(type, (listeners = new Set()))
-        listeners.add(listener)
-    }
-
-    off<K extends keyof Events>(type: K, listener: (payload: Events[K]) => void) {
-        this.listeners.get(type)?.delete(listener)
-    }
-
-    emit<K extends keyof Events>(
-        type: K,
-        ...[payload]: Events[K] extends undefined ? [] : [payload: Events[K]]
-    ) {
-        for (const listener of [...(this.listeners.get(type) ?? [])])
-            (listener as (payload: Events[K] | undefined) => void)(payload)
-    }
-}
+// The events between the UI and the engine, both ways: on() listens to one and returns how to stop,
+// off() stops listening, and emit() calls its listeners at once, with the payload if it has one.
+export const events = new EventEmitter<GameEvents>()
 
 // What src/main.ts gives to src/ui.ts in each frame: the model shown, and where its top is on the
 // screen, in CSS pixels from the top left corner, or undefined while it is out of the view, and

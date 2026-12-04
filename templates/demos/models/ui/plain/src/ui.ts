@@ -1,5 +1,5 @@
 import { ResourcesUI, UI } from 'uno/ui'
-import { LIT, type Frame, type Model, type UIOptions } from './game'
+import { events, LIT, type Frame, type Model, type UIOptions } from './game'
 
 // The UI of the game, drawn with @uno.build/ui in front of the scene, in two layers:
 // - a HUD without Yoga, a label with the name of the model that follows it on the screen, which
@@ -25,7 +25,7 @@ async function loadImage(url: string) {
     return createImageBitmap(await (await fetch(url)).blob())
 }
 
-export async function init({ canvas, context, device, events }: UIOptions) {
+export async function init({ canvas, context, device }: UIOptions) {
     const resources = await ResourcesUI.create({ canvas, context, device })
     // A font atlas made with npx @uno.build/fonts ChangaOne.ttf, which has the ASCII characters.
     const data = await fetch('assets/ChangaOne.json').then((response) => response.json())
@@ -33,7 +33,7 @@ export async function init({ canvas, context, device, events }: UIOptions) {
     resources.registerImage('play', { image: await loadImage('assets/play.png') })
     resources.registerImage('pause', { image: await loadImage('assets/pause.png') })
     ;({ ui } = await UI.create({ resources }))
-    hud = await createHud(resources, events)
+    hud = await createHud(resources)
 
     const root = ui.root!
     root.style('flexDirection', 'column')
@@ -145,7 +145,7 @@ const ARROW = 10
 const DIAGONAL = ARROW * Math.SQRT2
 const OPACITY = 0.8
 
-async function createHud(resources: ResourcesUI, events: UIOptions['events']) {
+async function createHud(resources: ResourcesUI) {
     const { ui } = await UI.create({ resources, yoga: false })
     const box = ui.create()!
     box.style('backgroundColor', '#000000')
