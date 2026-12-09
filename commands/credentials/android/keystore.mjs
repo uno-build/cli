@@ -143,6 +143,8 @@ export async function createKeystore(project, title) {
                 PASSWORD_VAR,
             ],
             password,
+            {},
+            { announce: true },
         ),
     )
 }
@@ -195,6 +197,7 @@ export async function importKeystore(project, title, file) {
                 ],
                 password,
                 { [KEY_PASSWORD_VAR]: process.env.UNO_KEY_PASSWORD ?? password },
+                { announce: true },
             )
         } catch (error) {
             fail(`The key of ${file} could not be imported.`, {

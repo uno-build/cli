@@ -14,7 +14,7 @@ import { exec as execIn, homePath } from './xcode.mjs'
 
 const cwd = process.cwd()
 // Tools run in the project root.
-const exec = (command, args) => execIn(command, args, { cwd })
+const exec = (command, args, options) => execIn(command, args, { cwd, ...options })
 
 // The plist of a provisioning profile, the content of its CMS, read with node-forge: security cms would want a
 // keychain, which a CI machine may not have. A file that is not a profile fails with invalid_credentials.
@@ -174,8 +174,10 @@ export async function signApp(app_path, signer, profile) {
             ...(keychain ? ['--keychain', keychain] : []),
             '--timestamp=none',
         ]
-        await exec('codesign', [...args, framework_path])
-        await exec('codesign', [...args, '--entitlements', profile.entitlements_path, app_path])
+        await exec('codesign', [...args, framework_path], { announce: true })
+        await exec('codesign', [...args, '--entitlements', profile.entitlements_path, app_path], {
+            announce: true,
+        })
     }
     // An identity of the keychains of the user, or the one of a .p12 in a keychain of its own.
     if (signer.p12) {

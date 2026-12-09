@@ -12,7 +12,7 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import semver from 'semver'
-import { CommandError, emit, fail, forward, step } from '../../lib/output.js'
+import { CommandError, emit, emitExec, fail, forward, step } from '../../lib/output.js'
 import { hermesBytecodePath, resolveBundleArgs } from '../bundle/config.mjs'
 
 const BUNDLER = path.join(
@@ -25,7 +25,8 @@ const RELEASE_REPOSITORY = 'uno-build/runtime'
 
 // Runs a tool and resolves with its stdout, which it reads, so it prints nothing. When the tool
 // fails, it fails with what the tool said on stderr as the output of the error.
-export function exec(command, args, { cwd = process.cwd() } = {}) {
+export function exec(command, args, { cwd = process.cwd(), announce = false } = {}) {
+    if (announce) emitExec(command, args)
     return new Promise((resolve, reject) => {
         const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
         let stdout = ''
@@ -110,6 +111,7 @@ export function nativeBundlePath(uno_config) {
 export async function bundleNative(root, uno_config) {
     await forward(BUNDLER, resolveBundleArgs(uno_config, 'native'), {
         cwd: root,
+        title: 'Bundling native',
         failure: 'The native bundle failed.',
     })
     return nativeBundlePath(uno_config)

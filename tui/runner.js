@@ -11,7 +11,7 @@ import { spawn } from "node:child_process"
 import { EventEmitter } from "node:events"
 import { fileURLToPath } from "node:url"
 import { parseEvent } from "../lib/output.js"
-import { eventLines, line, resultLines, stepLine } from "./events.js"
+import { eventLines, line, resultLines, shellQuote, stepLine, treeLine } from "./events.js"
 import { session, useChanges } from "./session.js"
 
 const UNO = fileURLToPath(new URL("../bin/uno.js", import.meta.url))
@@ -24,12 +24,6 @@ const KILL_AFTER = 8000
 // Escape codes, of colours or of cursor moves, which a tool may print and a log has no use for:
 // the look of the lines is that of their events.
 const ESCAPES = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
-
-// A value as the shell takes it, for the command shown at the top of a log: My Game → 'My Game'.
-function shellQuote(value) {
-    const text = String(value)
-    return /^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`
-}
 
 // A line of text of a kind, as the lines of a log are (see events.js).
 function textLine(text, kind) {
@@ -186,6 +180,11 @@ export class Command extends EventEmitter {
         })
     }
 
+    // Feeds one line of stdout into the log, turning NDJSON events into styled lines.
+    ingest(text) {
+        this.#line(text)
+    }
+
     // A line of stdout: an event of the command (see lib/output.js), as the lines it shows, or
     // else a line as it is printed, like the output of a tool that is not an event.
     #line(text) {
@@ -193,11 +192,17 @@ export class Command extends EventEmitter {
         if (!event) return this.#push(text, "out")
         if (event.type === "step") {
             // A step is one line, which changes when it ends, with how long it took since it started.
-            const shown = this.#steps.get(event.id)
-            if (shown && event.status !== "start") {
-                Object.assign(shown, styled(stepLine({ ...event, ms: Date.now() - shown.started })))
+            const node = this.#steps.get(event.id)
+            if (node && event.status !== "start") {
+                node.base[0] = stepLine({ ...event, ms: Date.now() - node.started })
+                this.#refreshNode(node)
             } else {
-                this.#steps.set(event.id, Object.assign(this.#add(stepLine(event)), { started: Date.now() }))
+                const parent = event.parent ? (this.#steps.get(event.parent) ?? null) : null
+                const created = this.#addNode(parent, [stepLine(event)], {
+                    id: event.id,
+                    started: Date.now(),
+                })
+                this.#steps.set(event.id, created)
                 this.step = event.title
             }
             return
@@ -210,7 +215,48 @@ export class Command extends EventEmitter {
         }
         if (event.type === "error") this.error = event
         if (event.type === "warn") this.warnings.push(event)
-        for (const shown of eventLines(event)) this.#add(shown)
+        const parent = event.parent ? (this.#steps.get(event.parent) ?? null) : null
+        this.#addNode(parent, eventLines(event, this.cwd))
+    }
+
+    #addNode(parent, base, extra = {}) {
+        const node = { parent, base, lines: [], children: [], ...extra }
+        if (parent) {
+            const previous = parent.children.at(-1)
+            parent.children.push(node)
+            const [ancestors, last] = this.#treePosition(node)
+            node.lines = base.map((shown, index) => this.#add(treeLine(shown, ancestors, last, index > 0)))
+            if (previous) this.#refreshSubtree(previous)
+        } else {
+            node.lines = base.map((shown) => this.#add(shown))
+        }
+        return node
+    }
+
+    #treePosition(node) {
+        const ancestors = []
+        let current = node.parent
+        while (current?.parent) {
+            ancestors.unshift(current.parent.children.at(-1) === current)
+            current = current.parent
+        }
+        return [ancestors, node.parent.children.at(-1) === node]
+    }
+
+    #refreshNode(node) {
+        if (!node.parent) {
+            for (let i = 0; i < node.base.length; i++) Object.assign(node.lines[i], styled(node.base[i]))
+            return
+        }
+        const [ancestors, last] = this.#treePosition(node)
+        for (let i = 0; i < node.base.length; i++) {
+            Object.assign(node.lines[i], styled(treeLine(node.base[i], ancestors, last, i > 0)))
+        }
+    }
+
+    #refreshSubtree(node) {
+        this.#refreshNode(node)
+        for (const child of node.children) this.#refreshSubtree(child)
     }
 
     #push(text, kind) {

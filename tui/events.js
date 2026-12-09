@@ -3,11 +3,19 @@
 // system, and kind the colour of the pieces without one (see LogView). A piece with href is a link
 // to it, which LogView shows in the blue of the links of the web and opens with a click. The commands print no
 // colours: the look is all here.
+import { homedir } from "node:os"
 import path from "node:path"
 import { theme } from "./theme.js"
 
 const muted = (text) => ({ text, fg: theme.text.tertiary })
+const guide = (text) => ({ text, fg: theme.text.disabled })
 const plain = (text) => ({ text })
+
+// A value as the shell takes it, for commands in a log: My Game → 'My Game'.
+export function shellQuote(value) {
+    const text = String(value)
+    return /^[\w@%+=:,./~-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`
+}
 
 // A line of a kind, of pieces or texts, a text being a piece without a colour of its own.
 export function line(kind, ...pieces) {
@@ -24,6 +32,45 @@ export function line(kind, ...pieces) {
 function shortPath(cwd, file) {
     const relative = path.relative(cwd, file)
     return relative && !relative.startsWith("..") ? relative : file
+}
+
+// Shortens an absolute path inside cwd or under the home folder, also after key= in a flag like
+// -Puno.config=/path/to/uno.config.json.
+function shortArg(cwd, value) {
+    const text = String(value)
+    const home = homedir()
+    const shorten = (file) => {
+        if (!file || !path.isAbsolute(file)) return file
+        if (cwd) {
+            const relative = path.relative(cwd, file)
+            if (relative && !relative.startsWith("..") && !path.isAbsolute(relative)) return relative
+        }
+        if (file === home) return "~"
+        if (file.startsWith(`${home}${path.sep}`)) return `~${file.slice(home.length)}`
+        return file
+    }
+    if (path.isAbsolute(text)) return shorten(text)
+    const eq = text.indexOf("=")
+    if (eq > 0 && path.isAbsolute(text.slice(eq + 1))) {
+        return `${text.slice(0, eq + 1)}${shorten(text.slice(eq + 1))}`
+    }
+    return text
+}
+
+// An external command run inside a command of uno, as $ <command> <args>, with paths shortened.
+export function execLine(event, cwd) {
+    const parts = [event.command, ...(event.args ?? [])].map((arg) => shellQuote(shortArg(cwd, arg)))
+    return line("command", `$ ${parts.join(" ")}`)
+}
+
+// Adds tree-guide prefixes (├─ , └─ , │  ) to a line at its position in a step tree.
+// ancestors is a list of booleans saying whether each ancestor above the direct parent is the last
+// child of its own parent; last says whether this item is the last child of its direct parent.
+export function treeLine(shown, ancestors, last, continuation = false) {
+    const prefix =
+        ancestors.map((isLast) => (isLast ? "   " : "│  ")).join("") +
+        (continuation ? (last ? "   " : "│  ") : last ? "└─ " : "├─ ")
+    return { kind: shown.kind, pieces: [guide(prefix), ...shown.pieces] }
 }
 
 // A time in milliseconds since the epoch as hh:mm:ss.mmm of the local time.
@@ -334,20 +381,22 @@ export function resultLines(args, data, cwd) {
 
 // The lines of any event but a step, whose line the runner keeps to change it, and a result,
 // which resultLines takes.
-export function eventLines(event) {
+export function eventLines(event, cwd) {
     switch (event.type) {
+        case "exec":
+            return [execLine(event, cwd)]
         case "log":
             return logLines(event)
         // With the tool that printed it before it, in grey.
         case "output":
             return [line("out", event.source ? muted(`${event.source} `) : null, plain(event.text ?? ""))]
         case "info":
-            return [line("note", event.text ?? ""), ...restLines(event, ["type", "text"], "  ")]
+            return [line("note", event.text ?? ""), ...restLines(event, ["type", "text", "parent"], "  ")]
         case "warn":
             return [
                 line("warn", `! ${event.text}`),
                 ...(event.hint ? [line("note", `  ${event.hint}`)] : []),
-                ...restLines(event, ["type", "text", "hint"], "  "),
+                ...restLines(event, ["type", "text", "hint", "parent"], "  "),
             ]
         case "url":
             return [

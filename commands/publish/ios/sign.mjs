@@ -179,28 +179,26 @@ async function main() {
                     keychain,
                     '--timestamp=none',
                 ]
-                for (const code of embeddedCode(app_path)) await exec('codesign', [...args, code])
-                await exec('codesign', [
-                    ...args,
-                    '--entitlements',
-                    profile.entitlements_path,
-                    app_path,
-                ])
+                for (const code of embeddedCode(app_path)) {
+                    await exec('codesign', [...args, code], { announce: true })
+                }
+                await exec(
+                    'codesign',
+                    [...args, '--entitlements', profile.entitlements_path, app_path],
+                    { announce: true },
+                )
                 return identity
             },
         )
-        await exec('codesign', ['--verify', '--deep', '--strict', app_path])
+        await exec('codesign', ['--verify', '--deep', '--strict', app_path], { announce: true })
 
         await mkdir(path.dirname(ipa_path), { recursive: true })
         await rm(ipa_path, { force: true })
-        await exec('ditto', [
-            '-c',
-            '-k',
-            '--norsrc',
-            '--keepParent',
-            path.dirname(app_path),
-            ipa_path,
-        ])
+        await exec(
+            'ditto',
+            ['-c', '-k', '--norsrc', '--keepParent', path.dirname(app_path), ipa_path],
+            { announce: true },
+        )
 
         const result = {
             ipa: ipa_path,

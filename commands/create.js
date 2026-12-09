@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { CommandError, fail, parseFlags, resolveArgs, run } from '../lib/args.js'
-import { step } from '../lib/output.js'
+import { emitExec, step } from '../lib/output.js'
 import { rememberProject } from '../lib/projects.js'
 import { slug } from '../lib/text.js'
 import { writeXcodeEnv } from './build/ios/xcode.mjs'
@@ -117,6 +117,7 @@ function generatedFiles(args, id) {
 // Runs npm with its output captured, so that stdout has only the events. Resolves with what it
 // printed to stdout, and rejects with all its output when it fails.
 function npm(dir, args) {
+    emitExec('npm', args)
     return new Promise((resolvePromise, reject) => {
         const child = spawn('npm', args, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] })
         let stdout = ''

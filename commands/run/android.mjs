@@ -22,7 +22,7 @@ import process from 'node:process'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { emit, fail, forward, run, step } from '../../lib/output.js'
+import { emit, emitExec, fail, forward, run, step } from '../../lib/output.js'
 import { runNativeConsole } from '../bundle/console.mjs'
 import { androidSdk } from '../build/android/sdk.mjs'
 import { buildTools } from '../build/android/sign.mjs'
@@ -54,7 +54,9 @@ async function startEmulator(sdk, adb, name) {
     while (serials.includes(`emulator-${port}`)) port += 2
     const serial = `emulator-${port}`
     const emulator = path.join(sdk, 'emulator/emulator')
-    const child = spawn(emulator, ['-avd', name, '-port', String(port)], {
+    const emulator_args = ['-avd', name, '-port', String(port)]
+    emitExec(emulator, emulator_args)
+    const child = spawn(emulator, emulator_args, {
         detached: true,
         stdio: 'ignore',
     })
@@ -65,7 +67,7 @@ async function startEmulator(sdk, adb, name) {
     })
     return () =>
         Promise.race([
-            exec(adb, ['-s', serial, 'wait-for-device', 'shell', BOOTED]).then(() => serial),
+            exec(adb, ['-s', serial, 'wait-for-device', 'shell', BOOTED], { announce: true }).then(() => serial),
             exited.then((reason) =>
                 fail(`The emulator of ${name} did not boot: ${reason}.`, {
                     code: 'launch_failed',
@@ -172,6 +174,7 @@ async function main() {
         // The build has its own steps, and its result is the APK.
         ;({ apk: apk_path } = await forward(BUILDER, ['--abi', abi, '--config', options.config], {
             cwd,
+            title: 'Building for Android',
             failure: 'The Android build failed.',
         }))
         app_id = JSON.parse(readFileSync(path.join(cwd, OUTPUT_METADATA), 'utf8')).applicationId
@@ -180,7 +183,7 @@ async function main() {
     const serial = booted ? await step(`Booting ${device.name}`, booted) : device.udid
     await step(`Installing on ${device.name}`, async () => {
         try {
-            await exec(adb, ['-s', serial, 'install', '-r', apk_path])
+            await exec(adb, ['-s', serial, 'install', '-r', apk_path], { announce: true })
         } catch (error) {
             // The app is there signed with another key, like a debug build of uno run under a release one: Android
             // takes no update of it, only the app again, without its data, which is not for uno to drop.
@@ -204,10 +207,11 @@ async function main() {
         .split('\n')
         .pop()
     // am start says what went wrong in its output, and exits with 0.
-    const started = await exec(adb, [
-        ...['-s', serial, 'shell', 'am', 'start', '-S', '-W'],
-        ...['-n', activity, '--ez', 'uno.cdp', 'true'],
-    ])
+    const started = await exec(
+        adb,
+        [...['-s', serial, 'shell', 'am', 'start', '-S', '-W'], ...['-n', activity, '--ez', 'uno.cdp', 'true']],
+        { announce: true },
+    )
     if (/^Error/m.test(started))
         fail(`${app_id} did not start.`, { code: 'launch_failed', output: started })
     const pid = spawnSync(adb, ['-s', serial, 'shell', 'pidof', app_id], { encoding: 'utf8' })
@@ -234,6 +238,7 @@ async function main() {
     // Closing the app ends the loop of log, and so the console.
     const stop = () => spawnSync(adb, ['-s', serial, 'shell', 'am', 'force-stop', app_id])
     process.on('SIGINT', stop)
+    emitExec(adb, ['-s', serial, 'shell', logcat])
     const ran = await runNativeConsole(cwd, adb, ['-s', serial, 'shell', log], process.env, {
         stop,
         timeout: options.timeout ? Number(options.timeout) : undefined,

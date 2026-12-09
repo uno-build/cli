@@ -37,8 +37,8 @@ function deliveryId(stdout, stderr) {
     const json = altoolJson(stdout, stderr)
     const found = json
         ? JSON.stringify(json).match(
-              new RegExp(`"[^"]*delivery[^"]*"\\s*:\\s*"(${UUID.source})"`, 'i'),
-          )
+            new RegExp(`"[^"]*delivery[^"]*"\\s*:\\s*"(${UUID.source})"`, 'i'),
+        )
         : undefined
     if (found) return found[1]
     return `${stdout}\n${stderr}`.match(new RegExp(`delivery[^\\n]*?(${UUID.source})`, 'i'))?.[1]
@@ -109,7 +109,7 @@ export async function checkUpload(options, name, ipa) {
         `/apps?filter[bundleId]=${encodeURIComponent(ipa.bundleId)}&fields[apps]=bundleId,name&limit=1`,
     )
     if (!app) {
-        fail(`App Store Connect has no app ${ipa.bundleId}.`, {
+        fail(`App Store Connect has no app "${ipa.bundleId}"`, {
             code: 'app_missing',
             hint: `Create it once in https://appstoreconnect.apple.com/apps, with + → New App and the bundle id ${ipa.bundleId}: the API cannot.`,
         })
@@ -118,7 +118,7 @@ export async function checkUpload(options, name, ipa) {
         token,
         'GET',
         `/builds?filter[app]=${app.id}&filter[version]=${encodeURIComponent(ipa.buildNumber)}` +
-            `&filter[preReleaseVersion.version]=${encodeURIComponent(ipa.version)}&limit=1`,
+        `&filter[preReleaseVersion.version]=${encodeURIComponent(ipa.version)}&limit=1`,
     )
     if (taken) {
         fail(`${app.attributes.name} has the build ${ipa.buildNumber} of ${ipa.version} already.`, {
@@ -142,6 +142,7 @@ async function main() {
         p8: options.p8,
         issuerId: options['issuer-id'],
         keyId: options['key-id'],
+        announce: true,
     }))
     if (code !== 0) {
         fail(`App Store Connect did not take ${name}.`, {

@@ -25,7 +25,7 @@ import {
     savedCertificates,
     savedCredential,
 } from '../../../lib/credentials.js'
-import { CommandError, emit, fail } from '../../../lib/output.js'
+import { CommandError, emit, emitExec, fail } from '../../../lib/output.js'
 import { issueIdentity, readCertificate as readDer, readP12 } from '../../publish/ios/identity.mjs'
 import { keyWithTeam } from './api-key.mjs'
 
@@ -42,11 +42,12 @@ export function certificatePassword(p12) {
 // The certificate of a .p12 encrypted with AES, which node-forge does not read, by openssl: { sha1, name, team,
 // expires }, or undefined when it does not open.
 function opensslCertificate(p12, password) {
-    const read = spawnSync(
-        'openssl',
-        ['pkcs12', '-in', p12, '-nokeys', '-clcerts', '-passin', 'env:UNO_P12_SECRET'],
-        { encoding: 'utf8', env: { ...process.env, UNO_P12_SECRET: password } },
-    )
+    const args = ['pkcs12', '-in', p12, '-nokeys', '-clcerts', '-passin', 'env:UNO_P12_SECRET']
+    emitExec('openssl', args)
+    const read = spawnSync('openssl', args, {
+        encoding: 'utf8',
+        env: { ...process.env, UNO_P12_SECRET: password },
+    })
     const pem = read.status === 0 && read.stdout.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/)
     if (!pem) return undefined
     const certificate = new X509Certificate(pem[0])

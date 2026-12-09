@@ -9,11 +9,13 @@ import {
     Done,
     Exit,
     emit,
+    emitExec,
     exec,
     fail,
     forward,
     parseEvent,
     run,
+    scriptResult,
     setOutput,
     step,
 } from '../lib/output.js'
@@ -176,6 +178,30 @@ describe('step', () => {
         })
         assert.notEqual(out[0].id, out[2].id)
     })
+
+    test('nested steps and events inside a step carry its id as parent', async () => {
+        const out = await events(async () => {
+            await step('Outer', async () => {
+                emit('info', { text: 'note' })
+                await step('Inner', async () => {
+                    emitExec('xcodebuild', ['-scheme', 'App', '-p', 's3cret'], { hide: 's3cret' })
+                })
+            })
+        })
+        const outer = out[0].id
+        const inner = out[2].id
+        assert.equal(out[0].parent, undefined)
+        assert.deepEqual(out[1], { type: 'info', text: 'note', parent: outer })
+        assert.equal(out[2].parent, outer)
+        assert.deepEqual(out[3], {
+            type: 'exec',
+            command: 'xcodebuild',
+            args: ['-scheme', 'App', '-p', '***'],
+            parent: inner,
+        })
+        assert.equal(out[4].parent, outer)
+        assert.equal(out[5].parent, undefined)
+    })
 })
 
 describe('exec', () => {
@@ -277,6 +303,66 @@ describe('forward', () => {
             })
         })
         assert.deepEqual(out, [])
+    })
+
+    test('with title, wraps the child in a parent step and preserves nested parents', async () => {
+        const grandchild = script('grandchild', `await step('Leaf', async () => {})`)
+        const child = script(
+            'child',
+            `const { forward } = await import(${JSON.stringify(OUTPUT)})
+             await forward(${JSON.stringify(grandchild)}, [], { title: 'Middle' })
+             return { ok: true }`,
+        )
+        let result
+        const out = await events(async () => {
+            result = await forward(child, [], { title: 'Top' })
+        })
+        assert.deepEqual(result, { ok: true })
+        const [topStart, midStart, leafStart, leafDone, midDone, topDone] = out
+        assert.deepEqual(
+            out.map((event) => [event.title, event.status]),
+            [
+                ['Top', 'start'],
+                ['Middle', 'start'],
+                ['Leaf', 'start'],
+                ['Leaf', 'done'],
+                ['Middle', 'done'],
+                ['Top', 'done'],
+            ],
+        )
+        assert.equal(topStart.parent, undefined)
+        assert.equal(midStart.parent, topStart.id)
+        assert.equal(leafStart.parent, midStart.id)
+        assert.equal(leafDone.parent, midStart.id)
+        assert.equal(midDone.parent, topStart.id)
+        assert.equal(topDone.parent, undefined)
+    })
+
+    test('with title, emits the parent step failure before the child error event', async () => {
+        const path = script('fails-titled', `fail('Broken build', { code: 'build_failed' })`)
+        let error
+        const out = await events(async () => {
+            error = await forward(path, [], { title: 'Building' }).catch((thrown) => thrown)
+        })
+        assert.ok(error instanceof Exit)
+        assert.deepEqual(
+            out.map((event) => [event.type, event.status ?? event.code]),
+            [
+                ['step', 'start'],
+                ['step', 'fail'],
+                ['error', 'build_failed'],
+            ],
+        )
+    })
+
+    test('scriptResult with passOn attaches the enclosing step as parent', async () => {
+        const path = script('sub', `emit('info', { text: 'from child' })\nreturn { n: 1 }`)
+        const out = await events(async () => {
+            await step('Asking', () => scriptResult(path, [], { passOn: true }))
+        })
+        assert.equal(out[1].type, 'info')
+        assert.equal(out[1].text, 'from child')
+        assert.equal(out[1].parent, out[0].id)
     })
 })
 

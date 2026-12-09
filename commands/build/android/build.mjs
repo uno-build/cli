@@ -36,7 +36,7 @@ import { parseArgs } from 'node:util'
 import { buildNumberOf, checkBuildNumber } from '../../../lib/build-number.js'
 import { recordBuild } from '../../../lib/builds.js'
 import { projectId } from '../../../lib/credentials.js'
-import { CommandError, emit, fail, run, step } from '../../../lib/output.js'
+import { CommandError, emit, emitExec, fail, run, step } from '../../../lib/output.js'
 import { loadUnoConfig } from '../../bundle/config.mjs'
 import { bundleNative, ensureRuntime, exec, homePath, readRuntimeVersion } from '../native.mjs'
 import { androidSdk } from './sdk.mjs'
@@ -58,7 +58,7 @@ function ensureRuntimeRepository(version) {
         asset: 'uno-android.zip',
         name: 'maven',
         label: 'build.uno:runtime',
-        unzip: (zip_path, dir) => exec(jar, ['xf', zip_path], { cwd: dir }),
+        unzip: (zip_path, dir) => exec(jar, ['xf', zip_path], { cwd: dir, announce: true }),
     })
 }
 
@@ -67,6 +67,7 @@ function ensureRuntimeRepository(version) {
 function gradle(args, sdk, log_path) {
     const [command, command_args] =
         process.platform === 'win32' ? ['gradlew.bat', args] : ['sh', ['gradlew', ...args]]
+    emitExec(command, command_args)
     return new Promise((resolve, reject) => {
         const child = spawn(command, command_args, {
             cwd: PROJECT_DIR,

@@ -1,7 +1,9 @@
 // The events of the commands as the lines of the logs of the TUI.
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { durationText, eventLines, line, resultLines, stepLine } from '../tui/events.js'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { durationText, eventLines, execLine, line, resultLines, stepLine, treeLine } from '../tui/events.js'
 
 const text = (shown) => shown.pieces.map((piece) => piece.text).join('')
 
@@ -128,6 +130,46 @@ describe('eventLines', () => {
     test('a url is a link to it', () => {
         const [shown] = eventLines({ type: 'url', kind: 'local', url: 'http://localhost:8000' })
         assert.deepEqual(shown.pieces, [{ text: 'http://localhost:8000', href: 'http://localhost:8000' }])
+    })
+
+    test('an exec event shows the full command with cwd and home paths shortened and spaces quoted', () => {
+        const [shown] = eventLines(
+            {
+                type: 'exec',
+                command: join(homedir(), 'bin/tool'),
+                args: [
+                    '-project',
+                    '/game/platforms/ios/App.xcodeproj',
+                    '-Puno.config=/game/uno.config.json',
+                    '-name',
+                    'My Game',
+                ],
+            },
+            '/game',
+        )
+        assert.equal(shown.kind, 'command')
+        assert.equal(
+            text(shown),
+            "$ ~/bin/tool -project platforms/ios/App.xcodeproj -Puno.config=uno.config.json -name 'My Game'",
+        )
+    })
+
+    test('parent is not shown as an extra field on info or warn events', () => {
+        const info = eventLines({ type: 'info', text: 'Apple: VALID', parent: '1.1' })
+        const warn = eventLines({ type: 'warn', text: 'Careful', hint: 'Fix it', parent: '1.1' })
+        assert.deepEqual(info.map(text), ['Apple: VALID'])
+        assert.deepEqual(warn.map(text), ['! Careful', '  Fix it'])
+    })
+})
+
+describe('treeLine', () => {
+    test('prefixes branches and continuation lines for nested items', () => {
+        const item = execLine({ command: 'hermesc', args: ['-O'] })
+        assert.equal(text(treeLine(item, [], false)), '├─ $ hermesc -O')
+        assert.equal(text(treeLine(item, [], true)), '└─ $ hermesc -O')
+        assert.equal(text(treeLine(item, [false, true], true)), '│     └─ $ hermesc -O')
+        assert.equal(text(treeLine(line('note', '  hint'), [false], false, true)), '│  │    hint')
+        assert.equal(text(treeLine(line('note', '  hint'), [true], true, true)), '        hint')
     })
 })
 

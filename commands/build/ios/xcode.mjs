@@ -76,7 +76,7 @@ function ensureFramework(version) {
         asset: FRAMEWORK_ASSET,
         name: 'uno.xcframework',
         label: 'uno.xcframework',
-        unzip: (zip_path, dir) => exec('ditto', ['-x', '-k', zip_path, dir]),
+        unzip: (zip_path, dir) => exec('ditto', ['-x', '-k', zip_path, dir], { announce: true }),
     })
 }
 

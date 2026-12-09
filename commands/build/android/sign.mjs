@@ -12,7 +12,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { spawn, spawnSync } from 'node:child_process'
 import { TYPES, credentialOfFile, savedKeystore } from '../../../lib/credentials.js'
-import { CommandError, fail } from '../../../lib/output.js'
+import { CommandError, emitExec, fail } from '../../../lib/output.js'
 import { homePath } from '../native.mjs'
 
 // The variable the tools read the password from.
@@ -36,7 +36,8 @@ function spawnArgs(command, args) {
 
 // Runs a tool with the password of the key in its environment, in PASSWORD_VAR, and the variables of env, and resolves
 // with its stdout. A failure fails with what it said, without the password nor the values of env.
-export function runTool(command, args, password, env = {}) {
+export function runTool(command, args, password, env = {}, { announce = false } = {}) {
+    if (announce) emitExec(command, args, { hide: [password, ...Object.values(env)] })
     return new Promise((resolve, reject) => {
         const [file, file_args, options] = spawnArgs(command, args)
         const child = spawn(file, file_args, {
@@ -213,7 +214,9 @@ export async function releaseKey(options, id) {
 export async function signApk(sdk, input, output, key) {
     const tools = buildTools(sdk)
     const aligned = `${output}.aligned`
-    await runTool(executable(tools, 'zipalign'), ['-f', '-p', '4', input, aligned])
+    await runTool(executable(tools, 'zipalign'), ['-f', '-p', '4', input, aligned], undefined, {}, {
+        announce: true,
+    })
     try {
         await runTool(
             executable(tools, 'apksigner'),
@@ -234,6 +237,8 @@ export async function signApk(sdk, input, output, key) {
                 aligned,
             ],
             key.password,
+            {},
+            { announce: true },
         )
     } finally {
         await rm(aligned, { force: true })
@@ -261,5 +266,7 @@ export async function signAab(input, output, key) {
             key.alias,
         ],
         key.password,
+        {},
+        { announce: true },
     )
 }

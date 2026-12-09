@@ -57,7 +57,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { spawn } from 'node:child_process'
 import { parseArgs } from 'node:util'
-import { CommandError, emit, fail, run, step } from '../../../lib/output.js'
+import { CommandError, emit, emitExec, fail, run, step } from '../../../lib/output.js'
 import { loadUnoConfig } from '../../bundle/config.mjs'
 import { DISTRIBUTIONS, projectBundleId } from '../../../lib/apple.js'
 import { requireAppId } from '../../../lib/app-id.js'
@@ -72,7 +72,7 @@ const cwd = process.cwd()
 const USAGE =
     'Usage: node commands/build/ios/build.mjs [--target device|simulator] [--configuration release|debug] [--distribution app-development|ad-hoc|app-store|enterprise] [--team <id> [--device <udid>] | --identity <name> | --identity-p12 <file> | --managed [--certificate <id>] | --unsigned] [--profile <file>] [--device <udid>, with --target simulator] [--build-number <n>] [--config <file>]'
 // Tools run in the project root.
-const exec = (command, args) => execIn(command, args, { cwd })
+const exec = (command, args, options) => execIn(command, args, { cwd, ...options })
 const SOURCES_DIR = path.join(cwd, 'platforms/ios')
 const PROJECT_PATH = path.join(SOURCES_DIR, 'App.xcodeproj')
 // The configurations of the project, by the value of --configuration.
@@ -114,6 +114,7 @@ function xcodeError(line) {
 // Runs xcodebuild with its output in log_path. When it fails, the error has what Xcode said, its
 // lines with "error:", the first in its message and all of them in errors, and the log.
 function xcodebuild(args, log_path) {
+    emitExec('xcodebuild', args)
     return new Promise((resolve, reject) => {
         const child = spawn('xcodebuild', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
         let output = ''
@@ -247,7 +248,9 @@ async function packIpa(app_path, app) {
             verbatimSymlinks: true,
         })
         await rm(ipa_path, { force: true })
-        await exec('ditto', ['-c', '-k', '--norsrc', '--keepParent', payload_dir, ipa_path])
+        await exec('ditto', ['-c', '-k', '--norsrc', '--keepParent', payload_dir, ipa_path], {
+            announce: true,
+        })
     } finally {
         await rm(work_dir, { recursive: true, force: true })
     }

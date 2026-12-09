@@ -1,6 +1,6 @@
 import path from 'node:path'
 import ts from 'typescript'
-import { exec, fail } from '../../lib/output.js'
+import { emitExec, exec, fail } from '../../lib/output.js'
 
 export { fail }
 
@@ -64,6 +64,7 @@ export function resolveEsbuildTarget(tsTarget) {
 // Runs a tool with its output as output events (see exec of lib/output.js), and fails when it
 // does.
 export async function runCommand(cwd, command, args, { source = path.basename(command) } = {}) {
+    emitExec(command, args)
     const { code } = await exec(command, args, { cwd, source })
     if (code !== 0) fail(`${source} failed with exit code ${code}.`)
 }

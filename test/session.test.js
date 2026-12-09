@@ -1,8 +1,12 @@
 // The commands the TUI runs, each with its log, in the session, whoever runs them: runUno, for what
 // the TUI asks, and the runner, for what runs and builds.
-import { describe, test } from 'node:test'
+import { after, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Runner, runUno } from '../tui/runner.js'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { Command, Runner, runUno } from '../tui/runner.js'
 import { session, summaryOf } from '../tui/session.js'
 
 const texts = (lines) => lines.map((line) => line.plain)
@@ -75,6 +79,76 @@ describe('Runner', () => {
         assert.equal(texts(target.lines)[0], '$ uno devices --platform web')
         assert.ok(!texts(target.lines).includes('$ uno --version'))
         assert.deepEqual(session.commands.slice(before).map((command) => command.status), ['failed'])
+    })
+})
+
+describe('nested step tree guides', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'uno-tree-'))
+    after(() => rmSync(dir, { recursive: true, force: true }))
+    const OUTPUT = pathToFileURL(join(import.meta.dirname, '../lib/output.js')).href
+
+    test('draws and updates tree guides live as nested steps and exec commands arrive', async () => {
+        // Run a real forwarded bundle via uno build --platform web? Better: test a deep 3-level tree via forward().
+        const leaf = join(dir, 'leaf.mjs')
+        const mid = join(dir, 'mid.mjs')
+        const top = join(dir, 'top.mjs')
+        writeFileSync(
+            leaf,
+            `import { emitExec, run, step } from ${JSON.stringify(OUTPUT)}
+             run(async () => {
+                 await step('Bundling src/main.ts', async () => {})
+                 await step('Compiling to Hermes', async () => {
+                     emitExec('hermesc', ['-O', ${JSON.stringify(join(dir, 'dist/native.js'))}])
+                 })
+             })\n`,
+        )
+        writeFileSync(
+            mid,
+            `import { emit, emitExec, forward, run, step } from ${JSON.stringify(OUTPUT)}
+             run(async () => {
+                 await forward(${JSON.stringify(leaf)}, [], { title: 'Bundling native' })
+                 emit('info', { text: 'Runtime cached' })
+                 await step('Compiling with Xcode', async () => {
+                     emitExec('xcodebuild', ['-scheme', 'App'])
+                 })
+             })\n`,
+        )
+        writeFileSync(
+            top,
+            `import { forward, run } from ${JSON.stringify(OUTPUT)}
+             run(async () => {
+                 await forward(${JSON.stringify(mid)}, [], { title: 'Building for iOS' })
+                 return null
+             })\n`,
+        )
+        const { spawnSync } = await import('node:child_process')
+        const result = spawnSync(process.execPath, [top], { cwd: dir, encoding: 'utf8' })
+        assert.equal(result.status, 0, result.stderr)
+        const rawLines = result.stdout.trim().split('\n')
+        const command = new Command({ args: ['run', '--platform', 'ios'], cwd: dir })
+
+        // Feed events one by one, checking that early └─ branches promote to ├─ / │  as siblings arrive.
+        let sawInitialLeafBranch = false
+        for (const raw of rawLines) {
+            command.ingest(raw)
+            if (texts(command.lines).some((line) => line === '      └─ $ hermesc -O dist/native.js')) {
+                sawInitialLeafBranch = true
+            }
+        }
+        assert.ok(sawInitialLeafBranch)
+
+        // Strip variable durations (e.g. "  12 ms") to assert exact tree structure and guides.
+        const normalized = texts(command.lines).map((line) => line.replace(/  \d+(?:\.\d+)? (?:ms|s)$/, ''))
+        assert.deepEqual(normalized, [
+            '✔ Building for iOS',
+            '├─ ✔ Bundling native',
+            '│  ├─ ✔ Bundling src/main.ts',
+            '│  └─ ✔ Compiling to Hermes',
+            '│     └─ $ hermesc -O dist/native.js',
+            '├─ Runtime cached',
+            '└─ ✔ Compiling with Xcode',
+            '   └─ $ xcodebuild -scheme App',
+        ])
     })
 })
 

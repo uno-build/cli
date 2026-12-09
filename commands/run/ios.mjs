@@ -21,7 +21,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { emit, fail, forward, run, step } from '../../lib/output.js'
+import { emit, emitExec, fail, forward, run, step } from '../../lib/output.js'
 import { exec as execIn, homePath } from '../build/native.mjs'
 import { runNativeConsole } from '../bundle/console.mjs'
 import { iosDevices, isLegacyDevice } from './devices.mjs'
@@ -46,15 +46,17 @@ const USAGE =
     'Usage: node commands/run/ios.mjs --device <udid> --target simulator|device [--team <id> | --app <.app|.ipa>] [--config <file>] [--timeout <seconds>] [--exit-on-error]'
 
 // Tools run in the project root.
-const exec = (command, args) => execIn(command, args, { cwd })
+const exec = (command, args, options) => execIn(command, args, { cwd, ...options })
 
 async function runOnSimulator(device, app_path, bundle_id, console_options) {
     if (!device.booted) {
-        await step(`Booting ${device.name}`, () => exec('xcrun', ['simctl', 'boot', device.udid]))
+        await step(`Booting ${device.name}`, () =>
+            exec('xcrun', ['simctl', 'boot', device.udid], { announce: true }),
+        )
     }
     await exec('open', ['-a', 'Simulator'])
     await step(`Installing on ${device.name}`, () =>
-        exec('xcrun', ['simctl', 'install', device.udid, app_path]),
+        exec('xcrun', ['simctl', 'install', device.udid, app_path], { announce: true }),
     )
     const executable = await appExecutable(app_path)
     const launched_at = Date.now()
@@ -253,7 +255,9 @@ function appExecutable(app_path) {
 
 async function runOnDevice(device, app_path, bundle_id, console_options) {
     await step(`Installing on ${device.name}`, () =>
-        exec('xcrun', ['devicectl', 'device', 'install', 'app', '--device', device.udid, app_path]),
+        exec('xcrun', ['devicectl', 'device', 'install', 'app', '--device', device.udid, app_path], {
+            announce: true,
+        }),
     )
     await waitUntilUnlocked(device)
     const executable = await appExecutable(app_path)
@@ -288,7 +292,9 @@ async function runOnDevice(device, app_path, bundle_id, console_options) {
 // it runs in a terminal of its own (see runNativeConsole).
 async function runOnLegacyDevice(device, app_path, bundle_id, console_options) {
     const ios_deploy = ['--id', device.udid, '--bundle', app_path]
-    await step(`Installing on ${device.name}`, () => exec('ios-deploy', ios_deploy))
+    await step(`Installing on ${device.name}`, () =>
+        exec('ios-deploy', ios_deploy, { announce: true }),
+    )
     // starting until the app launched, running, then ended, or stopped with the lines of the stop.
     let state = 'starting'
     const stop = []
@@ -357,6 +363,7 @@ async function builtFor(app_path) {
 
 function launch(command, args, env, bundle_id, options) {
     emit('info', { text: `Launching ${bundle_id}` })
+    emitExec(command, args)
     return runNativeConsole(cwd, command, args, { ...process.env, ...env }, options)
 }
 
@@ -414,7 +421,11 @@ async function main() {
         // The app the build made, which its result names: it goes apart, into run/ios/device or
         // run/ios/simulator, with only what that device needs (see build/ios/build.mjs). Its bundle id is
         // the one Xcode wrote into its Info.plist, from the project.
-        const built = await forward(BUILDER, build_args, { cwd, failure: 'The iOS build failed.' })
+        const built = await forward(BUILDER, build_args, {
+            cwd,
+            title: 'Building for iOS',
+            failure: 'The iOS build failed.',
+        })
         app_path = built?.app
         if (!app_path || !existsSync(app_path)) {
             fail('The build did not leave an app.', { code: 'build_failed' })
@@ -429,7 +440,7 @@ async function main() {
 
 // The app of an .ipa, Payload/<App>.app, unzipped into dir.
 async function unpackIpa(ipa, dir) {
-    await exec('ditto', ['-x', '-k', ipa, dir])
+    await exec('ditto', ['-x', '-k', ipa, dir], { announce: true })
     const payload = path.join(dir, 'Payload')
     const app = existsSync(payload) && readdirSync(payload).find((file) => file.endsWith('.app'))
     if (!app) fail(`${ipa} has no app in Payload/.`, { code: 'invalid_arg', exitCode: 2, arg: 'app', value: ipa })
