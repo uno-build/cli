@@ -7,4 +7,5 @@ platforms/ios/.xcode.env.local
 platforms/android/.gradle
 platforms/android/build
 platforms/android/app/build
+platforms/android/app/.cxx
 platforms/android/local.properties

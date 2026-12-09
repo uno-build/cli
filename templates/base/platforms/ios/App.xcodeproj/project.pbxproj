@@ -214,6 +214,10 @@
 					"$(inherited)",
 					"$(SRCROOT)/uno.xcframework/$(UNO_FRAMEWORK_SLICE)",
 				);
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/uno.xcframework/$(UNO_FRAMEWORK_SLICE)/uno.framework/Headers",
+				);
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -251,6 +255,10 @@
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(SRCROOT)/uno.xcframework/$(UNO_FRAMEWORK_SLICE)",
+				);
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/uno.xcframework/$(UNO_FRAMEWORK_SLICE)/uno.framework/Headers",
 				);
 				OTHER_LDFLAGS = (
 					"$(inherited)",

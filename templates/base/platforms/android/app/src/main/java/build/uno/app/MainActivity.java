@@ -49,6 +49,11 @@ public final class MainActivity extends Activity
     private static final int PIECE = 1000;
     private static final char CONTINUED = 0x1f;
 
+    // The C++ of the app, in src/main/cpp.
+    static {
+        System.loadLibrary("app");
+    }
+
     private UnoRuntime runtime;
     // Whether the runtime has the surface of the view, which it takes again when the view creates another one.
     private boolean surfaceTaken;
@@ -102,12 +107,16 @@ public final class MainActivity extends Activity
         getSystemService(DisplayManager.class).registerDisplayListener(this, null);
     }
 
-    // The modules of the host, which the app gets with NativeModules.get(name).
+    // The modules of the host, which the app gets with NativeModules.get(name): those of Java here, and those of C++ in
+    // installModules() of src/main/cpp/main.cpp, which gets the runtime of the C API.
     private static void installModules(UnoRuntime runtime) {
         // Uncomment it, with the example module of MyModule.java, to install it for the app as
-        // NativeModules.get('mymodule').
+        // NativeModules.get('mymodule'). main.cpp has the same module in C++, so install one of the two.
         // runtime.installModule("mymodule", new MyModule());
+        installModules(runtime.nativeHandle());
     }
+
+    private static native void installModules(long runtime);
 
     @Override
     protected void onDestroy() {

@@ -13,9 +13,12 @@ import build.uno.runtime.UnoModule;
 // An example module of the host, which passes text both ways: the app sends it with
 // NativeModules.get('mymodule').send(text) and gets what the host sends with on(listener). From the main thread, the
 // host replies to each text and sends a tick every second, which the runtime drops once it is gone.
+// src/main/cpp/main.cpp has the same module in C++, written with JSI, so the app installs one of the two.
 final class MyModule extends UnoModule {
     // The functions of the app, which the JS thread adds and the main thread calls.
     private final List<UnoFunction> listeners = new ArrayList<>();
+    // The main thread, which the views of Android need. Work that must not block the UI goes to another thread, like an
+    // Executor: emit reaches the JS thread from any of them.
     private final Handler main = new Handler(Looper.getMainLooper());
     private int tick;
 

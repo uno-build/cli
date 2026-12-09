@@ -950,6 +950,8 @@ int main(int argc, char *argv[]) {
 //                     throw jsi::JSError(runtime, "mymodule.send(text) expects a string");
 //                 }
 //                 const std::string text = args[0].asString(runtime).utf8(runtime);
+//                 // The main thread, which UIKit needs. Work that must not block the UI goes to another queue, like
+//                 // dispatch_get_global_queue(QOS_CLASS_UTILITY, 0): emit reaches the JS thread from any of them.
 //                 dispatch_async(dispatch_get_main_queue(), ^{
 //                     AppLog("[ios][debug] mymodule got '%s' from the app", text.c_str());
 //                     emit("echo " + text);
