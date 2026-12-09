@@ -3,7 +3,7 @@ import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { durationText, eventLines, execLine, line, resultLines, stepLine, treeLine } from '../tui/events.js'
+import { durationText, eventLines, execLine, line, resultLines, splitUrls, stepLine, treeLine } from '../tui/events.js'
 
 const text = (shown) => shown.pieces.map((piece) => piece.text).join('')
 
@@ -85,6 +85,24 @@ describe('eventLines', () => {
             '  The whole log is in xcodebuild.log.',
             '  code  build_failed',
         ])
+    })
+
+    test('an error hint turns URLs into links without trailing punctuation', () => {
+        const [, hint] = eventLines({
+            type: 'error',
+            code: 'app_missing',
+            message: 'App "uno.mygame" not found in Google Play.',
+            hint: 'Open Play Console (https://play.google.com/console), then retry.',
+        })
+        assert.deepEqual(hint.pieces, [
+            { text: '  Open Play Console (' },
+            { text: 'https://play.google.com/console', href: 'https://play.google.com/console' },
+            { text: '), then retry.' },
+        ])
+        assert.deepEqual(
+            splitUrls('Visit https://appstoreconnect.apple.com/apps, then retry.'),
+            ['Visit ', { url: 'https://appstoreconnect.apple.com/apps' }, ', then retry.'],
+        )
     })
 
     test('an error says the rest of its fields under it, like the stack of a bug', () => {

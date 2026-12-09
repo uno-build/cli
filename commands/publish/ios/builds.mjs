@@ -93,10 +93,10 @@ function buildOf(build, included, app) {
             : null,
         appStore: store_version
             ? {
-                  version: store_version.attributes.versionString,
-                  // appStoreState is the older name of the state, which Apple still gives.
-                  state: store_version.attributes.appVersionState ?? store_version.attributes.appStoreState ?? null,
-              }
+                version: store_version.attributes.versionString,
+                // appStoreState is the older name of the state, which Apple still gives.
+                state: store_version.attributes.appVersionState ?? store_version.attributes.appStoreState ?? null,
+            }
             : null,
         url: `https://appstoreconnect.apple.com/apps/${app.id}/testflight/ios/${build.id}`,
     }
@@ -116,20 +116,20 @@ async function main() {
         `/apps?filter[bundleId]=${encodeURIComponent(bundle_id)}&fields[apps]=bundleId,name&limit=1`,
     )
     if (!app) {
-        fail(`App Store Connect has no app ${bundle_id}.`, {
+        fail(`App "${bundle_id}" not found in App Store Connect.`, {
             code: 'app_missing',
-            hint: `Create it once in https://appstoreconnect.apple.com/apps, with + → New App and the bundle id ${bundle_id}: the API cannot.`,
+            hint: 'Create it manually at https://appstoreconnect.apple.com/apps (+ → New App) and retry.',
         })
     }
     const answer = await apiDocument(
         token,
         'GET',
         `/builds?filter[app]=${app.id}&filter[preReleaseVersion.platform]=IOS&sort=-uploadedDate&limit=${options.limit}` +
-            '&include=preReleaseVersion,buildBetaDetail,appStoreVersion' +
-            '&fields[builds]=version,uploadedDate,expirationDate,expired,processingState,preReleaseVersion,buildBetaDetail,appStoreVersion' +
-            '&fields[preReleaseVersions]=version' +
-            '&fields[buildBetaDetails]=internalBuildState,externalBuildState' +
-            '&fields[appStoreVersions]=versionString,appVersionState,appStoreState',
+        '&include=preReleaseVersion,buildBetaDetail,appStoreVersion' +
+        '&fields[builds]=version,uploadedDate,expirationDate,expired,processingState,preReleaseVersion,buildBetaDetail,appStoreVersion' +
+        '&fields[preReleaseVersions]=version' +
+        '&fields[buildBetaDetails]=internalBuildState,externalBuildState' +
+        '&fields[appStoreVersions]=versionString,appVersionState,appStoreState',
     )
     const included = answer?.included ?? []
     return {

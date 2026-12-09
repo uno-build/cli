@@ -109,9 +109,9 @@ export async function checkUpload(options, name, ipa) {
         `/apps?filter[bundleId]=${encodeURIComponent(ipa.bundleId)}&fields[apps]=bundleId,name&limit=1`,
     )
     if (!app) {
-        fail(`App Store Connect has no app "${ipa.bundleId}"`, {
+        fail(`App "${ipa.bundleId}" not found in App Store Connect.`, {
             code: 'app_missing',
-            hint: `Create it once in https://appstoreconnect.apple.com/apps, with + → New App and the bundle id ${ipa.bundleId}: the API cannot.`,
+            hint: 'Create it manually at https://appstoreconnect.apple.com/apps (+ → New App) and retry.',
         })
     }
     const [taken] = await api(

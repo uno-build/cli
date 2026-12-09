@@ -29,6 +29,7 @@ import { PathLink } from './PathLink.jsx'
 import { QuestionsDialog } from './QuestionsDialog.jsx'
 import { Rule } from './Rule.jsx'
 import { Selectable, SelectableCell } from './Selectable.jsx'
+import { Sentence } from './Sentence.jsx'
 import { Tab, Tabs } from './Tab.jsx'
 import { Table } from './Table.jsx'
 
@@ -484,17 +485,19 @@ function Status({ busy, message, note, inert }) {
                 </Box>
             ) : (
                 said && (
-                    <Selectable
-                        wrap="wrap"
-                        inert={inert}
-                        lines={[
-                            {
-                                text: said,
-                                color: message.error ? theme.status.danger : theme.status.warning,
-                            },
-                            message.hint && { text: message.hint, color: theme.text.tertiary },
-                        ].filter(Boolean)}
-                    />
+                    <>
+                        <Selectable
+                            wrap="wrap"
+                            inert={inert}
+                            lines={[
+                                {
+                                    text: said,
+                                    color: message.error ? theme.status.danger : theme.status.warning,
+                                },
+                            ]}
+                        />
+                        {message.hint && <Sentence inert={inert} parts={[message.hint]} />}
+                    </>
                 )
             )}
         </>

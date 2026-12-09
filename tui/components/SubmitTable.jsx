@@ -626,13 +626,9 @@ function AskingUploaded({ store, hasKey, platform, onAccount, inert }) {
             ) : (
                 <Selectable wrap="wrap" align="center" lines={[title]} />
             )}
-            {lines.length > 0 && (
-                <Selectable
-                    wrap="wrap"
-                    align="center"
-                    lines={lines.map((line) => ({ text: line.text, color: theme.text.tertiary }))}
-                />
-            )}
+            {lines.map((line, i) => (
+                <Sentence key={i} align="center" inert={inert} parts={[line.text]} />
+            ))}
         </Box>
     )
 }

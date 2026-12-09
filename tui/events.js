@@ -17,6 +17,24 @@ export function shellQuote(value) {
     return /^[\w@%+=:,./~-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`
 }
 
+// Splits text into plain strings and { url } parts for any http(s) URLs in it, leaving trailing
+// punctuation out of the URL.
+export function splitUrls(text) {
+    const parts = []
+    let last = 0
+    for (const match of String(text).matchAll(/https?:\/\/[^\s<>()]+/g)) {
+        const url = match[0].replace(/[.,;:!?]+$/, "")
+        if (match.index > last) parts.push(text.slice(last, match.index))
+        parts.push({ url })
+        last = match.index + url.length
+    }
+    if (last < text.length) parts.push(text.slice(last))
+    return parts
+}
+
+const hintPieces = (hint) =>
+    splitUrls(`  ${hint}`).map((part) => (typeof part === "string" ? part : { text: part.url, href: part.url }))
+
 // A line of a kind, of pieces or texts, a text being a piece without a colour of its own.
 export function line(kind, ...pieces) {
     return {
@@ -176,7 +194,7 @@ function errorLines(event) {
     if (event.options?.length && !/\(options: /.test(event.message)) {
         lines.push(line("note", `  Options: ${event.options.map((option) => option.label ? `${option.value} (${option.label})` : option.value).join(", ")}`))
     }
-    if (event.hint) lines.push(line("note", `  ${event.hint}`))
+    if (event.hint) lines.push(line("note", hintPieces(event.hint)))
     lines.push(...restLines(event, ERROR_FIELDS, "  "))
     return lines
 }
@@ -395,7 +413,7 @@ export function eventLines(event, cwd) {
         case "warn":
             return [
                 line("warn", `! ${event.text}`),
-                ...(event.hint ? [line("note", `  ${event.hint}`)] : []),
+                ...(event.hint ? [line("note", hintPieces(event.hint))] : []),
                 ...restLines(event, ["type", "text", "hint", "parent"], "  "),
             ]
         case "url":
