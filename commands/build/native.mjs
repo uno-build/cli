@@ -111,7 +111,6 @@ export function nativeBundlePath(uno_config) {
 export async function bundleNative(root, uno_config) {
     await forward(BUNDLER, resolveBundleArgs(uno_config, 'native'), {
         cwd: root,
-        title: 'Bundling native',
         failure: 'The native bundle failed.',
     })
     return nativeBundlePath(uno_config)
@@ -140,17 +139,22 @@ async function fetchAsset(url) {
 // ~/.uno/runtime/<version>/<platform>: `name`, which the zip `asset` of the release has and `unzip(zip, dir)` extracts.
 // It downloads the zip into a temporary directory and moves the runtime into the cache at the end, so that an
 // interrupted download never leaves a cache that looks complete.
-// The download is a step, and a runtime in the cache already an info event.
+// Both cache use and downloads run as a step, with the runtime path inside it.
 export async function ensureRuntime({ version, platform, asset, name, label, unzip }) {
     const cache_dir = path.join(homedir(), '.uno/runtime', version, platform)
     const runtime_path = path.join(cache_dir, name)
 
     if (existsSync(runtime_path)) {
-        emit('info', { text: `${label} ${version} is in ${homePath(runtime_path)}` })
+        await step(`Using ${label} ${version}`, async () => {
+            emit('info', { text: homePath(runtime_path) })
+        })
         return runtime_path
     }
 
-    await step(`Downloading ${label} ${version} from ${RELEASE_REPOSITORY}`, downloadRuntime)
+    await step(`Downloading ${label} ${version} from ${RELEASE_REPOSITORY}`, async () => {
+        await downloadRuntime()
+        emit('info', { text: homePath(runtime_path) })
+    })
     return runtime_path
 
     async function downloadRuntime() {

@@ -79,10 +79,14 @@ function shortArg(cwd, value) {
     return text
 }
 
+function formatCommand(command, args = [], cwd) {
+    const parts = [command, ...args].map((arg) => shellQuote(shortArg(cwd, arg)))
+    return `$ ${parts.join(" ")}`
+}
+
 // An external command run inside a command of uno, as $ <command> <args>, with paths shortened.
 export function execLine(event, cwd) {
-    const parts = [event.command, ...(event.args ?? [])].map((arg) => shellQuote(shortArg(cwd, arg)))
-    return line("command", `$ ${parts.join(" ")}`)
+    return line("command", formatCommand(event.command, event.args, cwd))
 }
 
 // A file written by a step, with its size, optional gzip size, and optional module breakdown
@@ -160,7 +164,7 @@ export function durationText(ms) {
 // like the tool calls of pine: the mark in the colour of how it went, the title in bold, and how
 // long it took, ms, in grey, when the runner timed it.
 export function stepLine({ title, status, ms }) {
-    const took = ms === undefined ? null : muted(`  ${durationText(ms)}`)
+    const took = !ms ? null : muted(`  ${durationText(ms)}`)
     if (status === "done") return line("success", "✔ ", { text: title, fg: theme.text.primary, bold: true }, took)
     if (status === "fail") return line("error", "✖ ", { text: title, bold: true }, took)
     return line("note", `… ${title}`)

@@ -21,7 +21,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { emit, emitExec, fail, forward, run, step } from '../../lib/output.js'
+import { emitExec, fail, forward, run, step } from '../../lib/output.js'
 import { exec as execIn, homePath } from '../build/native.mjs'
 import { runNativeConsole } from '../bundle/console.mjs'
 import { iosDevices, isLegacyDevice } from './devices.mjs'
@@ -361,9 +361,10 @@ async function builtFor(app_path) {
     }
 }
 
-function launch(command, args, env, bundle_id, options) {
-    emit('info', { text: `Launching ${bundle_id}` })
-    emitExec(command, args)
+async function launch(command, args, env, bundle_id, options) {
+    await step(`Launching ${bundle_id}`, async () => {
+        emitExec(command, args)
+    })
     return runNativeConsole(cwd, command, args, { ...process.env, ...env }, options)
 }
 
@@ -423,7 +424,6 @@ async function main() {
         // the one Xcode wrote into its Info.plist, from the project.
         const built = await forward(BUILDER, build_args, {
             cwd,
-            title: 'Building for iOS',
             failure: 'The iOS build failed.',
         })
         app_path = built?.app

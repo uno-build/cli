@@ -609,7 +609,9 @@ async function main() {
         tsOptions: projectTsOptions(),
     })
     const entry = path.relative(cwd, entryPath)
-    const { files, packages } = await step(`Bundling ${entry} for ${platform}`, async () => {
+    const { files, packages } = await step(
+        `Bundling ${entry} for ${platform} with esbuild`,
+        async () => {
         const { metafile } = await bundle(options)
         const files = await bundleFiles(outputPath)
         const packages = bundlePackages(outputPath, metafile)

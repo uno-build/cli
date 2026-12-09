@@ -96,7 +96,7 @@ describe('nested step tree guides', () => {
             leaf,
             `import { emit, emitExec, run, step } from ${JSON.stringify(OUTPUT)}
              run(async () => {
-                 await step('Bundling src/main.ts', async () => {
+                 await step('Bundling src/main.ts for native with esbuild', async () => {
                      emit('artifact', {
                          file: ${JSON.stringify(join(dir, 'dist/native.js'))},
                          size: 4096,
@@ -121,8 +121,10 @@ describe('nested step tree guides', () => {
             mid,
             `import { emit, emitExec, forward, run, step } from ${JSON.stringify(OUTPUT)}
              run(async () => {
-                 await forward(${JSON.stringify(leaf)}, [], { title: 'Bundling native' })
-                 emit('info', { text: 'Runtime cached' })
+                 await forward(${JSON.stringify(leaf)})
+                 await step('Using uno.xcframework 0.9.0', async () => {
+                     emit('info', { text: '~/.uno/runtime/0.9.0/ios/uno.xcframework' })
+                 })
                  await step('Compiling with Xcode', async () => {
                      emitExec('xcodebuild', ['-scheme', 'App'])
                  })
@@ -130,9 +132,15 @@ describe('nested step tree guides', () => {
         )
         writeFileSync(
             top,
-            `import { forward, run } from ${JSON.stringify(OUTPUT)}
+            `import { emitExec, forward, run, step } from ${JSON.stringify(OUTPUT)}
              run(async () => {
-                 await forward(${JSON.stringify(mid)}, [], { title: 'Building for iOS' })
+                 await forward(${JSON.stringify(mid)})
+                 await step('Installing on iPhone 16 Pro', async () => {
+                     emitExec('xcrun', ['simctl', 'install', 'UDID', ${JSON.stringify(join(dir, 'dist/App.app'))}])
+                 })
+                 await step('Launching com.example.game', async () => {
+                     emitExec('xcrun', ['simctl', 'launch', 'UDID', 'com.example.game'])
+                 })
                  return null
              })\n`,
         )
@@ -142,31 +150,35 @@ describe('nested step tree guides', () => {
         const rawLines = result.stdout.trim().split('\n')
         const command = new Command({ args: ['run', '--platform', 'ios'], cwd: dir })
 
-        // Feed events one by one, checking that early └─ branches promote to ├─ / │  as siblings arrive.
-        let sawInitialLeafBranch = false
+        // Feed events one by one, checking that early └─ branches promote to ├─ when a sibling arrives.
+        let sawInitialHermesBranch = false
         for (const raw of rawLines) {
             command.ingest(raw)
-            if (texts(command.lines).some((line) => line === '      └─ $ hermesc -O dist/native.js')) {
-                sawInitialLeafBranch = true
+            if (texts(command.lines).some((line) => line === '└─ $ hermesc -O dist/native.js')) {
+                sawInitialHermesBranch = true
             }
         }
-        assert.ok(sawInitialLeafBranch)
+        assert.ok(sawInitialHermesBranch)
+        assert.equal(command.step, 'Launching com.example.game')
 
         // Strip variable durations (e.g. "  12 ms") to assert exact tree structure and guides.
         const normalized = texts(command.lines).map((line) => line.replace(/  \d+(?:\.\d+)? (?:ms|s)$/, ''))
         assert.deepEqual(normalized, [
-            '✔ Building for iOS',
-            '├─ ✔ Bundling native',
-            '│  ├─ ✔ Bundling src/main.ts',
-            '│  │  └─ dist/native.js  4.0 KB (1.0 KB gzip)',
-            '│  │     ├─ three  3.0 KB  75.0%',
-            '│  │     └─ app    1.0 KB  25.0%',
-            '│  └─ ✔ Compiling to Hermes',
-            '│     ├─ $ hermesc -O dist/native.js',
-            '│     └─ dist/native.hbc  8.0 KB (2.0 KB gzip)',
-            '├─ Runtime cached',
-            '└─ ✔ Compiling with Xcode',
-            '   └─ $ xcodebuild -scheme App',
+            '✔ Bundling src/main.ts for native with esbuild',
+            '└─ dist/native.js  4.0 KB (1.0 KB gzip)',
+            '   ├─ three  3.0 KB  75.0%',
+            '   └─ app    1.0 KB  25.0%',
+            '✔ Compiling to Hermes',
+            '├─ $ hermesc -O dist/native.js',
+            '└─ dist/native.hbc  8.0 KB (2.0 KB gzip)',
+            '✔ Using uno.xcframework 0.9.0',
+            '└─ ~/.uno/runtime/0.9.0/ios/uno.xcframework',
+            '✔ Compiling with Xcode',
+            '└─ $ xcodebuild -scheme App',
+            '✔ Installing on iPhone 16 Pro',
+            '└─ $ xcrun simctl install UDID dist/App.app',
+            '✔ Launching com.example.game',
+            '└─ $ xcrun simctl launch UDID com.example.game',
         ])
     })
 })
