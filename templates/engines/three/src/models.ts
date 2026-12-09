@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { cached, createSelection, events, LABEL_GAP, MODEL_SIZE, MODELS, type Model } from './game'
+import { cached, events, LABEL_GAP, MODEL_SIZE, MODELS, type Model } from './game'
+import { createSelection } from './selection'
 import type { World } from './world'
 
 // A model in the scene: its name, its object, the mixer of its animation and the box around it.
@@ -25,7 +26,7 @@ function place(model: THREE.Object3D) {
 
 // The model shown and what happens to it: it is shown when the UI emits UI_SHOW, then the models
 // emit WORLD_SHOWN, or WORLD_SHOW_FAILED when it could not be loaded; its animation stops with
-// UI_PAUSE and plays again with UI_PLAY; and createSelection of game.ts lights it up.
+// UI_PAUSE and plays again with UI_PLAY; and createSelection of selection.ts lights it up.
 export function createModels({ canvas, scene, camera, onCameraMove }: World) {
     const loader = new GLTFLoader()
 
