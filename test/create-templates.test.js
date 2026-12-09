@@ -13,14 +13,14 @@ const engines = values('engine').filter((engine) =>
 const PENDING_UIS = ['react', 'vue', 'solid']
 
 // Every engine with a template has a UI for every ui option, so that no combination that uno
-// create offers fails, and each one brings src/main.ts, src/ui.ts and src/game.ts.
+// create offers fails, and each one brings src/main.ts, src/ui.ts and src/shared.ts.
 describe('create templates', () => {
     for (const engine of engines) {
         for (const ui of values('ui')) {
             test(`${engine} with --ui ${ui}`, { todo: PENDING_UIS.includes(ui) }, () => {
                 const { dirs, error } = templateDirs({ engine, ui })
                 assert.equal(error, undefined)
-                for (const file of ['src/main.ts', 'src/ui.ts', 'src/game.ts']) {
+                for (const file of ['src/main.ts', 'src/ui.ts', 'src/shared.ts']) {
                     assert.ok(
                         dirs.some((dir) => existsSync(join(dir, file))),
                         `${file} is in none of ${dirs.join(', ')}`,

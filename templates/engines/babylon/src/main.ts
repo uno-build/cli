@@ -11,7 +11,7 @@ import { Color3, Color4 } from '@babylonjs/core/Maths/math.color.js'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import '@babylonjs/loaders/glTF/2.0/index.js'
-import type { Frame, Model } from './game'
+import type { Frame, Model } from './shared'
 import * as UI from './ui'
 
 // Renders the fox from assets, or Michelle from the network, one at a time: the button of the UI

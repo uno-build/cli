@@ -1,8 +1,8 @@
 // The template folders of uno create, which commands/create.js copies one over the other into the
 // new project, replacing the files they have in common:
 //   templates/base: what every project has, the platforms and the font of the UI.
-//   templates/demos/<demo>: the game that the engine shows, its assets and src/game.ts, the type of
-//     what src/main.ts gives to src/ui.ts. Engines that show the same game share it, and with it
+//   templates/demos/<demo>: the game that the engine shows, its assets and src/shared.ts, what
+//     src/main.ts, the engine and src/ui.ts share. Engines that show the same game share it, and with it
 //     their UIs: three and babylon show the models, the fox and Michelle, and vanilla the cube.
 //   templates/demos/<demo>/ui/<ui>: src/ui.ts, the UI of that game in that framework, with init()
 //     and update(), which src/main.ts calls the same whatever the framework.

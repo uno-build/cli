@@ -1,5 +1,5 @@
 import { ResourcesUI, UI } from 'uno/ui'
-import { events, LIT, type Model, type UIOptions } from './game'
+import { events, LIT, type Model, type UIOptions } from './shared'
 
 // The UI of the game, drawn with @uno.build/ui in front of the scene, in two layers:
 // - a HUD without Yoga, a label with the name of the model that follows it on the screen, which

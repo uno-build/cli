@@ -1,5 +1,5 @@
 import { ResourcesUI, UI } from 'uno/ui'
-import type { UIOptions } from './game'
+import type { UIOptions } from './shared'
 
 // The UI of the game, drawn with @uno.build/ui in front of the cube: a button at the bottom that
 // stops it and turns it again.

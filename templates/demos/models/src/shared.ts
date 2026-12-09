@@ -26,6 +26,9 @@ export const LABEL_GAP = 0.1
 export const LIT = '#FFFFFF'
 // The width of the outline of a lit model, in CSS pixels.
 export const OUTLINE_WIDTH = 2
+// How far the pointer can move between going down and up, in CSS pixels, for a click: farther, it
+// is a drag that turns the camera.
+export const CLICK_DISTANCE = 5
 
 // What src/main.ts gives to src/ui.ts, the same whichever engine and UI the game has.
 export type UIOptions = {
