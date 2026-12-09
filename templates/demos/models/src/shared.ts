@@ -9,10 +9,10 @@ import { EventEmitter } from 'uno/ui/events'
 // shipping.
 const MICHELLE_URL =
     'https://raw.githubusercontent.com/mrdoob/three.js/r187/examples/models/gltf/Michelle.glb'
-// Where each model is and the animation it plays.
+// Where each model is, its display name and the animation it plays.
 export const MODELS = {
-    fox: { url: 'assets/fox.glb', animation: 'Walk' },
-    michelle: { url: MICHELLE_URL, animation: 'SambaDance' },
+    fox: { name: 'Fox', url: 'assets/fox.glb', animation: 'Walk' },
+    michelle: { name: 'Michelle', url: MICHELLE_URL, animation: 'SambaDance' },
 }
 
 // The models that the game shows, one at a time: the fox at first, and Michelle.
@@ -29,6 +29,23 @@ export const OUTLINE_WIDTH = 2
 // How far the pointer can move between going down and up, in CSS pixels, for a click: farther, it
 // is a drag that turns the camera.
 export const CLICK_DISTANCE = 5
+// The height of the buttons, and the width of the square one.
+export const BUTTON_SIZE = '56px'
+// The look of the buttons: black at 80% at rest, and opaque with a lit border with the pointer over
+// them or pressed, like the outline of a model. The border is drawn over the background, so at rest
+// it is clear: the background under it is already black at 80%, and a black one over it would be
+// darker.
+export const BUTTON_LOOKS = {
+    rest: { background: '#000000CC', border: '2px solid #00000000' },
+    lit: { background: '#000000', border: `2px solid ${LIT}` },
+}
+// The label over the model: padding, arrow size and resting opacity.
+export const LABEL_PADDING_X = 12
+export const LABEL_PADDING_Y = 6
+export const LABEL_ARROW = 10
+// The arrow is a square turned 45°, as wide as its diagonal.
+export const LABEL_DIAGONAL = LABEL_ARROW * Math.SQRT2
+export const LABEL_OPACITY = 0.8
 
 // What src/main.ts gives to src/ui.ts, the same whichever engine and UI the game has.
 export type UIOptions = {

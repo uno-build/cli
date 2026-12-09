@@ -1,5 +1,18 @@
 import { ResourcesUI, UI } from 'uno/ui'
-import { events, LIT, type Model, type UIOptions } from './shared'
+import {
+    BUTTON_LOOKS,
+    BUTTON_SIZE,
+    events,
+    LABEL_ARROW,
+    LABEL_DIAGONAL,
+    LABEL_OPACITY,
+    LABEL_PADDING_X,
+    LABEL_PADDING_Y,
+    LIT,
+    MODELS,
+    type Model,
+    type UIOptions,
+} from './shared'
 
 // The UI of the game, drawn with @uno.build/ui in front of the scene, in two layers:
 // - a HUD without Yoga, a label with the name of the model that follows it on the screen, which
@@ -8,22 +21,6 @@ import { events, LIT, type Model, type UIOptions } from './shared'
 //   of the model and plays it again, and one that switches between the fox and Michelle.
 let ui: UI | undefined
 let hud: Hud | undefined
-
-const NAMES: Record<Model, string> = { fox: 'Fox', michelle: 'Michelle' }
-// The height of the buttons, and the width of the square one.
-const SIZE = '56px'
-// The look of the buttons: black at 80% at rest, and opaque with a lit border with the pointer over
-// them or pressed, like the outline of a model. The border is drawn over the background, so at rest
-// it is clear: the background under it is already black at 80%, and a black one over it would be
-// darker.
-const LOOKS = {
-    rest: { background: '#000000CC', border: '2px solid #00000000' },
-    lit: { background: '#000000', border: `2px solid ${LIT}` },
-}
-
-async function loadImage(url: string) {
-    return createImageBitmap(await (await fetch(url)).blob())
-}
 
 export async function init({ canvas, context, device }: UIOptions) {
     const resources = await ResourcesUI.create({ canvas, context, device })
@@ -50,7 +47,7 @@ export async function init({ canvas, context, device }: UIOptions) {
 
     function button() {
         const node = ui!.create()!
-        node.style('height', SIZE)
+        node.style('height', BUTTON_SIZE)
         node.style('alignItems', 'center')
         node.style('justifyContent', 'center')
         node.style('borderRadius', '12px')
@@ -59,7 +56,7 @@ export async function init({ canvas, context, device }: UIOptions) {
         let over = false
         let pressed = false
         const light = () => {
-            const look = LOOKS[pressed || over ? 'lit' : 'rest']
+            const look = BUTTON_LOOKS[pressed || over ? 'lit' : 'rest']
             node.style('backgroundColor', look.background)
             node.style('border', look.border)
         }
@@ -73,7 +70,7 @@ export async function init({ canvas, context, device }: UIOptions) {
     }
 
     const pause = button()
-    pause.style('width', SIZE)
+    pause.style('width', BUTTON_SIZE)
     pause.style('flexShrink', '0')
     const icon = ui.create()!
     icon.style('width', '28px')
@@ -102,7 +99,7 @@ export async function init({ canvas, context, device }: UIOptions) {
     // The game starts with the fox, and the button loads the other model.
     let shown: Model = 'fox'
     const other = () => (shown === 'fox' ? 'michelle' : 'fox')
-    label.text(`Load ${NAMES[other()]}`)
+    label.text(`Load ${MODELS[other()].name}`)
     // Until the world emits WORLD_SHOWN or WORLD_SHOW_FAILED, the button does nothing.
     let loading = false
     load.on('click', () => {
@@ -113,12 +110,12 @@ export async function init({ canvas, context, device }: UIOptions) {
     })
     events.on('WORLD_SHOWN', ({ model }) => {
         shown = model
-        label.text(`Load ${NAMES[other()]}`)
+        label.text(`Load ${MODELS[other()].name}`)
         loading = false
     })
     events.on('WORLD_SHOW_FAILED', ({ model, error }) => {
         console.error(`Could not load the ${model}:`, error)
-        label.text(`Load ${NAMES[other()]}`)
+        label.text(`Load ${MODELS[other()].name}`)
         loading = false
     })
 
@@ -132,42 +129,44 @@ export async function init({ canvas, context, device }: UIOptions) {
     window.addEventListener('resize', resize)
 }
 
+// Applies the changes to the UI and draws it over what the frame has drawn so far, so main.ts calls
+// it last in each frame, once the scene is submitted: the HUD first, and the buttons over it.
+export function update() {
+    if (!ui || !hud) return
+    hud.update()
+    ui.update()
+    ui.draw()
+}
+
 type Hud = Awaited<ReturnType<typeof createHud>>
 
 // The label over the model, like a tooltip: white text on a black box with round corners and an
 // arrow under it, at 80% unless lit. Without Yoga every node is placed by hand, absolute inside its
 // parent: the box takes the size of the text, and it moves with translate, which does not lay
 // anything out again.
-const PADDING_X = 12
-const PADDING_Y = 6
-const ARROW = 10
-// The arrow is a square turned 45°, as wide as its diagonal.
-const DIAGONAL = ARROW * Math.SQRT2
-const OPACITY = 0.8
-
 async function createHud(resources: ResourcesUI) {
     const { ui } = await UI.create({ resources, yoga: false })
     const box = ui.create()!
     box.style('backgroundColor', '#000000')
     box.style('borderRadius', '8px')
-    box.style('opacity', OPACITY)
+    box.style('opacity', LABEL_OPACITY)
     // Hidden until the world tells where it goes.
     box.style('display', 'none')
     // The opacity of each node multiplies that of its parent, and each one is drawn on its own: the
     // half of the arrow over the box would be darker. So the arrow is cut to the half under it, by
     // a node as wide as the arrow and half as tall, which hides what is out of it.
     const tail = ui.create()!
-    tail.style('width', `${DIAGONAL}px`)
-    tail.style('height', `${DIAGONAL / 2}px`)
+    tail.style('width', `${LABEL_DIAGONAL}px`)
+    tail.style('height', `${LABEL_DIAGONAL / 2}px`)
     tail.style('overflow', 'hidden')
     const arrow = ui.create()!
-    arrow.style('width', `${ARROW}px`)
-    arrow.style('height', `${ARROW}px`)
+    arrow.style('width', `${LABEL_ARROW}px`)
+    arrow.style('height', `${LABEL_ARROW}px`)
     arrow.style('backgroundColor', '#000000')
     arrow.style('rotate', 45)
     // Its middle on the top of the tail, so that the half under it shows.
-    arrow.style('left', `${(DIAGONAL - ARROW) / 2}px`)
-    arrow.style('top', `${-ARROW / 2}px`)
+    arrow.style('left', `${(LABEL_DIAGONAL - LABEL_ARROW) / 2}px`)
+    arrow.style('top', `${-LABEL_ARROW / 2}px`)
     tail.add(arrow)
     // So that the pointer over the arrow and the text is over the box.
     tail.style('pointerEvents', 'none')
@@ -176,8 +175,8 @@ async function createHud(resources: ResourcesUI) {
     text.style('fontFamily', 'ChangaOne')
     text.style('fontSize', '16px')
     text.style('color', '#FFFFFF')
-    text.style('left', `${PADDING_X}px`)
-    text.style('top', `${PADDING_Y}px`)
+    text.style('left', `${LABEL_PADDING_X}px`)
+    text.style('top', `${LABEL_PADDING_Y}px`)
     text.style('pointerEvents', 'none')
     box.add(tail)
     box.add(text)
@@ -214,25 +213,25 @@ async function createHud(resources: ResourcesUI) {
     let height = 0
     // A text without a size takes that of its text, which the layout of update() measures.
     events.on('WORLD_SHOWN', ({ model }) => {
-        text.text(NAMES[model])
+        text.text(MODELS[model].name)
         // Shown while it measures: under a hidden box the text has no size. place() hides it again
         // if the model is out of the view.
         box.style('display', 'unset')
         ui.update()
         // In whole pixels, so that the bottom of the box meets the arrow with no line between them.
-        width = Math.round((text.layout.width ?? 0) + PADDING_X * 2)
-        height = Math.round((text.layout.height ?? 0) + PADDING_Y * 2)
+        width = Math.round((text.layout.width ?? 0) + LABEL_PADDING_X * 2)
+        height = Math.round((text.layout.height ?? 0) + LABEL_PADDING_Y * 2)
         box.style('width', `${width}px`)
         box.style('height', `${height}px`)
         // Under the bottom, at the middle, so that it looks like a point.
-        tail.style('left', `${(width - DIAGONAL) / 2}px`)
+        tail.style('left', `${(width - LABEL_DIAGONAL) / 2}px`)
         tail.style('top', `${height}px`)
         place()
     })
 
     // Lit, the label takes the color of the outline of the model, with black text, and is opaque.
     events.on('WORLD_LIT', ({ lit }) => {
-        box.style('opacity', lit ? 1 : OPACITY)
+        box.style('opacity', lit ? 1 : LABEL_OPACITY)
         box.style('backgroundColor', lit ? LIT : '#000000')
         arrow.style('backgroundColor', lit ? LIT : '#000000')
         text.style('color', lit ? '#000000' : '#FFFFFF')
@@ -245,7 +244,7 @@ async function createHud(resources: ResourcesUI) {
         box.style('display', top ? 'unset' : 'none')
         if (!top) return
         box.style('translateX', Math.round(top.x - width / 2))
-        box.style('translateY', Math.round(top.y - height - ARROW))
+        box.style('translateY', Math.round(top.y - height - LABEL_ARROW))
     }
     events.on('WORLD_LABEL_MOVED', (event) => {
         top = event.top
@@ -260,11 +259,6 @@ async function createHud(resources: ResourcesUI) {
     return { ui, update }
 }
 
-// Applies the changes to the UI and draws it over what the frame has drawn so far, so main.ts calls
-// it last in each frame, once the scene is submitted: the HUD first, and the buttons over it.
-export function update() {
-    if (!ui || !hud) return
-    hud.update()
-    ui.update()
-    ui.draw()
+async function loadImage(url: string) {
+    return createImageBitmap(await (await fetch(url)).blob())
 }

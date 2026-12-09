@@ -9,18 +9,20 @@ const values = (arg) => ARGS[arg].options.map((option) => option.value)
 const engines = values('engine').filter((engine) =>
     existsSync(join(TEMPLATES_DIR, 'engines', engine)),
 )
-// The UIs of the frameworks are still to be made.
-const PENDING_UIS = ['react', 'vue', 'solid']
+// The UIs that are still to be made: vue and solid everywhere, and react for the cube demo.
+const isPending = (engine, ui) =>
+    ['vue', 'solid'].includes(ui) || (engine === 'vanilla' && ui === 'react')
+const uiFile = (ui) => (ui === 'react' || ui === 'solid' ? 'src/ui.tsx' : 'src/ui.ts')
 
 // Every engine with a template has a UI for every ui option, so that no combination that uno
-// create offers fails, and each one brings src/main.ts, src/ui.ts and src/shared.ts.
+// create offers fails, and each one brings src/main.ts, src/ui.ts(x) and src/shared.ts.
 describe('create templates', () => {
     for (const engine of engines) {
         for (const ui of values('ui')) {
-            test(`${engine} with --ui ${ui}`, { todo: PENDING_UIS.includes(ui) }, () => {
+            test(`${engine} with --ui ${ui}`, { todo: isPending(engine, ui) }, () => {
                 const { dirs, error } = templateDirs({ engine, ui })
                 assert.equal(error, undefined)
-                for (const file of ['src/main.ts', 'src/ui.ts', 'src/shared.ts']) {
+                for (const file of ['src/main.ts', uiFile(ui), 'src/shared.ts']) {
                     assert.ok(
                         dirs.some((dir) => existsSync(join(dir, file))),
                         `${file} is in none of ${dirs.join(', ')}`,
