@@ -5,7 +5,10 @@
 // colours: the look is all here.
 import { homedir } from "node:os"
 import path from "node:path"
+import { formatBytes } from "../lib/text.js"
 import { theme } from "./theme.js"
+
+export { formatBytes }
 
 const muted = (text) => ({ text, fg: theme.text.tertiary })
 const guide = (text) => ({ text, fg: theme.text.disabled })
@@ -48,6 +51,7 @@ export function line(kind, ...pieces) {
 
 // A path as short as it reads from the folder of the project.
 function shortPath(cwd, file) {
+    if (!cwd) return file
     const relative = path.relative(cwd, file)
     return relative && !relative.startsWith("..") ? relative : file
 }
@@ -81,6 +85,43 @@ export function execLine(event, cwd) {
     return line("command", `$ ${parts.join(" ")}`)
 }
 
+// A file written by a step, with its size, optional gzip size, and optional module breakdown
+// indented beneath it as a subtree.
+export function artifactLines(event, cwd) {
+    const size = event.size === undefined ? null : formatBytes(event.size)
+    const gzip = event.gzip === undefined ? "" : ` (${formatBytes(event.gzip)} gzip)`
+    const lines = [
+        line(
+            "out",
+            { text: shortPath(cwd, event.file), fg: theme.text.primary },
+            size ? muted(`  ${size}${gzip}`) : null,
+        ),
+    ]
+    const modules = (event.modules ?? []).filter((mod) => mod.size > 0)
+    const total = modules.reduce((sum, mod) => sum + mod.size, 0)
+    if (total === 0) return lines
+    const rows = modules.map((mod) => ({
+        name: mod.name,
+        size: formatBytes(mod.size),
+        share: `${((mod.size / total) * 100).toFixed(1)}%`,
+    }))
+    const nameWidth = Math.max(...rows.map((row) => row.name.length))
+    const sizeWidth = Math.max(...rows.map((row) => row.size.length))
+    const shareWidth = Math.max(...rows.map((row) => row.share.length))
+    for (const [index, row] of rows.entries()) {
+        const branch = index === rows.length - 1 ? "└─ " : "├─ "
+        lines.push(
+            line(
+                "out",
+                guide(branch),
+                plain(row.name.padEnd(nameWidth)),
+                muted(`  ${row.size.padStart(sizeWidth)}  ${row.share.padStart(shareWidth)}`),
+            ),
+        )
+    }
+    return lines
+}
+
 // Adds tree-guide prefixes (├─ , └─ , │  ) to a line at its position in a step tree.
 // ancestors is a list of booleans saying whether each ancestor above the direct parent is the last
 // child of its own parent; last says whether this item is the last child of its direct parent.
@@ -105,18 +146,6 @@ export function dateText(iso, { time = true } = {}) {
     const pad = (value) => String(value).padStart(2, "0")
     const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
     return time ? `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}` : day
-}
-
-export function formatBytes(size) {
-    if (size < 1024) return `${size} B`
-    const units = ["KB", "MB", "GB"]
-    let value = size / 1024
-    let unit = 0
-    while (value >= 1024 && unit < units.length - 1) {
-        value /= 1024
-        unit += 1
-    }
-    return `${value.toFixed(1)} ${units[unit]}`
 }
 
 // A time in milliseconds as a log says how long something took: 38 ms, 4.2 s, 2 min 5 s.
@@ -403,6 +432,8 @@ export function eventLines(event, cwd) {
     switch (event.type) {
         case "exec":
             return [execLine(event, cwd)]
+        case "artifact":
+            return artifactLines(event, cwd)
         case "log":
             return logLines(event)
         // With the tool that printed it before it, in grey.

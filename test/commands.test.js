@@ -100,6 +100,31 @@ describe('uno bundle', () => {
         )
         assert.ok(bundle.files[0].size > 0)
         assert.equal(bundle.packages[0].name, 'app')
+
+        // Inside the bundling step: structured artifact event with file size and module breakdown.
+        const stepId = events.find((event) => event.type === 'step').id
+        const artifact = events.find((event) => event.type === 'artifact' && event.parent === stepId)
+        assert.equal(artifact.file, join(root, 'dist/web.js'))
+        assert.equal(artifact.size, bundle.files[0].size)
+        assert.equal(artifact.gzip, bundle.files[0].gzip)
+        assert.deepEqual(artifact.modules, bundle.packages)
+    })
+
+    test('reports the weight of each module inside the bundling step', () => {
+        const root = project('modules', "import { hi } from 'demo-lib'\nconsole.log(hi())\n")
+        mkdirSync(join(root, 'node_modules/demo-lib'), { recursive: true })
+        writeFileSync(join(root, 'node_modules/demo-lib/package.json'), JSON.stringify({ name: 'demo-lib', main: 'index.js' }))
+        writeFileSync(join(root, 'node_modules/demo-lib/index.js'), `export const hi = () => ${JSON.stringify('x'.repeat(2048))}\n`)
+        const { code, events } = uno(['bundle', '--platform', 'web'], { cwd: root })
+        assert.equal(code, 0)
+        const stepId = events.find((event) => event.type === 'step').id
+        const artifact = events.find((event) => event.type === 'artifact' && event.parent === stepId)
+        assert.equal(artifact.file, join(root, 'dist/web.js'))
+        assert.deepEqual(
+            artifact.modules.map((mod) => mod.name),
+            ['demo-lib', 'app'],
+        )
+        assert.ok(artifact.modules[0].size > 2048)
     })
 
     test('a syntax error is a bundle_failed error with each error of esbuild', () => {

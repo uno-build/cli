@@ -94,11 +94,26 @@ describe('nested step tree guides', () => {
         const top = join(dir, 'top.mjs')
         writeFileSync(
             leaf,
-            `import { emitExec, run, step } from ${JSON.stringify(OUTPUT)}
+            `import { emit, emitExec, run, step } from ${JSON.stringify(OUTPUT)}
              run(async () => {
-                 await step('Bundling src/main.ts', async () => {})
+                 await step('Bundling src/main.ts', async () => {
+                     emit('artifact', {
+                         file: ${JSON.stringify(join(dir, 'dist/native.js'))},
+                         size: 4096,
+                         gzip: 1024,
+                         modules: [
+                             { name: 'three', size: 3072 },
+                             { name: 'app', size: 1024 },
+                         ],
+                     })
+                 })
                  await step('Compiling to Hermes', async () => {
                      emitExec('hermesc', ['-O', ${JSON.stringify(join(dir, 'dist/native.js'))}])
+                     emit('artifact', {
+                         file: ${JSON.stringify(join(dir, 'dist/native.hbc'))},
+                         size: 8192,
+                         gzip: 2048,
+                     })
                  })
              })\n`,
         )
@@ -143,8 +158,12 @@ describe('nested step tree guides', () => {
             '✔ Building for iOS',
             '├─ ✔ Bundling native',
             '│  ├─ ✔ Bundling src/main.ts',
+            '│  │  └─ dist/native.js  4.0 KB (1.0 KB gzip)',
+            '│  │     ├─ three  3.0 KB  75.0%',
+            '│  │     └─ app    1.0 KB  25.0%',
             '│  └─ ✔ Compiling to Hermes',
-            '│     └─ $ hermesc -O dist/native.js',
+            '│     ├─ $ hermesc -O dist/native.js',
+            '│     └─ dist/native.hbc  8.0 KB (2.0 KB gzip)',
             '├─ Runtime cached',
             '└─ ✔ Compiling with Xcode',
             '   └─ $ xcodebuild -scheme App',

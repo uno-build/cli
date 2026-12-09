@@ -556,7 +556,10 @@ async function runHermes(outputPath) {
     const hermesSourceMapPath = `${hermesOutputPath}.map`
     await composeHermesSourceMap(outputPath, hermesSourceMapPath)
 
-    return bundleFiles(hermesOutputPath)
+    const files = await bundleFiles(hermesOutputPath)
+    const [mainFile] = files
+    emit('artifact', { file: mainFile.file, size: mainFile.size, gzip: mainFile.gzip })
+    return files
 }
 
 // A message of esbuild, as it goes in an event: { text, file, line, column, lineText }.
@@ -606,12 +609,24 @@ async function main() {
         tsOptions: projectTsOptions(),
     })
     const entry = path.relative(cwd, entryPath)
-    const { metafile } = await step(`Bundling ${entry} for ${platform}`, () => bundle(options))
+    const { files, packages } = await step(`Bundling ${entry} for ${platform}`, async () => {
+        const { metafile } = await bundle(options)
+        const files = await bundleFiles(outputPath)
+        const packages = bundlePackages(outputPath, metafile)
+        const [mainFile] = files
+        emit('artifact', {
+            file: mainFile.file,
+            size: mainFile.size,
+            gzip: mainFile.gzip,
+            modules: packages.filter((pkg) => pkg.size > 0),
+        })
+        return { files, packages }
+    })
     return {
         platform,
         entry: entryPath,
-        files: await bundleFiles(outputPath),
-        packages: bundlePackages(outputPath, metafile),
+        files,
+        packages,
         ...(hermes
             ? {
                   bytecodeFiles: await step('Compiling to Hermes bytecode', () =>

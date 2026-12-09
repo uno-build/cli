@@ -172,6 +172,28 @@ describe('eventLines', () => {
         )
     })
 
+    test('an artifact event highlights the file and indents its module breakdown beneath it', () => {
+        const lines = eventLines(
+            {
+                type: 'artifact',
+                file: '/game/dist/bundle/native.js',
+                size: 4096,
+                gzip: 1024,
+                modules: [
+                    { name: 'three', size: 3072 },
+                    { name: 'app', size: 1024 },
+                ],
+            },
+            '/game',
+        )
+        assert.deepEqual(lines.map(text), [
+            'dist/bundle/native.js  4.0 KB (1.0 KB gzip)',
+            '├─ three  3.0 KB  75.0%',
+            '└─ app    1.0 KB  25.0%',
+        ])
+        assert.equal(lines[0].pieces[0].fg, '#F4F4F8')
+    })
+
     test('parent is not shown as an extra field on info or warn events', () => {
         const info = eventLines({ type: 'info', text: 'Apple: VALID', parent: '1.1' })
         const warn = eventLines({ type: 'warn', text: 'Careful', hint: 'Fix it', parent: '1.1' })
