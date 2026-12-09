@@ -2,12 +2,14 @@
 // and the runtime of the version of @uno.build/runtime in the project, which they download from its release into the
 // cache of ~/.uno/runtime.
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { createWriteStream, existsSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { spawn } from 'node:child_process'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import semver from 'semver'
 import { CommandError, emit, fail, forward, step } from '../../lib/output.js'
@@ -113,6 +115,25 @@ export async function bundleNative(root, uno_config) {
     return nativeBundlePath(uno_config)
 }
 
+function releaseAssetUrl(version, asset) {
+    return `https://github.com/${RELEASE_REPOSITORY}/releases/download/v${version}/${asset}`
+}
+
+async function fetchAsset(url) {
+    let response
+    try {
+        response = await fetch(url)
+    } catch (error) {
+        fail(`Failed to download ${url}: ${error.message}`, { code: 'download_failed' })
+    }
+    if (!response.ok) {
+        fail(`Failed to download ${url}: HTTP ${response.status} ${response.statusText}.`, {
+            code: 'download_failed',
+        })
+    }
+    return response
+}
+
 // The path of the runtime of a platform in the release given, in the cache of
 // ~/.uno/runtime/<version>/<platform>: `name`, which the zip `asset` of the release has and `unzip(zip, dir)` extracts.
 // It downloads the zip into a temporary directory and moves the runtime into the cache at the end, so that an
@@ -135,23 +156,13 @@ export async function ensureRuntime({ version, platform, asset, name, label, unz
         const download_dir = await mkdtemp(path.join(cache_dir, '.download-'))
 
         try {
-            // gh authenticates against the repository while its releases are not public.
-            await exec('gh', [
-                'release',
-                'download',
-                `v${version}`,
-                '--repo',
-                RELEASE_REPOSITORY,
-                '--pattern',
-                asset,
-                '--pattern',
-                `${asset}.sha256`,
-                '--dir',
-                download_dir,
-            ])
+            const checksum_response = await fetchAsset(releaseAssetUrl(version, `${asset}.sha256`))
+            const [expected_hash] = (await checksum_response.text()).split(/\s+/)
 
             const zip_path = path.join(download_dir, asset)
-            const [expected_hash] = (await readFile(`${zip_path}.sha256`, 'utf8')).split(/\s+/)
+            const asset_response = await fetchAsset(releaseAssetUrl(version, asset))
+            await pipeline(Readable.fromWeb(asset_response.body), createWriteStream(zip_path))
+
             const actual_hash = createHash('sha256')
                 .update(await readFile(zip_path))
                 .digest('hex')
