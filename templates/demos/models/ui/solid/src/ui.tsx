@@ -32,7 +32,7 @@ export async function init({ canvas, context, device }: UIOptions) {
     resources.registerImage('play', { image: await loadImage('assets/play.png') })
     resources.registerImage('pause', { image: await loadImage('assets/pause.png') })
     ;({ ui } = await UI.create({ resources }))
-    hud = await createHud(resources)
+    hud = await createHud(resources, canvas)
     registerRootComponent(Controls, { ui }).mount({})
 
     function resize() {
@@ -181,7 +181,7 @@ type Hud = Awaited<ReturnType<typeof createHud>>
 // arrow under it, at 80% unless lit. Without Yoga every node is placed by hand, absolute inside its
 // parent: the box takes the size of the text, and it moves with translate, which does not lay
 // anything out again.
-async function createHud(resources: ResourcesUI) {
+async function createHud(resources: ResourcesUI, canvas: HTMLCanvasElement) {
     const { ui } = await UI.create({ resources, yoga: false })
     const box = ui.create()!
     box.style('backgroundColor', '#000000')
@@ -246,6 +246,13 @@ async function createHud(resources: ResourcesUI) {
         since = now
     }
 
+    // Snaps a CSS y coordinate to whole physical pixels of the canvas, so that the bottom of the
+    // box and the top of the arrow clip meet on a pixel boundary with no line between them.
+    function snapY(value: number) {
+        const scale = canvas.clientHeight ? canvas.height / canvas.clientHeight : devicePixelRatio
+        return Math.round(value * scale) / scale
+    }
+
     let width = 0
     let height = 0
     // A text without a size takes that of its text, which the layout of update() measures.
@@ -255,9 +262,8 @@ async function createHud(resources: ResourcesUI) {
         // if the model is out of the view.
         box.style('display', 'unset')
         ui.update()
-        // In whole pixels, so that the bottom of the box meets the arrow with no line between them.
         width = Math.round((text.layout.width ?? 0) + LABEL_PADDING_X * 2)
-        height = Math.round((text.layout.height ?? 0) + LABEL_PADDING_Y * 2)
+        height = snapY((text.layout.height ?? 0) + LABEL_PADDING_Y * 2)
         box.style('width', `${width}px`)
         box.style('height', `${height}px`)
         // Under the bottom, at the middle, so that it looks like a point.
@@ -281,7 +287,8 @@ async function createHud(resources: ResourcesUI) {
         box.style('display', top ? 'unset' : 'none')
         if (!top) return
         box.style('translateX', Math.round(top.x - width / 2))
-        box.style('translateY', Math.round(top.y - height - LABEL_ARROW))
+        // Place the seam (translateY + height) on a physical pixel boundary, even after zoom/resize.
+        box.style('translateY', snapY(top.y - LABEL_ARROW) - height)
     }
     events.on('WORLD_LABEL_MOVED', (event) => {
         top = event.top
