@@ -1,0 +1,4 @@
+{
+    "demo": "models",
+    "packages": ["@babylonjs/lite"]
+}
