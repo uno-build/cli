@@ -1,0 +1,4 @@
+{
+    "demo": "models",
+    "packages": ["pixi.js", "@pixi/3d"]
+}
