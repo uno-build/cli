@@ -9,8 +9,8 @@ const values = (arg) => ARGS[arg].options.map((option) => option.value)
 const engines = values('engine').filter((engine) =>
     existsSync(join(TEMPLATES_DIR, 'engines', engine)),
 )
-// The UIs that are still to be made: vue everywhere, and solid for the models demo.
-const isPending = (engine, ui) => ui === 'vue' || (engine !== 'vanilla' && ui === 'solid')
+// The UIs that are still to be made: solid and vue for the models demo.
+const isPending = (engine, ui) => engine !== 'vanilla' && (ui === 'solid' || ui === 'vue')
 const uiFile = (ui) => (ui === 'react' || ui === 'solid' ? 'src/ui.tsx' : 'src/ui.ts')
 
 // Every engine with a template has a UI for every ui option, so that no combination that uno

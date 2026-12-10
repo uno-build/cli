@@ -24,6 +24,7 @@ const UI_FRAMEWORKS = ['react', 'vue', 'solid']
 const UI_PACKAGES = {
     react: ['react', 'react-reconciler', '@types/react'],
     solid: ['solid-js', '@solidjs/universal', '@solidjs/compiler'],
+    vue: ['vue'],
 }
 const DEV_PACKAGES = new Set(['@solidjs/compiler'])
 
