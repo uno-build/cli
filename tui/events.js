@@ -161,12 +161,12 @@ export function durationText(ms) {
 }
 
 // A step, as it starts and as it ends: one line, which the runner changes in place. Once it ends,
-// like the tool calls of pine: the mark in the colour of how it went, the title in bold, and how
+// like the tool calls of pine: the mark in the colour of how it went, the title, and how
 // long it took, ms, in grey, when the runner timed it.
 export function stepLine({ title, status, ms }) {
     const took = !ms ? null : muted(`  ${durationText(ms)}`)
-    if (status === "done") return line("success", "✔ ", { text: title, fg: theme.text.primary, bold: true }, took)
-    if (status === "fail") return line("error", "✖ ", { text: title, bold: true }, took)
+    if (status === "done") return line("success", "✔ ", { text: title, fg: theme.text.primary }, took)
+    if (status === "fail") return line("error", "✖ ", title, took)
     return line("note", `… ${title}`)
 }
 

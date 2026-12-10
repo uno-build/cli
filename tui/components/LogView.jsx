@@ -208,17 +208,19 @@ export function LogView({ id = "logs", lines, empty, title, version, note, right
             <Box flexDirection="column" {...box}>
                 <Box height={1} flexShrink={0} justifyContent="space-between" gap={2}>
                     <Box flexShrink={1} overflow="hidden">
-                        <Selectable
-                            lines={[
-                                {
-                                    pieces: [
-                                        { text: title, color: theme.text.primary, bold: true },
-                                        version && { text: ` ${version}`, color: theme.text.tertiary },
-                                        note && { text: ` · ${note}`, color: theme.text.tertiary },
-                                    ],
-                                },
-                            ]}
-                        />
+                        {(title || version || note) && (
+                            <Selectable
+                                lines={[
+                                    {
+                                        pieces: [
+                                            title && { text: title, color: theme.text.primary, bold: true },
+                                            version && { text: ` ${version}`, color: theme.text.tertiary },
+                                            note && { text: ` · ${note}`, color: theme.text.tertiary },
+                                        ],
+                                    },
+                                ]}
+                            />
+                        )}
                     </Box>
                     {right && (
                         <Box flexShrink={0}>

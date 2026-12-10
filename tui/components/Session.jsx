@@ -34,16 +34,13 @@ const shownCommand = (commands) => commands.findLast((command) => command.runnin
 
 const clock = (time) => timeText(time).slice(0, 8)
 
-// How long it has run, to the second, which is how often the bar counts.
-const elapsedText = (ms) => (ms < 60_000 ? `${Math.floor(ms / 1000)} s` : durationText(ms))
-
-// How a command went, for the right of the bar and of its log: what goes on, or how it ended and how
+// How a command went, for the right of its log: what goes on, or how it ended and how
 // long it took, in the colour of that.
 function statusOf(command) {
     const took = command.ended && durationText(command.ended - command.started)
     switch (command.status) {
         case "running":
-            return { text: elapsedText(Date.now() - command.started), color: theme.text.tertiary }
+            return { text: "Running", color: theme.text.tertiary }
         case "stopping":
             return { text: "Stopping…", color: theme.highlight }
         case "exited":
@@ -55,43 +52,31 @@ function statusOf(command) {
     }
 }
 
-// What goes before a command: while it runs, an orange dot; ✔ once it ended well, in green while
-// fresh, ✖ when it failed, and a grey dot once stopped, like the marks of the steps in a log.
-// bar: as the bar has it, with a spinner while it runs, and all in grey, not to draw the eye.
+// What goes before a command: while it runs, an orange dot (or spinner in the bar); ✔ once it
+// ended well, in green (in the list only while fresh), ✖ when it failed, and a grey dot once
+// stopped, like the marks of the steps in a log.
 function Mark({ command, fresh = false, bar = false }) {
-    const color = (own) => (bar ? theme.text.tertiary : own)
-    if (command.running) return bar ? <Spinner color={color()} /> : <Text color={theme.highlight}>•</Text>
-    if (command.status === "exited") return <Text color={color(fresh ? theme.status.success : theme.text.tertiary)}>✔</Text>
-    if (command.status === "failed") return <Text color={color(theme.status.danger)}>✖</Text>
-    return <Text color={color(theme.text.disabled)}>•</Text>
+    if (command.running) return bar ? <Spinner color={theme.highlight} /> : <Text color={theme.highlight}>•</Text>
+    if (command.status === "exited") return <Text color={bar || fresh ? theme.status.success : theme.text.tertiary}>✔</Text>
+    if (command.status === "failed") return <Text color={theme.status.danger}>✖</Text>
+    return <Text color={theme.text.disabled}>•</Text>
 }
 
 // The bar at the bottom of the TUI, between two lines: the command that goes on, as it was run (see
-// shownCommand), with its mark, cut at the end where it does not fit, and on the right how many
-// others run, how
-// long it has run or how it ended, and ↑ Logs, which opens the panel, or ↓ Close, which closes it,
-// once open. Its background is raised, like that of the panel. A click anywhere
-// on it opens or closes it, and so do Enter and Space with the focus, which it takes with Tab,
-// underlining Logs once a key is pressed (see focus.js).
+// shownCommand), with its mark, cut at the end where it does not fit, and on the right ↑ Logs,
+// which opens the panel, or ↓ Close, which closes it, once open. Its background is raised, like
+// that of the panel. A click anywhere on it opens or closes it, and so do Enter and Space with the
+// focus, which it takes with Tab, underlining Logs once a key is pressed (see focus.js).
 // onToggle: with the id of the command it shows, for the panel to open on it.
 // inert: it takes no focus, keys nor clicks, like while a dialog is open; it still shows what runs.
 export function CommandBar({ open, onToggle, inert = false }) {
     const commands = useSession()
     const shown = shownCommand(commands)
-    const others = commands.filter((command) => command.running && command !== shown).length
     const { isFocused } = useFocus({ id: "session-bar", isActive: !inert })
     const focusVisible = useFocusVisible()
     const ref = useRef(null)
     const pressedRef = useRef(false)
     const [hovered, setHovered] = useState(false)
-    const [, setTick] = useState(0)
-
-    // It counts every second while the command runs.
-    useEffect(() => {
-        if (!shown?.running) return
-        const timer = setInterval(() => setTick((tick) => tick + 1), 1000)
-        return () => clearInterval(timer)
-    }, [shown, shown?.status])
 
     useInput(
         (input, key) => {
@@ -114,7 +99,6 @@ export function CommandBar({ open, onToggle, inert = false }) {
         }
     })
 
-    const status = shown && statusOf(shown)
     return (
         <Box ref={ref} flexDirection="column" flexShrink={0} backgroundColor={theme.bg.raised}>
             <Rule marginX={1} />
@@ -128,9 +112,7 @@ export function CommandBar({ open, onToggle, inert = false }) {
                         </Text>
                     </Box>
                 </Box>
-                <Box flexShrink={0} gap={2}>
-                    {others > 0 && <Text color={theme.highlight}>+{others} running</Text>}
-                    {status && <Text color={status.color}>{status.text}</Text>}
+                <Box flexShrink={0}>
                     <Text
                         color={inert ? theme.text.disabled : hovered ? palette.brand[200] : theme.brand.text}
                         underline={isFocused && focusVisible}
@@ -230,7 +212,6 @@ export function SessionPanel({ top, width, height, initial, onClose }) {
                 <LogView
                     id="session-log"
                     source={current?.id}
-                    title={current ? current.text : "Log"}
                     right={
                         current && (
                             <Box gap={2}>
@@ -238,7 +219,7 @@ export function SessionPanel({ top, width, height, initial, onClose }) {
                                     lines={[
                                         {
                                             pieces: [
-                                                { text: current.status === "running" ? "Running" : status.text, color: status.color },
+                                                { text: status.text, color: status.color },
                                                 { text: ` · ${clock(current.started)}`, color: theme.text.tertiary },
                                             ],
                                         },
