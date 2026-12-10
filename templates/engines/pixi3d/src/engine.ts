@@ -8,6 +8,8 @@ import {
     Color,
     Container,
     DOMAdapter,
+    EventSystem,
+    FederatedContainer,
     Point,
     STENCIL_MODES,
     State,
@@ -36,7 +38,6 @@ import {
     getAttributeData,
 } from '@pixi/3d'
 import type {
-    Camera3D,
     Container3D,
     Mesh3DBatch,
     Mesh3DData,
@@ -47,6 +48,7 @@ import type {
     ShaderBit,
     ShaderBitTemplate,
 } from '@pixi/3d'
+import { OrbitCamera } from '@pixi/3d/extras'
 import '@pixi/3d/webgpu'
 
 import {
@@ -65,7 +67,7 @@ import {
 let renderer: WebGPURenderer | undefined
 let stage: Container | undefined
 let view: View3D | undefined
-let controls: ReturnType<typeof createControls> | undefined
+let controls: OrbitCamera | undefined
 let models: ReturnType<typeof createModels> | undefined
 let outline: ReturnType<typeof createOutline> | undefined
 
@@ -89,6 +91,13 @@ export async function init(): Promise<UIOptions> {
     // Pixi checks whether it renders to the screen with document.body.contains(), and uno has no
     // body. The canvas is the screen of the app, so it is the only node the body contains.
     document.body ??= { contains: (node: Node | null) => node === canvas } as unknown as HTMLElement
+    // EventSystem.mapPositionToPoint checks canvas.isConnected before calling getBoundingClientRect(),
+    // and uno's native canvas does not define it.
+    if (!('isConnected' in canvas)) Object.defineProperty(canvas, 'isConnected', { value: true })
+    // Register only Pixi's event system and Container event mixin for OrbitCamera while keeping
+    // skipExtensionImports: true so browser-only extensions (like AccessibilitySystem) stay excluded.
+    extensions.add(EventSystem)
+    extensions.mixin(Container, FederatedContainer)
 
     // The browser extensions listen to DOM events uno does not have, so the renderer skips them,
     // and with them the lazy import of pixi3d's WebGPU backend, which is imported above.
@@ -111,6 +120,7 @@ export async function init(): Promise<UIOptions> {
         height: canvas.clientHeight,
         toneMapping: 'none',
         passes: [outline.pass],
+        eventMode: 'static',
     })
     stage.addChild(view)
 
@@ -128,11 +138,18 @@ export async function init(): Promise<UIOptions> {
     view.camera.fov = 45
     view.camera.near = 0.1
     view.camera.far = 100
+    view.camera.position.set(0, 1.5, 4)
 
-    controls = createControls(view.camera, canvas)
+    controls = new OrbitCamera({
+        view,
+        target: { x: 0, y: 0.75, z: 0 },
+        enableDamping: true,
+        minDistance: 0.5,
+        autoUpdate: false,
+    })
 
     const onCameraMove: Array<() => void> = []
-    controls.onMove(() => onCameraMove.forEach((listener) => listener()))
+    controls.on('change', () => onCameraMove.forEach((listener) => listener()))
 
     models = createModels(view, canvas, (listener) => onCameraMove.push(listener))
 
@@ -163,7 +180,7 @@ export async function start() {
 }
 
 export function update(delta: number) {
-    controls!.update(delta)
+    controls!.update()
     models!.update(delta)
     outline!.show(models!.lit ? models!.shown?.model : undefined)
 }
@@ -220,150 +237,6 @@ function createGrid(size: number, divisions: number) {
         castShadow: false,
         receiveShadow: false,
     })
-}
-
-// Orbit, zoom and pan controls with damping: left drag or one finger orbits, right drag or two
-// fingers pan, and the wheel or pinching zooms.
-function createControls(camera: Camera3D, canvas: HTMLCanvasElement) {
-    if (canvas.style) canvas.style.touchAction = 'none'
-    canvas.addEventListener('contextmenu', (event) => event.preventDefault())
-
-    const INERTIA = 0.9
-    const MIN_RADIUS = 0.5
-    const MIN_PHI = 0.01
-    const MAX_PHI = Math.PI - MIN_PHI
-    const EPSILON = 1e-5
-
-    const target = new Vector3(0, 0.75, 0)
-    const offset = new Vector3(0, 1.5 - target.y, 4 - target.z)
-    let radius = offset.magnitude()
-    let theta = Math.atan2(offset.x, offset.z)
-    let phi = Math.acos(Math.max(-1, Math.min(1, offset.y / radius)))
-
-    let vTheta = 0
-    let vPhi = 0
-    let vRadius = 0
-    let vPanX = 0
-    let vPanY = 0
-
-    function applyCamera() {
-        const sinPhi = Math.sin(phi)
-        camera.position.set(
-            target.x + radius * sinPhi * Math.sin(theta),
-            target.y + radius * Math.cos(phi),
-            target.z + radius * sinPhi * Math.cos(theta),
-        )
-        camera.lookAt(target)
-    }
-    applyCamera()
-
-    const pointers = new Map<number, { x: number; y: number }>()
-    let panning = false
-
-    canvas.addEventListener('pointerdown', (event: PointerEvent) => {
-        pointers.set(event.pointerId, { x: event.offsetX, y: event.offsetY })
-        panning = pointers.size === 2 || event.button === 2 || event.button === 1
-    })
-
-    canvas.addEventListener('pointermove', (event: PointerEvent) => {
-        const prev = pointers.get(event.pointerId)
-        if (!prev) return
-        const next = { x: event.offsetX, y: event.offsetY }
-
-        if (pointers.size === 1) {
-            const dx = next.x - prev.x
-            const dy = next.y - prev.y
-            if (panning) {
-                vPanX += dx
-                vPanY += dy
-            } else {
-                vTheta -= dx * 0.008
-                vPhi -= dy * 0.008
-            }
-            prev.x = next.x
-            prev.y = next.y
-        } else if (pointers.size === 2) {
-            const [a, b] = Array.from(pointers.values())
-            const prevMidX = (a.x + b.x) / 2
-            const prevMidY = (a.y + b.y) / 2
-            const prevDist = Math.hypot(a.x - b.x, a.y - b.y)
-            prev.x = next.x
-            prev.y = next.y
-            const [na, nb] = Array.from(pointers.values())
-            const nextMidX = (na.x + nb.x) / 2
-            const nextMidY = (na.y + nb.y) / 2
-            const nextDist = Math.hypot(na.x - nb.x, na.y - nb.y)
-            vPanX += nextMidX - prevMidX
-            vPanY += nextMidY - prevMidY
-            if (prevDist > 0) vRadius -= ((nextDist - prevDist) / prevDist) * radius * 0.5
-        }
-    })
-
-    const release = (event: PointerEvent) => {
-        pointers.delete(event.pointerId)
-        if (pointers.size === 0) panning = false
-    }
-    canvas.addEventListener('pointerup', release)
-    canvas.addEventListener('pointercancel', release)
-
-    canvas.addEventListener(
-        'wheel',
-        (event: WheelEvent) => {
-            event.preventDefault()
-            vRadius += event.deltaY * 0.0012 * radius
-        },
-        { passive: false },
-    )
-
-    const listeners: Array<() => void> = []
-
-    return {
-        onMove(listener: () => void) {
-            listeners.push(listener)
-        },
-        update(delta: number) {
-            const moved =
-                Math.abs(vTheta) > EPSILON ||
-                Math.abs(vPhi) > EPSILON ||
-                Math.abs(vRadius) > EPSILON ||
-                Math.abs(vPanX) > EPSILON ||
-                Math.abs(vPanY) > EPSILON
-            if (!moved) return
-
-            const damping = Math.pow(INERTIA, delta * 60)
-            const step = 1 - damping
-
-            theta += vTheta * step
-            phi = Math.max(MIN_PHI, Math.min(MAX_PHI, phi + vPhi * step))
-            radius = Math.max(MIN_RADIUS, radius + vRadius * step)
-
-            if (Math.abs(vPanX) > EPSILON || Math.abs(vPanY) > EPSILON) {
-                const panScale =
-                    (2 * radius * Math.tan((camera.fov * Math.PI) / 360)) /
-                    Math.max(1, canvas.clientHeight)
-                const dx = vPanX * step * panScale
-                const dy = vPanY * step * panScale
-                const sinTheta = Math.sin(theta)
-                const cosTheta = Math.cos(theta)
-                const sinPhi = Math.sin(phi)
-                const cosPhi = Math.cos(phi)
-                // Camera right = (cosTheta, 0, -sinTheta)
-                // Camera up    = (-cosPhi * sinTheta, sinPhi, -cosPhi * cosTheta)
-                target.x += -cosTheta * dx - cosPhi * sinTheta * dy
-                target.y += sinPhi * dy
-                target.z += sinTheta * dx - cosPhi * cosTheta * dy
-            }
-
-            vTheta *= damping
-            vPhi *= damping
-            vRadius *= damping
-            vPanX *= damping
-            vPanY *= damping
-
-            applyCamera()
-            listeners.forEach((listener) => listener())
-        },
-    }
 }
 
 // Loads the models on demand and keeps them cached so switching back to one does not load it again,
