@@ -1,6 +1,7 @@
 import { Canvas } from 'uno'
 import {
     addToScene,
+    attachControl,
     computeMaxExtents,
     createArcRotateCamera,
     createDirectionalLight,
@@ -25,7 +26,6 @@ import {
     setShaderUniform,
     stopAnimation,
     type AnimationGroup,
-    type ArcRotateCamera,
     type AssetContainer,
     type EngineContext,
     type Mat4,
@@ -139,7 +139,8 @@ async function createWorld() {
 
     // Dragging turns the camera around the model, pinching or the wheel zooms, and with damping it
     // slows down after letting go.
-    const controls = createControls(camera, canvas)
+    if (canvas.style) canvas.style.touchAction = 'none'
+    attachControl(camera, canvas, scene)
 
     // What listens to the camera, told when it moves, while dragged or slowing down after, and when
     // the canvas resizes.
@@ -178,20 +179,19 @@ async function createWorld() {
         async start() {
             await registerScene(scene)
         },
-        // The damping of the controls goes on in each frame, and the listeners hear when the camera
-        // moved since the frame before.
+        // Keeps the frame delta for the render pass.
         update(delta: number) {
             pendingDeltaMs = delta * 1000
-            controls.update()
+        },
+        // Renders the frame, with an outline around this container, if any, and notifies listeners
+        // if attachControl's before-render damping moved the camera.
+        render(container: AssetContainer | undefined) {
+            outline.around(container)
+            renderFrame(engine, pendingDeltaMs)
             const version = camera.worldMatrixVersion
             if (version === seenVersion) return
             seenVersion = version
             cameraMoved()
-        },
-        // Renders the frame, with an outline around this container, if any.
-        render(container: AssetContainer | undefined) {
-            outline.around(container)
-            renderFrame(engine, pendingDeltaMs)
         },
     }
 }
@@ -284,114 +284,6 @@ function createGrid(engine: EngineContext) {
     grid.pickable = false
     grid.renderOrder = 0
     return grid
-}
-
-// Orbit, zoom and pan controls for an ArcRotateCamera with damping: left drag or one finger orbits,
-// right drag or two fingers pan, and the wheel or pinching zooms.
-function createControls(camera: ArcRotateCamera, canvas: HTMLCanvasElement) {
-    canvas.style.touchAction = 'none'
-    canvas.addEventListener('contextmenu', (event) => event.preventDefault())
-
-    const INERTIA = 0.9
-    const MIN_RADIUS = 0.5
-    const MIN_BETA = 0.01
-    const MAX_BETA = Math.PI - MIN_BETA
-    const EPSILON = 1e-5
-
-    let vAlpha = 0
-    let vBeta = 0
-    let vRadius = 0
-    let vPanX = 0
-    let vPanY = 0
-
-    const pointers = new Map<number, { x: number; y: number }>()
-    let panning = false
-
-    canvas.addEventListener('pointerdown', (event: PointerEvent) => {
-        pointers.set(event.pointerId, { x: event.offsetX, y: event.offsetY })
-        if (pointers.size === 1) panning = event.pointerType === 'mouse' && event.button !== 0
-        try {
-            canvas.setPointerCapture(event.pointerId)
-        } catch {
-            // Ignored when capture is unavailable.
-        }
-    })
-    canvas.addEventListener('pointermove', (event: PointerEvent) => {
-        const previous = pointers.get(event.pointerId)
-        if (!previous) return
-        const height = canvas.clientHeight || 1
-        const factor = 1 - INERTIA
-        if (pointers.size === 1) {
-            const dx = event.offsetX - previous.x
-            const dy = event.offsetY - previous.y
-            previous.x = event.offsetX
-            previous.y = event.offsetY
-            if (panning) {
-                const scale = factor * (camera.radius / height)
-                vPanX += -dx * scale
-                vPanY += dy * scale
-            } else {
-                const scale = factor * ((2 * Math.PI) / height)
-                vAlpha += -dx * scale
-                vBeta += -dy * scale
-            }
-        } else if (pointers.size === 2) {
-            const [first, second] = [...pointers.values()] as [
-                { x: number; y: number },
-                { x: number; y: number },
-            ]
-            const prevDist = Math.hypot(first.x - second.x, first.y - second.y)
-            const prevMidX = (first.x + second.x) / 2
-            const prevMidY = (first.y + second.y) / 2
-            previous.x = event.offsetX
-            previous.y = event.offsetY
-            const dist = Math.hypot(first.x - second.x, first.y - second.y)
-            const midX = (first.x + second.x) / 2
-            const midY = (first.y + second.y) / 2
-            vRadius += -((dist - prevDist) / height) * camera.radius * 2 * factor
-            const scale = factor * (camera.radius / height)
-            vPanX += -(midX - prevMidX) * scale
-            vPanY += (midY - prevMidY) * scale
-        }
-    })
-    const release = (event: PointerEvent) => {
-        pointers.delete(event.pointerId)
-        if (pointers.size === 0) panning = false
-        try {
-            if (canvas.hasPointerCapture(event.pointerId))
-                canvas.releasePointerCapture(event.pointerId)
-        } catch {
-            // Ignored when capture was already released.
-        }
-    }
-    canvas.addEventListener('pointerup', release)
-    canvas.addEventListener('pointercancel', release)
-    canvas.addEventListener('wheel', (event: WheelEvent) => {
-        event.preventDefault()
-        const deltaY = event.deltaMode === 1 ? event.deltaY * 40 : event.deltaY
-        vRadius += deltaY * 0.001 * camera.radius * (1 - INERTIA)
-    })
-
-    return {
-        update() {
-            if (!vAlpha && !vBeta && !vRadius && !vPanX && !vPanY) return
-            camera.alpha += vAlpha
-            camera.beta = Math.min(MAX_BETA, Math.max(MIN_BETA, camera.beta + vBeta))
-            camera.radius = Math.max(MIN_RADIUS, camera.radius + vRadius)
-            if (vPanX || vPanY) {
-                // Columns 0 and 1 of the camera world matrix are its screen-right and screen-up axes.
-                const w = camera.worldMatrix
-                camera.target.x += w[0] * vPanX + w[4] * vPanY
-                camera.target.y += w[1] * vPanX + w[5] * vPanY
-                camera.target.z += w[2] * vPanX + w[6] * vPanY
-            }
-            vAlpha = Math.abs(vAlpha * INERTIA) < EPSILON ? 0 : vAlpha * INERTIA
-            vBeta = Math.abs(vBeta * INERTIA) < EPSILON ? 0 : vBeta * INERTIA
-            vRadius = Math.abs(vRadius * INERTIA) < EPSILON ? 0 : vRadius * INERTIA
-            vPanX = Math.abs(vPanX * INERTIA) < EPSILON ? 0 : vPanX * INERTIA
-            vPanY = Math.abs(vPanY * INERTIA) < EPSILON ? 0 : vPanY * INERTIA
-        },
-    }
 }
 
 // World-space axis-aligned bounding box of a list of meshes in their current pose.
