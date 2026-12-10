@@ -60,12 +60,20 @@ const SOLID_BUILT_INS = [
     'Errored',
 ]
 
-function resolveFromProject(specifier) {
-    try {
-        return projectRequire.resolve(specifier)
-    } catch (error) {
-        if (error?.code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED') throw error
+const ESM_CONDITIONS = new Set(['node', 'import', 'default'])
+
+function resolveExportTarget(entry) {
+    if (typeof entry === 'string') return entry
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null
+    for (const [condition, value] of Object.entries(entry)) {
+        if (!ESM_CONDITIONS.has(condition)) continue
+        const target = resolveExportTarget(value)
+        if (target) return target
     }
+    return null
+}
+
+function resolveFromProject(specifier) {
     const parts = specifier.split('/')
     const pkgName = specifier.startsWith('@') ? `${parts[0]}/${parts[1]}` : parts[0]
     const subpath = '.' + specifier.slice(pkgName.length)
@@ -74,20 +82,52 @@ function resolveFromProject(specifier) {
         const pkgPath = path.join(pkgDir, 'package.json')
         if (existsSync(pkgPath)) {
             const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
-            const entry = pkg.exports?.[subpath]
-            const target =
-                typeof entry === 'string'
-                    ? entry
-                    : (entry?.import?.default ?? entry?.import ?? entry?.default)
-            if (typeof target === 'string') return path.join(pkgDir, target)
+            const exportsField = pkg.exports
+            const entry =
+                typeof exportsField === 'string'
+                    ? subpath === '.'
+                        ? exportsField
+                        : null
+                    : (exportsField?.[subpath] ??
+                      (subpath === '.' &&
+                      exportsField &&
+                      !Object.keys(exportsField).some((key) => key.startsWith('.'))
+                          ? exportsField
+                          : null))
+            const target = resolveExportTarget(entry)
+            if (target) return path.join(pkgDir, target)
+            break
         }
         if (dir === path.dirname(dir)) break
     }
-    throw new Error(`Could not resolve "${specifier}" from ${cwd}`)
+    return projectRequire.resolve(specifier)
 }
 
 function importFromProject(specifier) {
     return import(pathToFileURL(resolveFromProject(specifier)).href)
+}
+
+function usesTypegpu() {
+    const pkgPath = path.join(cwd, 'package.json')
+    if (existsSync(pkgPath)) {
+        const pkg = loadJsonConfig(cwd, pkgPath, pkgPath)
+        const deps = { ...pkg.dependencies, ...pkg.devDependencies }
+        if ('typegpu' in deps || '@typegpu/kit' in deps) return true
+    }
+    return existsSync(path.join(cwd, 'node_modules', 'typegpu'))
+}
+
+// TypeGPU compiles `'use gpu'` functions from metadata injected by `unplugin-typegpu`.
+// Prefers a project-installed plugin if present, falling back to the CLI's own copy.
+async function createTypegpuPlugin() {
+    let mod
+    try {
+        mod = await importFromProject('unplugin-typegpu/esbuild')
+    } catch {
+        mod = await import('unplugin-typegpu/esbuild')
+    }
+    const typegpu = mod.default?.default ?? mod.default
+    return typegpu({ exclude: [/[/\\]node_modules[/\\]/] })
 }
 
 function loader(file_path) {
@@ -466,6 +506,7 @@ export async function esbuildOptions({
             createPathsPlugin(tsOptions),
             createReexportsPlugin(),
             ...(components === 'react' ? [] : [await createComponentsPlugin(components)]),
+            ...(usesTypegpu() ? [await createTypegpuPlugin()] : []),
             createWgslMinifyPlugin(),
         ],
         ...(target ? { target } : {}),

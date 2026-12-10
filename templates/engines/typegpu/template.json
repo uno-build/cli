@@ -1,0 +1,4 @@
+{
+    "demo": "models",
+    "packages": ["typegpu", "@typegpu/kit"]
+}

@@ -3,7 +3,7 @@
 import { after, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -130,6 +130,42 @@ describe('uno bundle', () => {
             ['demo-lib', 'app'],
         )
         assert.ok(artifact.modules[0].size > 2048)
+    })
+
+    test('transpiles TypeGPU "use gpu" functions when the project uses typegpu', () => {
+        const root = project(
+            'typegpu',
+            'const double = (x: number) => {\n    "use gpu"\n    return x * 2\n}\nconsole.log(double(21))\n',
+        )
+        writeFileSync(
+            join(root, 'package.json'),
+            JSON.stringify({ name: 'game', dependencies: { typegpu: '^0.12.11' } }),
+        )
+        const { code } = uno(['bundle', '--platform', 'web'], { cwd: root })
+        assert.equal(code, 0)
+        const bundled = readFileSync(join(root, 'dist/web.js'), 'utf8')
+        assert.match(bundled, /__TYPEGPU_META__/)
+    })
+
+    test('loads a project-installed unplugin-typegpu via its ESM export', () => {
+        const root = project(
+            'typegpu-local',
+            'const triple = (x: number) => {\n    "use gpu"\n    return x * 3\n}\nconsole.log(triple(14))\n',
+        )
+        writeFileSync(
+            join(root, 'package.json'),
+            JSON.stringify({ name: 'game', dependencies: { typegpu: '^0.12.11' } }),
+        )
+        mkdirSync(join(root, 'node_modules'), { recursive: true })
+        symlinkSync(
+            join(import.meta.dirname, '../node_modules/unplugin-typegpu'),
+            join(root, 'node_modules/unplugin-typegpu'),
+            'junction',
+        )
+        const { code } = uno(['bundle', '--platform', 'web'], { cwd: root })
+        assert.equal(code, 0)
+        const bundled = readFileSync(join(root, 'dist/web.js'), 'utf8')
+        assert.match(bundled, /__TYPEGPU_META__/)
     })
 
     test('a syntax error is a bundle_failed error with each error of esbuild', () => {
