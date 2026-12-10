@@ -20,12 +20,12 @@ const UI_FRAMEWORKS = ['react', 'vue', 'solid']
 
 // The packages each ui option adds to the project; an option missing here adds nothing. Those of
 // each engine are in its template.json. Their versions are not kept here: @uno.build/ui declares
-// the ones uno is built for in its peerDependencies (or devDependencies for build compilers), and
-// they are taken from there.
+// the ones uno is built for as its peerDependencies, and they are taken from there.
 const UI_PACKAGES = {
     react: ['react', 'react-reconciler', '@types/react'],
-    solid: ['solid-js', '@solidjs/universal', '@dom-expressions/compiler'],
+    solid: ['solid-js', '@solidjs/universal', '@solidjs/compiler'],
 }
+const DEV_PACKAGES = new Set(['@solidjs/compiler'])
 
 // Template files with {{title}}, {{executable}} and {{app-id}} placeholders, and how each escapes the title.
 const TEMPLATED_FILES = {
@@ -41,43 +41,35 @@ const TEMPLATED_FILES = {
 const UNO_PACKAGES = ['@uno.build/runtime', '@uno.build/ui']
 
 // The packages of the chosen engine and ui, at the versions declared by the @uno.build/ui that
-// npm install picks (its latest). peerDependencies win over devDependencies; types (@types/…) and
-// packages only in devDependencies (like build compilers) go into devDependencies. A package it
-// has no version for is an error rather than an unchecked latest.
+// npm install picks (its latest). A package it has no version for is an error rather than an unchecked latest.
 async function choiceDependencies(dir, dirs, args) {
     const templates = dirs.map(readTemplate)
     const names = [
         ...templates.flatMap((template) => template.packages ?? []),
         ...(UI_PACKAGES[args.ui] ?? []),
     ]
-    if (names.length === 0) return { dependencies: {}, devDependencies: {} }
-    const { peerDependencies: peers = {}, devDependencies: devs = {} } = JSON.parse(
-        await npm(dir, ['view', '@uno.build/ui', 'peerDependencies', 'devDependencies', '--json']),
+    if (names.length === 0) return {}
+    const peers = JSON.parse(
+        await npm(dir, ['view', '@uno.build/ui', 'peerDependencies', '--json']),
     )
     const sameVersionAs = Object.assign({}, ...templates.map((t) => t.sameVersionAs ?? {}))
-    const key = (name) => sameVersionAs[name] ?? name
-    const version = (name) => peers[key(name)] ?? devs[key(name)]
+    const version = (name) => peers[sameVersionAs[name] ?? name]
     const missing = names.filter((name) => !version(name))
     if (missing.length > 0)
         fail(
             `@uno.build/ui has no version for ${missing.join(', ')}. Add it to its peerDependencies.`,
         )
-    const isDev = (name) => name.startsWith('@types/') || !peers[key(name)]
-    return {
-        dependencies: Object.fromEntries(
-            names.filter((name) => !isDev(name)).map((name) => [name, version(name)]),
-        ),
-        devDependencies: Object.fromEntries(
-            names.filter(isDev).map((name) => [name, version(name)]),
-        ),
-    }
+    return Object.fromEntries(names.map((name) => [name, version(name)]))
 }
 
-// Writes the engine and ui packages to package.json with their versions, then npm install adds
-// the uno packages next to them and installs everything.
+// Writes the engine and ui packages to package.json with their versions, types (@types/…) and build
+// compilers as devDependencies, then npm install adds the uno packages next to them and installs everything.
 async function installDependencies(dir, dirs, args) {
-    const { dependencies, devDependencies } = await choiceDependencies(dir, dirs, args)
-    if (Object.keys(dependencies).length > 0 || Object.keys(devDependencies).length > 0) {
+    const versions = Object.entries(await choiceDependencies(dir, dirs, args))
+    const isDev = ([name]) => name.startsWith('@types/') || DEV_PACKAGES.has(name)
+    const dependencies = Object.fromEntries(versions.filter((entry) => !isDev(entry)))
+    const devDependencies = Object.fromEntries(versions.filter(isDev))
+    if (versions.length > 0) {
         const path = join(dir, 'package.json')
         const pkg = JSON.parse(readFileSync(path, 'utf8'))
         if (Object.keys(dependencies).length > 0) pkg.dependencies = dependencies

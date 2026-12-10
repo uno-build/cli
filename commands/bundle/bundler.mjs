@@ -108,7 +108,7 @@ function loader(file_path) {
 
 async function createSolidPlugin() {
     const [{ transform: transformSolid }, { compilerConfig: compiler_config }] = await Promise.all([
-        importFromProject('@dom-expressions/compiler'),
+        importFromProject('@solidjs/compiler'),
         importFromProject('@uno.build/ui/solid/config'),
     ])
     const options = {
