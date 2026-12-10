@@ -1,7 +1,7 @@
 import { Canvas } from 'uno'
 import type { AssetContainer } from '@babylonjs/core/assetContainer.js'
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
-import { TargetCamera } from '@babylonjs/core/Cameras/targetCamera.js'
+import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera.js'
 import { Constants } from '@babylonjs/core/Engines/constants.js'
 import { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight.js'
@@ -61,10 +61,9 @@ export async function start() {
     await world!.precompile(models!.shown!.container)
 }
 
-// Advances pointer selection and camera damping.
+// Advances pointer selection.
 export function update(_delta: number) {
     models!.update()
-    world!.update()
 }
 
 // Renders the scene, with an outline around the shown model while it is lit.
@@ -78,6 +77,18 @@ export function render() {
 async function createWorld() {
     const canvas = Canvas.init()
     const context = canvas.getContext('webgpu')!
+    // Babylon's WebDeviceInputSystem probes "onwheel" in document.createElement("div") and calls
+    // canvas.focus(), which the native uno runtime does not implement.
+    canvas.focus ??= () => {}
+    try {
+        document.createElement('div')
+    } catch {
+        const createElement = document.createElement.bind(document)
+        document.createElement = ((tag: string) =>
+            tag === 'div'
+                ? ({ onwheel: null } as unknown as HTMLElement)
+                : createElement(tag)) as typeof document.createElement
+    }
     // With a stencil buffer, for the outline.
     const engine = new WebGPUEngine(canvas, {
         antialias: true,
@@ -85,15 +96,17 @@ async function createWorld() {
         stencil: true,
     })
     await engine.initAsync()
-    // Without an input element the scene attaches no input, whose device system probes DOM elements
-    // uno does not have; createControls() handles pointer and wheel input directly on the canvas.
-    engine.getInputElement = () => null
     const device = engine._device
 
     const scene = new Scene(engine)
     // glTF and the three.js version of this example are right-handed.
     scene.useRightHandedSystem = true
     scene.clearColor = Color4.FromHexString('#252533FF')
+    // Pointer selection uses AABB ray-box intersection in createModels(); skipping scene mesh
+    // picking avoids posing skinned triangles on the CPU on every pointer event.
+    scene.skipPointerMovePicking = true
+    scene.skipPointerDownPicking = true
+    scene.skipPointerUpPicking = true
     // Rendering group 1 draws the outline hulls after the model, keeping the depth and stencil
     // buffers that group 0 wrote.
     scene.setRenderingAutoClearDepthStencil(1, false, false, false)
@@ -105,14 +118,23 @@ async function createWorld() {
     sun.intensity = 2
     createGrid(scene)
 
-    const camera = new TargetCamera('camera', new Vector3(0, 1.5, 4), scene)
+    // Starts at (0, 1.5, 4) looking at (0, 0.75, 0), around the middle of the model on the floor.
+    const radius = Math.hypot(0.75, 4)
+    const camera = new ArcRotateCamera(
+        'camera',
+        Math.PI / 2,
+        Math.acos(0.75 / radius),
+        radius,
+        new Vector3(0, 0.75, 0),
+        scene,
+    )
     camera.fov = Math.PI / 4
     camera.minZ = 0.1
     camera.maxZ = 100
-
-    // Dragging turns the camera around the middle of the model, which stands on the floor, pinching
-    // or the wheel zooms, and with damping it slows down after letting go.
-    const controls = createControls(camera, canvas, new Vector3(0, 0.75, 0))
+    camera.lowerRadiusLimit = 0.5
+    camera.wheelDeltaPercentage = 0.01
+    camera.pinchDeltaPercentage = 0.01
+    camera.attachControl(canvas, true)
 
     // What listens to the camera, told when it moves, while dragged or slowing down after, and when
     // the canvas resizes.
@@ -133,13 +155,17 @@ async function createWorld() {
 
     const outline = createOutline(canvas, scene)
 
-    // Renders the frame, with an outline around this container, if any, and ends the frame so that
-    // the UI draws over the submitted scene.
+    // Renders the frame, with an outline around this container, if any, ends the frame so that
+    // the UI draws over the submitted scene, and notifies listeners if the camera moved.
     function render(container: AssetContainer | undefined) {
         outline.around(container)
         engine.beginFrame()
         scene.render(false)
         engine.endFrame()
+        const view = camera.getViewMatrix()
+        if (view.equals(seen)) return
+        seen.copyFrom(view)
+        cameraMoved()
     }
 
     return {
@@ -152,15 +178,6 @@ async function createWorld() {
         // Calls the listener when the camera moves.
         onCameraMove(listener: () => void) {
             cameraListeners.add(listener)
-        },
-        // The damping of the controls goes on in each frame, and the listeners hear when the camera
-        // moved since the frame before.
-        update() {
-            controls.update()
-            const view = camera.getViewMatrix(true)
-            if (view.equals(seen)) return
-            seen.copyFrom(view)
-            cameraMoved()
         },
         // Compiles the outline shaders for this container and warms its render pipeline.
         async precompile(container: AssetContainer) {
@@ -234,138 +251,6 @@ function createGrid(scene: Scene) {
     grid.material = material
     grid.isPickable = false
     return grid
-}
-
-// Orbit, zoom and pan controls for a TargetCamera with damping: left drag or one finger orbits,
-// right drag or two fingers pan, and the wheel or pinching zooms.
-function createControls(camera: TargetCamera, canvas: HTMLCanvasElement, target: Vector3) {
-    canvas.style.touchAction = 'none'
-    canvas.addEventListener('contextmenu', (event) => event.preventDefault())
-
-    const INERTIA = 0.9
-    const MIN_RADIUS = 0.5
-    const MIN_PHI = 0.01
-    const MAX_PHI = Math.PI - MIN_PHI
-    const EPSILON = 1e-5
-
-    const offset = camera.position.subtract(target)
-    let radius = offset.length()
-    let theta = Math.atan2(offset.x, offset.z)
-    let phi = Math.acos(Math.max(-1, Math.min(1, offset.y / (radius || 1))))
-
-    let vTheta = 0
-    let vPhi = 0
-    let vRadius = 0
-    let vPanX = 0
-    let vPanY = 0
-
-    const forward = new Vector3()
-    const right = new Vector3()
-    const up = new Vector3()
-
-    function apply() {
-        const sinPhi = Math.sin(phi)
-        camera.position.set(
-            target.x + radius * sinPhi * Math.sin(theta),
-            target.y + radius * Math.cos(phi),
-            target.z + radius * sinPhi * Math.cos(theta),
-        )
-        camera.setTarget(target)
-    }
-    apply()
-
-    const pointers = new Map<number, { x: number; y: number }>()
-    let panning = false
-
-    canvas.addEventListener('pointerdown', (event: PointerEvent) => {
-        pointers.set(event.pointerId, { x: event.offsetX, y: event.offsetY })
-        if (pointers.size === 1) panning = event.pointerType === 'mouse' && event.button !== 0
-        try {
-            canvas.setPointerCapture(event.pointerId)
-        } catch {
-            // Ignored when capture is unavailable.
-        }
-    })
-    canvas.addEventListener('pointermove', (event: PointerEvent) => {
-        const previous = pointers.get(event.pointerId)
-        if (!previous) return
-        const height = canvas.clientHeight || 1
-        const factor = 1 - INERTIA
-        if (pointers.size === 1) {
-            const dx = event.offsetX - previous.x
-            const dy = event.offsetY - previous.y
-            previous.x = event.offsetX
-            previous.y = event.offsetY
-            if (panning) {
-                const scale = factor * (radius / height)
-                vPanX += -dx * scale
-                vPanY += dy * scale
-            } else {
-                const scale = factor * ((2 * Math.PI) / height)
-                vTheta += -dx * scale
-                vPhi += -dy * scale
-            }
-        } else if (pointers.size === 2) {
-            const [first, second] = [...pointers.values()] as [
-                { x: number; y: number },
-                { x: number; y: number },
-            ]
-            const prevDist = Math.hypot(first.x - second.x, first.y - second.y)
-            const prevMidX = (first.x + second.x) / 2
-            const prevMidY = (first.y + second.y) / 2
-            previous.x = event.offsetX
-            previous.y = event.offsetY
-            const dist = Math.hypot(first.x - second.x, first.y - second.y)
-            const midX = (first.x + second.x) / 2
-            const midY = (first.y + second.y) / 2
-            vRadius += -((dist - prevDist) / height) * radius * 2 * factor
-            const scale = factor * (radius / height)
-            vPanX += -(midX - prevMidX) * scale
-            vPanY += (midY - prevMidY) * scale
-        }
-    })
-    const release = (event: PointerEvent) => {
-        pointers.delete(event.pointerId)
-        if (pointers.size === 0) panning = false
-        try {
-            if (canvas.hasPointerCapture(event.pointerId))
-                canvas.releasePointerCapture(event.pointerId)
-        } catch {
-            // Ignored when capture was already released.
-        }
-    }
-    canvas.addEventListener('pointerup', release)
-    canvas.addEventListener('pointercancel', release)
-    canvas.addEventListener('wheel', (event: WheelEvent) => {
-        event.preventDefault()
-        const deltaY = event.deltaMode === 1 ? event.deltaY * 40 : event.deltaY
-        vRadius += deltaY * 0.001 * radius * (1 - INERTIA)
-    })
-
-    return {
-        update() {
-            if (!vTheta && !vPhi && !vRadius && !vPanX && !vPanY) return
-            theta += vTheta
-            phi = Math.min(MAX_PHI, Math.max(MIN_PHI, phi + vPhi))
-            radius = Math.max(MIN_RADIUS, radius + vRadius)
-            if (vPanX || vPanY) {
-                target.subtractToRef(camera.position, forward).normalize()
-                Vector3.CrossToRef(forward, Vector3.UpReadOnly, right).normalize()
-                Vector3.CrossToRef(right, forward, up)
-                target.addInPlaceFromFloats(
-                    right.x * vPanX + up.x * vPanY,
-                    right.y * vPanX + up.y * vPanY,
-                    right.z * vPanX + up.z * vPanY,
-                )
-            }
-            apply()
-            vTheta = Math.abs(vTheta * INERTIA) < EPSILON ? 0 : vTheta * INERTIA
-            vPhi = Math.abs(vPhi * INERTIA) < EPSILON ? 0 : vPhi * INERTIA
-            vRadius = Math.abs(vRadius * INERTIA) < EPSILON ? 0 : vRadius * INERTIA
-            vPanX = Math.abs(vPanX * INERTIA) < EPSILON ? 0 : vPanX * INERTIA
-            vPanY = Math.abs(vPanY * INERTIA) < EPSILON ? 0 : vPanY * INERTIA
-        },
-    }
 }
 
 // Scales a model to MODEL_SIZE at most and stands it on the floor, at the middle. Returns the box
