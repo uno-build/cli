@@ -46,7 +46,6 @@ export const ARGS = defineArgs({
         options: [
             { value: 'babylon', label: 'Babylon.js' },
             { value: 'babylon-lite', label: 'Babylon Lite' },
-            { value: 'pixi', label: 'PixiJS' },
             { value: 'pixi3d', label: 'PixiJS 3D' },
             { value: 'playcanvas', label: 'PlayCanvas' },
             { value: 'three', label: 'Three.js' },
@@ -60,10 +59,10 @@ export const ARGS = defineArgs({
         badge: 'ui',
         description: 'UI framework',
         options: [
+            { value: 'plain', label: 'Plain', hint: '(uno/ui without a framework)' },
             { value: 'react', label: 'React' },
             { value: 'solid', label: 'Solid' },
             { value: 'vue', label: 'Vue' },
-            { value: 'plain', label: 'Plain', hint: '(uno/ui without a framework)' },
         ],
         default: 'plain',
     },
