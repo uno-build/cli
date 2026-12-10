@@ -465,10 +465,11 @@ function resolveInputGroup(input_path) {
 
 // What the bundle is made of: the bytes each package adds to output_path, largest first, with the
 // project's own code as "app", as { name, size }.
-function bundlePackages(output_path, metafile) {
+export function bundlePackages(output_path, metafile) {
     const output_entry = Object.entries(metafile.outputs).find(
         ([metafile_output_path]) => path.resolve(cwd, metafile_output_path) === output_path,
     )
+    if (!output_entry) return []
     const groups = new Map([['app', 0]])
 
     for (const [input_path, input] of Object.entries(output_entry[1].inputs)) {

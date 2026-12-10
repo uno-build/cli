@@ -3,7 +3,7 @@
 import { after, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -16,8 +16,13 @@ after(() => rmSync(dir, { recursive: true, force: true }))
 
 // Runs uno with args in cwd; returns { code, events, stderr }. Every line of stdout must be an
 // event.
-function uno(args, { cwd = dir, input } = {}) {
-    const result = spawnSync(process.execPath, [UNO, ...args], { cwd, input, encoding: 'utf8' })
+function uno(args, { cwd = dir, input, env } = {}) {
+    const result = spawnSync(process.execPath, [UNO, ...args], {
+        cwd,
+        input,
+        encoding: 'utf8',
+        ...(env ? { env } : {}),
+    })
     const events = result.stdout
         .split('\n')
         .filter(Boolean)
@@ -189,6 +194,39 @@ describe('uno run --build', () => {
         const error = run(root, ['--build', 'apk', '--platform', 'web'])
         assert.equal(error.code, 'arg_not_applicable')
         assert.equal(error.arg, 'platform')
+    })
+})
+
+describe('uno run --platform web', () => {
+    test('emits the bundle artifact with module breakdown and serves URLs inside a step', () => {
+        const root = project('run-web', "import { hi } from 'demo-lib'\nconsole.log(hi())\n")
+        mkdirSync(join(root, 'platforms/web'), { recursive: true })
+        writeFileSync(join(root, 'platforms/web/index.html'), '<script src="web.js"></script>')
+        mkdirSync(join(root, 'node_modules/demo-lib'), { recursive: true })
+        writeFileSync(join(root, 'node_modules/demo-lib/package.json'), JSON.stringify({ name: 'demo-lib', main: 'index.js' }))
+        writeFileSync(join(root, 'node_modules/demo-lib/index.js'), `export const hi = () => ${JSON.stringify('x'.repeat(2048))}\n`)
+        const bin = join(root, 'bin')
+        mkdirSync(bin)
+        for (const opener of ['open', 'xdg-open']) {
+            writeFileSync(join(bin, opener), '#!/bin/sh\nexit 0\n')
+            chmodSync(join(bin, opener), 0o755)
+        }
+        const { code, events } = uno(['run', '--platform', 'web', '--timeout', '0.2'], {
+            cwd: root,
+            env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+        })
+        assert.equal(code, 0)
+        const bundleStep = events.find((e) => e.type === 'step' && e.title === 'Bundling src/main.ts for web with esbuild')
+        const artifact = events.find((e) => e.type === 'artifact' && e.parent === bundleStep.id)
+        assert.equal(artifact.file, join(root, 'dist/run/web/web.js'))
+        assert.ok(artifact.size > 2048)
+        assert.deepEqual(
+            artifact.modules.map((mod) => mod.name),
+            ['demo-lib', 'app'],
+        )
+        const serveStep = events.find((e) => e.type === 'step' && e.title === 'Serving dist/run/web')
+        const localUrl = events.find((e) => e.type === 'url' && e.kind === 'local')
+        assert.equal(localUrl.parent, serveStep.id)
     })
 })
 

@@ -22,11 +22,12 @@ import { mkdir, readdir, rm, symlink } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { parseArgs } from 'node:util'
+import { gzipSync } from 'node:zlib'
 import { context } from 'esbuild'
 import { openBrowser } from '../../lib/browser.js'
-import { emit, fail, run } from '../../lib/output.js'
+import { emit, fail, run, step } from '../../lib/output.js'
 import { loadUnoConfig, resolveBundleArgs } from '../bundle/config.mjs'
-import { esbuildOptions, projectTsOptions } from '../bundle/bundler.mjs'
+import { bundlePackages, esbuildOptions, projectTsOptions } from '../bundle/bundler.mjs'
 
 const cwd = process.cwd()
 const USAGE =
@@ -72,12 +73,12 @@ function bundleOptions(uno_config, site_dir) {
     }
 }
 
-// Each bundle as a step, with its errors and warnings as warn events. onEnd(result) is called after
-// each one.
-function reportPlugin(entry, onEnd) {
+// Each bundle as a step, with its errors and warnings as warn events and its bundle size and
+// module breakdown as an artifact event. onEnd(result) is called after each one.
+function reportPlugin(entry, outputPath, onEnd) {
     let count = 0
     let id
-    const title = `Bundling ${entry} for web`
+    const title = `Bundling ${entry} for web with esbuild`
     return {
         name: 'uno-run-report',
         setup(build) {
@@ -90,7 +91,23 @@ function reportPlugin(entry, onEnd) {
                     const where = message.location
                         ? `${message.location.file}:${message.location.line}:${message.location.column + 1}: `
                         : ''
-                    emit('warn', { text: `${where}${message.text}` })
+                    emit('warn', { text: `${where}${message.text}`, parent: id })
+                }
+                if (result.errors.length === 0) {
+                    const mainFile = result.outputFiles?.find(
+                        (file) => path.resolve(file.path) === outputPath,
+                    )
+                    if (mainFile && result.metafile) {
+                        emit('artifact', {
+                            file: outputPath,
+                            size: mainFile.contents.byteLength,
+                            gzip: gzipSync(mainFile.contents).byteLength,
+                            modules: bundlePackages(outputPath, result.metafile).filter(
+                                (pkg) => pkg.size > 0,
+                            ),
+                            parent: id,
+                        })
+                    }
                 }
                 const status = result.errors.length > 0 ? 'fail' : 'done'
                 emit('step', { id, title, status })
@@ -134,19 +151,22 @@ async function serveSite(dir, options) {
 
 // Serves dir with the server of esbuild, says its URLs and opens the first, which it resolves to.
 async function serve(ctx, dir) {
-    const { hosts, port } = await ctx.serve({ servedir: dir })
+    const label = path.relative(cwd, dir) || dir
+    return step(`Serving ${label}`, async () => {
+        const { hosts, port } = await ctx.serve({ servedir: dir })
 
-    // localhost first: it is the one that opens, and a secure context, which WebGPU needs.
-    const local_url = `http://localhost:${port}`
-    emit('url', { kind: 'local', url: local_url })
-    for (const host of hosts.filter(
-        (host) => host !== '127.0.0.1' && host !== '::1' && !host.includes(':'),
-    )) {
-        // Without WebGPU: it is not a secure context.
-        emit('url', { kind: 'network', url: `http://${host}:${port}`, secure: false })
-    }
-    openBrowser(local_url)
-    return local_url
+        // localhost first: it is the one that opens, and a secure context, which WebGPU needs.
+        const local_url = `http://localhost:${port}`
+        emit('url', { kind: 'local', url: local_url })
+        for (const host of hosts.filter(
+            (host) => host !== '127.0.0.1' && host !== '::1' && !host.includes(':'),
+        )) {
+            // Without WebGPU: it is not a secure context.
+            emit('url', { kind: 'network', url: `http://${host}:${port}`, secure: false })
+        }
+        openBrowser(local_url)
+        return local_url
+    })
 }
 
 async function main() {
@@ -177,7 +197,7 @@ async function main() {
         banner: { js: LIVE_RELOAD + esbuild_options.banner.js },
         plugins: [
             ...esbuild_options.plugins,
-            reportPlugin(path.relative(cwd, bundle.entryPath), (result) => {
+            reportPlugin(path.relative(cwd, bundle.entryPath), bundle.outputPath, (result) => {
                 counts.bundles++
                 errors = result.errors.map(({ text, location }) =>
                     location
