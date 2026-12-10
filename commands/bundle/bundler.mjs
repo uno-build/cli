@@ -9,7 +9,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import process from 'node:process'
-import { realpathSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { gzipSync } from 'node:zlib'
 import { build } from 'esbuild'
@@ -60,8 +60,34 @@ const SOLID_BUILT_INS = [
     'Errored',
 ]
 
+function resolveFromProject(specifier) {
+    try {
+        return projectRequire.resolve(specifier)
+    } catch (error) {
+        if (error?.code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED') throw error
+    }
+    const parts = specifier.split('/')
+    const pkgName = specifier.startsWith('@') ? `${parts[0]}/${parts[1]}` : parts[0]
+    const subpath = '.' + specifier.slice(pkgName.length)
+    for (let dir = cwd; ; dir = path.dirname(dir)) {
+        const pkgDir = path.join(dir, 'node_modules', pkgName)
+        const pkgPath = path.join(pkgDir, 'package.json')
+        if (existsSync(pkgPath)) {
+            const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
+            const entry = pkg.exports?.[subpath]
+            const target =
+                typeof entry === 'string'
+                    ? entry
+                    : (entry?.import?.default ?? entry?.import ?? entry?.default)
+            if (typeof target === 'string') return path.join(pkgDir, target)
+        }
+        if (dir === path.dirname(dir)) break
+    }
+    throw new Error(`Could not resolve "${specifier}" from ${cwd}`)
+}
+
 function importFromProject(specifier) {
-    return import(pathToFileURL(projectRequire.resolve(specifier)).href)
+    return import(pathToFileURL(resolveFromProject(specifier)).href)
 }
 
 function loader(file_path) {
