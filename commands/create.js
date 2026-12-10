@@ -15,7 +15,7 @@ import { copiesFile, readTemplate, templateDirs } from './create/templates.mjs'
 // The questions live in create/args.mjs, which the TUI asks too.
 export { ARGS }
 
-// The ui options that are a component framework, written to uno.config.json as components.
+// The ui options that need a bundler transform, written to uno.config.json under transforms.
 const UI_FRAMEWORKS = ['react', 'vue', 'solid']
 
 // The packages each ui option adds to the project; an option missing here adds nothing. Those of
@@ -84,8 +84,14 @@ function escapeXml(text) {
     return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 }
 
-function generatedFiles(args, id) {
+function generatedFiles(dirs, args, id) {
     const pkg = {}
+    const transforms = [
+        ...new Set([
+            ...dirs.flatMap((folder) => readTemplate(folder).transforms ?? []),
+            ...(UI_FRAMEWORKS.includes(args.ui) ? [args.ui] : []),
+        ]),
+    ]
     // id names the project: its credentials in ~/.uno/credentials, and the cloud, are
     // kept by it, so that the title, the bundle id of iOS and the application id of Android can
     // differ and change. A random UUID, unique without asking anyone.
@@ -101,7 +107,7 @@ function generatedFiles(args, id) {
         entry: 'src/main.ts',
         assets: 'assets/',
         dist: 'dist/',
-        ...(UI_FRAMEWORKS.includes(args.ui) ? { components: args.ui } : {}),
+        ...(transforms.length > 0 ? { transforms } : {}),
         orientation: 'any',
         bundles: {
             native: { output: 'bundle/native.js', format: 'esm', minify: true, hermes: true },
@@ -147,7 +153,7 @@ function copyTemplate(dir, dirs, executable, args, id) {
             .replaceAll('{{app-id}}', args['app-id'])
         writeFileSync(path, content)
     }
-    for (const [file, content] of Object.entries(generatedFiles(args, id))) {
+    for (const [file, content] of Object.entries(generatedFiles(dirs, args, id))) {
         writeFileSync(join(dir, file), content)
     }
     // npm may drop the mode of the files when packing the CLI, and the Gradle wrapper runs as a command.

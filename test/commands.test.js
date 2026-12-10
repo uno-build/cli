@@ -132,19 +132,37 @@ describe('uno bundle', () => {
         assert.ok(artifact.modules[0].size > 2048)
     })
 
-    test('transpiles TypeGPU "use gpu" functions when the project uses typegpu', () => {
+    test('transpiles TypeGPU "use gpu" functions when transforms includes "typegpu"', () => {
         const root = project(
             'typegpu',
+            'const double = (x: number) => {\n    "use gpu"\n    return x * 2\n}\nconsole.log(double(21))\n',
+        )
+        const config = JSON.parse(readFileSync(join(root, 'uno.config.json'), 'utf8'))
+        writeFileSync(
+            join(root, 'uno.config.json'),
+            JSON.stringify({ ...config, transforms: ['typegpu'] }),
+        )
+        const { code, events } = uno(['bundle', '--platform', 'web'], { cwd: root })
+        assert.equal(code, 0)
+        assert.deepEqual(events.at(-1).data.bundles[0].transforms, ['typegpu'])
+        const bundled = readFileSync(join(root, 'dist/web.js'), 'utf8')
+        assert.match(bundled, /__TYPEGPU_META__/)
+    })
+
+    test('does not transpile TypeGPU without the "typegpu" transform in uno.config.json', () => {
+        const root = project(
+            'typegpu-off',
             'const double = (x: number) => {\n    "use gpu"\n    return x * 2\n}\nconsole.log(double(21))\n',
         )
         writeFileSync(
             join(root, 'package.json'),
             JSON.stringify({ name: 'game', dependencies: { typegpu: '^0.12.11' } }),
         )
-        const { code } = uno(['bundle', '--platform', 'web'], { cwd: root })
+        const { code, events } = uno(['bundle', '--platform', 'web'], { cwd: root })
         assert.equal(code, 0)
+        assert.deepEqual(events.at(-1).data.bundles[0].transforms, [])
         const bundled = readFileSync(join(root, 'dist/web.js'), 'utf8')
-        assert.match(bundled, /__TYPEGPU_META__/)
+        assert.doesNotMatch(bundled, /__TYPEGPU_META__/)
     })
 
     test('loads a project-installed unplugin-typegpu via its ESM export', () => {
@@ -152,9 +170,10 @@ describe('uno bundle', () => {
             'typegpu-local',
             'const triple = (x: number) => {\n    "use gpu"\n    return x * 3\n}\nconsole.log(triple(14))\n',
         )
+        const config = JSON.parse(readFileSync(join(root, 'uno.config.json'), 'utf8'))
         writeFileSync(
-            join(root, 'package.json'),
-            JSON.stringify({ name: 'game', dependencies: { typegpu: '^0.12.11' } }),
+            join(root, 'uno.config.json'),
+            JSON.stringify({ ...config, transforms: ['typegpu'] }),
         )
         mkdirSync(join(root, 'node_modules'), { recursive: true })
         symlinkSync(
@@ -166,6 +185,23 @@ describe('uno bundle', () => {
         assert.equal(code, 0)
         const bundled = readFileSync(join(root, 'dist/web.js'), 'utf8')
         assert.match(bundled, /__TYPEGPU_META__/)
+    })
+
+    test('rejects unknown or conflicting transforms in uno.config.json', () => {
+        const root = project('bad-transforms', 'console.log(1)\n')
+        const config = JSON.parse(readFileSync(join(root, 'uno.config.json'), 'utf8'))
+
+        writeFileSync(
+            join(root, 'uno.config.json'),
+            JSON.stringify({ ...config, transforms: ['nope'] }),
+        )
+        assert.equal(uno(['bundle', '--platform', 'web'], { cwd: root }).events.at(-1).code, 'invalid_config')
+
+        writeFileSync(
+            join(root, 'uno.config.json'),
+            JSON.stringify({ ...config, transforms: ['solid', 'react'] }),
+        )
+        assert.equal(uno(['bundle', '--platform', 'web'], { cwd: root }).events.at(-1).code, 'invalid_config')
     })
 
     test('a syntax error is a bundle_failed error with each error of esbuild', () => {

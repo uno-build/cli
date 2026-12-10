@@ -60,14 +60,14 @@ function bundleOptions(uno_config, site_dir) {
     const bundle_args = resolveBundleArgs(uno_config, 'web')
     const arg = (name) => bundle_args[bundle_args.indexOf(`--${name}`) + 1]
     const output = path.relative(path.join(cwd, uno_config.dist), path.join(cwd, arg('output')))
-    const components = arg('components')
+    const transforms = arg('transforms')
     return {
         platform: 'web',
         entryPath: path.resolve(cwd, arg('entry')),
         outputPath: path.join(site_dir, output),
         format: arg('format'),
         minify: false,
-        components: components === 'none' ? undefined : components,
+        transforms: transforms === 'none' ? [] : transforms.split(','),
         version: arg('version') === 'none' ? undefined : arg('version'),
         tsOptions: projectTsOptions(),
     }

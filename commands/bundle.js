@@ -53,7 +53,7 @@ function bundleOptions(bundle_args) {
         sourcemap: `${output}.map`,
         format: options.format,
         minify: options.minify === 'true',
-        components: options.components,
+        transforms: options.transforms === 'none' ? [] : options.transforms.split(','),
         version: options.version,
         hermes,
         ...(hermes ? { bytecode: hermesBytecodePath(output) } : {}),

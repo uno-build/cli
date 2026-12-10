@@ -9,6 +9,7 @@
 //   templates/engines/<engine>: src/main.ts, the game in that engine, and its template.json:
 //     demo: the demo it shows.
 //     packages: the packages it installs.
+//     transforms: bundler transforms it needs, written to uno.config.json.
 //     sameVersionAs: { "<package>": "<package>" }, the packages that @uno.build/ui does not use,
 //       so they are not among its peerDependencies, and that go at the version of one that is.
 // The template.json and the ui folder of a demo are not copied.

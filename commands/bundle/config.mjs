@@ -9,7 +9,8 @@ function invalidConfig(message) {
 }
 
 const BUNDLE_FORMATS = new Set(['cjs', 'esm'])
-const BUNDLE_COMPONENTS = new Set(['solid', 'react', 'vue'])
+export const UI_TRANSFORMS = new Set(['solid', 'react', 'vue'])
+export const BUNDLE_TRANSFORMS = new Set([...UI_TRANSFORMS, 'typegpu'])
 
 export function resolveBundleArgs(uno_config, target_platform) {
     const bundle_config = uno_config.bundles?.[target_platform]
@@ -45,6 +46,10 @@ export function resolveBundleArgs(uno_config, target_platform) {
         )
     }
 
+    const transforms = uno_config.transforms?.length
+        ? [...new Set(uno_config.transforms)].join(',')
+        : 'none'
+
     return [
         '--platform',
         target_platform,
@@ -56,8 +61,8 @@ export function resolveBundleArgs(uno_config, target_platform) {
         format,
         '--minify',
         String(minify),
-        '--components',
-        uno_config.components ?? 'none',
+        '--transforms',
+        transforms,
         '--hermes',
         String(hermes),
         '--version',
@@ -81,8 +86,23 @@ export function loadUnoConfig(cwd, config_path = 'uno.config.json') {
     if (typeof uno_config.entry !== 'string' || uno_config.entry.length === 0) {
         invalidConfig('`uno.config.json` must define a non-empty string `entry`.')
     }
-    if (uno_config.components !== undefined && !BUNDLE_COMPONENTS.has(uno_config.components)) {
-        invalidConfig('`uno.config.json` must define `components` as "solid", "react" or "vue".')
+    if (uno_config.transforms !== undefined) {
+        if (
+            !Array.isArray(uno_config.transforms) ||
+            uno_config.transforms.some((name) => !BUNDLE_TRANSFORMS.has(name))
+        ) {
+            invalidConfig(
+                `\`uno.config.json\` must define \`transforms\` as an array of: ${[...BUNDLE_TRANSFORMS].join(', ')}.`,
+            )
+        }
+        const uiTransforms = [...new Set(uno_config.transforms)].filter((name) =>
+            UI_TRANSFORMS.has(name),
+        )
+        if (uiTransforms.length > 1) {
+            invalidConfig(
+                `\`uno.config.json\` \`transforms\` cannot combine more than one of: ${[...UI_TRANSFORMS].join(', ')}.`,
+            )
+        }
     }
     if (typeof uno_config.dist !== 'string' || uno_config.dist.length === 0) {
         invalidConfig('`uno.config.json` must define a non-empty string `dist`.')

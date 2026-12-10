@@ -1,4 +1,5 @@
 {
     "demo": "models",
-    "packages": ["typegpu", "@typegpu/kit"]
+    "packages": ["typegpu", "@typegpu/kit"],
+    "transforms": ["typegpu"]
 }

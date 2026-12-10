@@ -3,7 +3,7 @@
 // and with Hermes the files of the bytecode, in bytecodeFiles.
 //
 // Usage: node commands/bundle/bundler.mjs --platform <web|native> --entry <file> --output <file> --format <esm|cjs>
-//                                        --minify <true|false> --components <solid|react|vue|none> --hermes <true|false>
+//                                        --minify <true|false> --transforms <none|list> --hermes <true|false>
 //                                        --version <version|none>
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -17,7 +17,7 @@ import sourceMap from 'source-map'
 import ts from 'typescript'
 import { emit, fail, run, step } from '../../lib/output.js'
 import { loadJsonConfig, loadTsOptions, resolveEsbuildTarget, runCommand } from './shared.mjs'
-import { hermesBytecodePath } from './config.mjs'
+import { BUNDLE_TRANSFORMS, UI_TRANSFORMS, hermesBytecodePath } from './config.mjs'
 import { createWgslMinifyPlugin, transformWgslTemplates } from './wgsl.mjs'
 
 const { SourceMapConsumer, SourceMapGenerator } = sourceMap
@@ -25,7 +25,7 @@ const cwd = process.cwd()
 const args = process.argv.slice(2)
 const tsconfigPath = path.join(cwd, 'tsconfig.json')
 const USAGE =
-    'Usage: node commands/bundle/bundler.mjs --platform <web|native> --entry <file> --output <file> --format <esm|cjs> --minify <true|false> --components <solid|react|vue|none> --hermes <true|false> --version <version|none>'
+    'Usage: node commands/bundle/bundler.mjs --platform <web|native> --entry <file> --output <file> --format <esm|cjs> --minify <true|false> --transforms <none|list> --hermes <true|false> --version <version|none>'
 // The compilers come with the project's own packages, not with the CLI.
 const projectRequire = createRequire(path.join(cwd, 'package.json'))
 const SOURCE_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js', '.vue']
@@ -35,7 +35,7 @@ const OPTIONS = {
     output: null,
     format: ['esm', 'cjs'],
     minify: ['true', 'false'],
-    components: ['solid', 'react', 'vue', 'none'],
+    transforms: null,
     hermes: ['true', 'false'],
     version: null,
 }
@@ -105,16 +105,6 @@ function resolveFromProject(specifier) {
 
 function importFromProject(specifier) {
     return import(pathToFileURL(resolveFromProject(specifier)).href)
-}
-
-function usesTypegpu() {
-    const pkgPath = path.join(cwd, 'package.json')
-    if (existsSync(pkgPath)) {
-        const pkg = loadJsonConfig(cwd, pkgPath, pkgPath)
-        const deps = { ...pkg.dependencies, ...pkg.devDependencies }
-        if ('typegpu' in deps || '@typegpu/kit' in deps) return true
-    }
-    return existsSync(path.join(cwd, 'node_modules', 'typegpu'))
 }
 
 // TypeGPU compiles `'use gpu'` functions from metadata injected by `unplugin-typegpu`.
@@ -250,32 +240,20 @@ async function createVuePlugin() {
     }
 }
 
-// `--components none` only works while the entry imports no JSX or a Vue component.
-function createMissingComponentsPlugin() {
+// Without a UI transform ("solid", "react" or "vue"), bundling fails clearly on JSX or Vue files.
+function createMissingUiTransformPlugin() {
     return {
-        name: 'missing-components',
+        name: 'missing-ui-transform',
         setup(esbuild) {
             esbuild.onLoad({ filter: /\.(?:vue|[jt]sx)$/ }, (args) => ({
                 errors: [
                     {
-                        text: `\`--components\` must be "solid", "react" or "vue" to bundle ${path.relative(cwd, args.path)}.`,
+                        text: `\`transforms\` in uno.config.json must include "solid", "react" or "vue" to bundle ${path.relative(cwd, args.path)}.`,
                     },
                 ],
             }))
         },
     }
-}
-
-function createComponentsPlugin(components) {
-    if (components === 'solid') {
-        return createSolidPlugin()
-    }
-
-    if (components === 'vue') {
-        return createVuePlugin()
-    }
-
-    return createMissingComponentsPlugin()
 }
 
 // esbuild leaves out the initialization of a lazily evaluated module, such as one a dynamic import()
@@ -427,16 +405,47 @@ function parseArgs() {
         })
     }
 
+    const transforms = parseTransforms(options.transforms)
+
     return {
         platform: options.platform,
         entryPath,
         outputPath: path.resolve(cwd, options.output),
         format: options.format,
         minify: options.minify === 'true',
-        components: options.components === 'none' ? undefined : options.components,
+        transforms,
         hermes: options.hermes === 'true',
         version: options.version === 'none' ? undefined : options.version,
     }
+}
+
+function parseTransforms(value) {
+    if (value === 'none') return []
+    const transforms = [...new Set(value.split(',').filter(Boolean))]
+    if (transforms.length === 0 || transforms.some((name) => !BUNDLE_TRANSFORMS.has(name))) {
+        fail(
+            `\`--transforms\` must be "none" or a comma-separated list of: ${[...BUNDLE_TRANSFORMS].join(', ')}.`,
+            {
+                code: 'invalid_arg',
+                exitCode: 2,
+                arg: 'transforms',
+                value,
+            },
+        )
+    }
+    const uiTransforms = transforms.filter((name) => UI_TRANSFORMS.has(name))
+    if (uiTransforms.length > 1) {
+        fail(
+            `\`--transforms\` cannot combine more than one of: ${[...UI_TRANSFORMS].join(', ')}.`,
+            {
+                code: 'invalid_arg',
+                exitCode: 2,
+                arg: 'transforms',
+                value,
+            },
+        )
+    }
+    return transforms
 }
 
 // tsconfig.json is optional: without it esbuild uses its defaults.
@@ -448,7 +457,7 @@ export function projectTsOptions() {
 // which watches and serves it.
 export async function esbuildOptions({
     platform: target_platform,
-    components,
+    transforms = [],
     entryPath,
     outputPath,
     format,
@@ -460,6 +469,11 @@ export async function esbuildOptions({
     // The native runtime runs no modules, and the web page loads the bundle as a classic script, so the esm format runs the app in an
     // async function, for its top-level await, and reports what it throws as uncaught, as browsers do for modules.
     const wrap_async = format === 'esm'
+    const active = new Set(transforms)
+    const hasReact = active.has('react')
+    const hasSolid = active.has('solid')
+    const hasVue = active.has('vue')
+    const hasTypegpu = active.has('typegpu')
 
     return {
         entryPoints: [entryPath],
@@ -494,8 +508,8 @@ export async function esbuildOptions({
             __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',
         },
         ...(target_platform === 'native' ? { supported: { 'dynamic-import': false } } : {}),
-        ...(components === 'react' ? { jsx: 'automatic' } : {}),
-        ...(components === 'react'
+        ...(hasReact ? { jsx: 'automatic' } : {}),
+        ...(hasReact
             ? {
                   alias: {
                       react: path.join(cwd, 'node_modules/react'),
@@ -505,8 +519,14 @@ export async function esbuildOptions({
         plugins: [
             createPathsPlugin(tsOptions),
             createReexportsPlugin(),
-            ...(components === 'react' ? [] : [await createComponentsPlugin(components)]),
-            ...(usesTypegpu() ? [await createTypegpuPlugin()] : []),
+            ...(hasSolid
+                ? [await createSolidPlugin()]
+                : hasVue
+                  ? [await createVuePlugin()]
+                  : hasReact
+                    ? []
+                    : [createMissingUiTransformPlugin()]),
+            ...(hasTypegpu ? [await createTypegpuPlugin()] : []),
             createWgslMinifyPlugin(),
         ],
         ...(target ? { target } : {}),
@@ -664,11 +684,11 @@ async function bundle(options) {
 }
 
 async function main() {
-    const { platform, entryPath, outputPath, format, minify, components, hermes, version } =
+    const { platform, entryPath, outputPath, format, minify, transforms, hermes, version } =
         parseArgs()
     const options = await esbuildOptions({
         platform,
-        components,
+        transforms,
         entryPath,
         outputPath,
         format,

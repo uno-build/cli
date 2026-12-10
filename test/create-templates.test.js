@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { ARGS } from '../commands/create/args.mjs'
-import { TEMPLATES_DIR, templateDirs } from '../commands/create/templates.mjs'
+import { TEMPLATES_DIR, readTemplate, templateDirs } from '../commands/create/templates.mjs'
 
 const values = (arg) => ARGS[arg].options.map((option) => option.value)
 const engines = values('engine').filter((engine) =>
@@ -33,5 +33,10 @@ describe('create templates', () => {
         const { error, arg } = templateDirs({ engine: 'nope', ui: 'plain' })
         assert.match(error, /no template/)
         assert.equal(arg, 'engine')
+    })
+
+    test('typegpu template declares its bundler transform', () => {
+        const { transforms } = readTemplate(join(TEMPLATES_DIR, 'engines', 'typegpu'))
+        assert.deepEqual(transforms, ['typegpu'])
     })
 })
