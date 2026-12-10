@@ -1,19 +1,19 @@
 import { ResourcesUI, UI } from 'uno/ui'
-import type { UIOptions } from './shared'
+import { BUTTON_LOOKS, BUTTON_SIZE, type UIOptions } from './shared'
 
-// The UI of the game, drawn with @uno.build/ui in front of the cube: a button at the bottom that
-// stops it and turns it again.
+// The UI of the game, drawn with @uno.build/ui in front of the cube, in two layers:
+// - a HUD without Yoga, with the frames per second at the top right;
+// - over it, a button at the bottom laid out with Yoga that stops the cube and turns it again.
 let ui: UI | undefined
+let hud: Hud | undefined
 
 export async function init({ canvas, context, device, togglePause }: UIOptions) {
     const resources = await ResourcesUI.create({ canvas, context, device })
     // A font atlas made with npx @uno.build/fonts ChangaOne.ttf.
     const data = await fetch('assets/ChangaOne.json').then((response) => response.json())
-    const image = await fetch('assets/ChangaOne.png')
-        .then((response) => response.blob())
-        .then(createImageBitmap)
-    resources.registerFont('ChangaOne', { image, data })
+    resources.registerFont('ChangaOne', { image: await loadImage('assets/ChangaOne.png'), data })
     ;({ ui } = await UI.create({ resources }))
+    hud = await createHud(resources)
 
     const root = ui.root!
     root.style('flexDirection', 'column')
@@ -21,10 +21,27 @@ export async function init({ canvas, context, device, togglePause }: UIOptions) 
     root.style('alignItems', 'center')
     root.style('padding', '32px')
 
+    // The whole width of the screen, up to 400px on desktop.
     const button = ui.create()!
-    button.style('padding', '12px 24px')
-    button.style('backgroundColor', '#E8613C')
+    button.style('width', '100%')
+    button.style('maxWidth', '400px')
+    button.style('height', BUTTON_SIZE)
+    button.style('alignItems', 'center')
+    button.style('justifyContent', 'center')
     button.style('borderRadius', '12px')
+    // It lights up with the pointer over it, a mouse, or while pressed, also by a finger.
+    let over = false
+    let pressed = false
+    const light = () => {
+        button.style('backgroundColor', BUTTON_LOOKS[pressed || over ? 'lit' : 'rest'].background)
+    }
+    light()
+    button.on('pointerover', () => ((over = true), light()))
+    button.on('pointerout', () => ((over = pressed = false), light()))
+    button.on('pointerdown', () => ((pressed = true), light()))
+    button.on('pointerup', () => ((pressed = false), light()))
+    button.on('pointercancel', () => ((over = pressed = false), light()))
+
     const label = ui.create()!
     label.text('Pause')
     label.style('fontFamily', 'ChangaOne')
@@ -38,17 +55,57 @@ export async function init({ canvas, context, device, togglePause }: UIOptions) 
     button.on('click', () => label.text(togglePause() ? 'Resume' : 'Pause'))
 
     function resize() {
-        ui!.setViewport(canvas.clientWidth, canvas.clientHeight)
-        ui!.setDevicePixelRatio(devicePixelRatio)
+        for (const layer of [hud!.ui, ui!]) {
+            layer.setViewport(canvas.clientWidth, canvas.clientHeight)
+            layer.setDevicePixelRatio(devicePixelRatio)
+        }
     }
     resize()
     window.addEventListener('resize', resize)
 }
 
 // Applies the changes to the UI and draws it over what the frame has drawn so far, so main.ts calls
-// it last in each frame, once the cube is submitted.
+// it last in each frame, once the cube is submitted: the HUD first, and the button over it.
 export function update() {
-    if (!ui) return
+    if (!ui || !hud) return
+    hud.update()
     ui.update()
     ui.draw()
+}
+
+type Hud = Awaited<ReturnType<typeof createHud>>
+
+async function createHud(resources: ResourcesUI) {
+    const { ui } = await UI.create({ resources, yoga: false })
+    // The frames per second, counted over half a second, at the top right.
+    const fps = ui.create()!
+    fps.style('fontFamily', 'ChangaOne')
+    fps.style('fontSize', '16px')
+    fps.style('color', '#FFFFFF')
+    fps.style('top', '16px')
+    fps.style('right', '16px')
+    fps.text('0 FPS')
+    ui.root!.add(fps)
+
+    let frames = 0
+    let since = performance.now()
+    function count() {
+        frames++
+        const now = performance.now()
+        if (now - since < 500) return
+        fps.text(`${Math.round((frames * 1000) / (now - since))} FPS`)
+        frames = 0
+        since = now
+    }
+
+    function update() {
+        count()
+        ui.update()
+        ui.draw()
+    }
+    return { ui, update }
+}
+
+async function loadImage(url: string) {
+    return createImageBitmap(await (await fetch(url)).blob())
 }

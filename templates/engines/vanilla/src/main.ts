@@ -16,10 +16,41 @@ async function main() {
         alphaMode: 'premultiplied',
     })
 
-    // The cube turns with its own time, which the Pause button of the UI stops.
+    // The cube turns on its own while unpaused, and dragging turns it by hand with inertia.
     let paused = false
-    let cubeTime = 0
+    let rotY = 0
+    let rotX = 0
+    let velY = 0
+    let velX = 0
+    let dragging: number | undefined
+    let lastX = 0
+    let lastY = 0
     let lastTime: number | undefined
+
+    canvas.addEventListener('pointerdown', (event: PointerEvent) => {
+        dragging = event.pointerId
+        lastX = event.offsetX
+        lastY = event.offsetY
+        velY = velX = 0
+    })
+    canvas.addEventListener('pointermove', (event: PointerEvent) => {
+        if (event.pointerId !== dragging) return
+        const dY = (event.offsetX - lastX) * 0.008
+        const dX = (event.offsetY - lastY) * 0.008
+        lastX = event.offsetX
+        lastY = event.offsetY
+        rotY += dY
+        rotX += dX
+        velY = dY
+        velX = dX
+    })
+    const release = (event: PointerEvent) => {
+        if (event.pointerId === dragging) dragging = undefined
+    }
+    canvas.addEventListener('pointerup', release)
+    canvas.addEventListener('pointercancel', release)
+    canvas.addEventListener('pointerleave', release)
+
     await UI.init({ canvas, context, device, togglePause: () => (paused = !paused) })
 
     const module = device.createShaderModule({ code: cubeWGSL })
@@ -46,7 +77,7 @@ async function main() {
         },
     })
 
-    // Uniforms: time, aspect (padded to 16 bytes)
+    // Uniforms: rotY, rotX, aspect (padded to 16 bytes)
     const uniformBuffer = device.createBuffer({
         size: 16,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -74,12 +105,23 @@ async function main() {
     }
 
     function frame(time: number) {
-        if (!paused && lastTime !== undefined) cubeTime += (time - lastTime) / 1000
+        const delta = lastTime !== undefined ? (time - lastTime) / 1000 : 0
         lastTime = time
+        if (dragging === undefined) {
+            rotY += velY
+            rotX += velX
+            if (!paused) {
+                rotY += delta
+                rotX += delta * 0.7
+            }
+        }
+        const damp = Math.exp(-8 * delta)
+        velY *= damp
+        velX *= damp
         device.queue.writeBuffer(
             uniformBuffer,
             0,
-            new Float32Array([cubeTime, canvas.width / canvas.height, 0, 0]),
+            new Float32Array([rotY, rotX, canvas.width / canvas.height, 0]),
         )
 
         const commandEncoder = device.createCommandEncoder()
@@ -124,7 +166,8 @@ window.addEventListener('resize', resize)
 
 const cubeWGSL = /*wgsl*/ `
 struct Uniforms {
-  time: f32,
+  rotY: f32,
+  rotX: f32,
   aspect: f32,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -155,10 +198,8 @@ fn vs_main(@builtin(vertex_index) i: u32) -> VSOut {
   let p = corners[indices[i]] * 0.5;
 
   // Rotate around Y and X
-  let a = u.time;
-  let b = u.time * 0.7;
-  let ry = vec3(p.x * cos(a) + p.z * sin(a), p.y, -p.x * sin(a) + p.z * cos(a));
-  let r = vec3(ry.x, ry.y * cos(b) - ry.z * sin(b), ry.y * sin(b) + ry.z * cos(b));
+  let ry = vec3(p.x * cos(u.rotY) + p.z * sin(u.rotY), p.y, -p.x * sin(u.rotY) + p.z * cos(u.rotY));
+  let r = vec3(ry.x, ry.y * cos(u.rotX) - ry.z * sin(u.rotX), ry.y * sin(u.rotX) + ry.z * cos(u.rotX));
 
   // Move away from the camera and project (perspective, depth in [0, 1])
   let v = r - vec3(0.0, 0.0, 3.0);
