@@ -585,15 +585,10 @@ function createModels(
         screenPoint.set(x, y)
         view.screenToRay(screenPoint, ray)
         if (!ray.intersectBox(shown.box, boxPoint)) return false
-        // Only block the model when the open world-space panel sits in front of it.
+        // The open world-space panel takes the pointer wherever it is under it, also behind the
+        // model: its UI gets the click either way, so the model does not get it too.
         const placed = world.worldPlane
-        if (placed?.plane.visible) {
-            const planePoint = intersectPlane(ray, placed)
-            if (planePoint && ray.origin.distanceTo(planePoint) < ray.origin.distanceTo(boxPoint)) {
-                return false
-            }
-        }
-        return true
+        return !placed?.plane.visible || !intersectPlane(ray, placed)
     })
 
     return {

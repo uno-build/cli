@@ -974,13 +974,10 @@ function createModels(world: World) {
         camera.rayAt(x / canvas.clientWidth, y / canvas.clientHeight, ray)
         const boxHit = intersectBox(ray, shown.box)
         if (boxHit === undefined) return false
-        // Only block the model when the open world-space panel sits in front of it.
+        // The open world-space panel takes the pointer wherever it is under it, also behind the
+        // model: its UI gets the click either way, so the model does not get it too.
         const placed = world.worldPlane
-        if (placed?.visible) {
-            const planeHit = intersectPlane(ray, placed)
-            if (planeHit !== undefined && planeHit < boxHit) return false
-        }
-        return true
+        return !placed?.visible || intersectPlane(ray, placed) === undefined
     })
 
     return {

@@ -562,13 +562,10 @@ function createModels(world: World) {
         rayAt(rect.left + x, rect.top + y, origin, dir)
         const boxHit = intersectBox(origin, dir, shown.box)
         if (boxHit === undefined) return false
-        // Only block the model when the open world-space panel sits in front of it.
+        // The open world-space panel takes the pointer wherever it is under it, also behind the
+        // model: its UI gets the click either way, so the model does not get it too.
         const placed = world.worldPlane
-        if (placed?.plane.isVisible) {
-            const planeHit = intersectPlane(origin, dir, placed)
-            if (planeHit !== undefined && planeHit < boxHit) return false
-        }
-        return true
+        return !placed?.plane.isVisible || intersectPlane(origin, dir, placed) === undefined
     })
 
     return {
