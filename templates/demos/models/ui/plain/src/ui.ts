@@ -48,12 +48,16 @@ export async function init({ canvas, context, device }: UIOptions) {
             node.style('backgroundColor', look.background)
             node.style('border', look.border)
         }
+        const updateLook = () => {
+            light()
+            ui!.update()
+        }
         light()
-        node.on('pointerover', () => ((over = true), light()))
-        node.on('pointerout', () => ((over = pressed = false), light()))
-        node.on('pointerdown', () => ((pressed = true), light()))
-        node.on('pointerup', () => ((pressed = false), light()))
-        node.on('pointercancel', () => ((over = pressed = false), light()))
+        node.on('pointerover', () => ((over = true), updateLook()))
+        node.on('pointerout', () => ((over = pressed = false), updateLook()))
+        node.on('pointerdown', () => ((pressed = true), updateLook()))
+        node.on('pointerup', () => ((pressed = false), updateLook()))
+        node.on('pointercancel', () => ((over = pressed = false), updateLook()))
         return node
     }
 
@@ -73,6 +77,7 @@ export async function init({ canvas, context, device }: UIOptions) {
         paused = !paused
         events.emit(paused ? 'UI_PAUSE' : 'UI_PLAY')
         icon.style('backgroundImage', paused ? 'play' : 'pause')
+        ui!.update()
     })
 
     const load = button()
@@ -94,35 +99,38 @@ export async function init({ canvas, context, device }: UIOptions) {
         if (loading) return
         loading = true
         label.text('Loading...')
+        ui!.update()
         events.emit('UI_SHOW', { model: other() })
     })
     events.on('WORLD_SHOWN', ({ model }) => {
         shown = model
         label.text(`Load ${MODELS[other()].name}`)
         loading = false
+        ui!.update()
     })
     events.on('WORLD_SHOW_FAILED', ({ model, error }) => {
         console.error(`Could not load the ${model}:`, error)
         label.text(`Load ${MODELS[other()].name}`)
         loading = false
+        ui!.update()
     })
 
     function resize() {
         for (const layer of [hud!.ui, ui!]) {
             layer.setViewport(canvas.clientWidth, canvas.clientHeight)
             layer.setDevicePixelRatio(devicePixelRatio)
+            layer.update()
         }
     }
     resize()
     window.addEventListener('resize', resize)
 }
 
-// Applies the changes to the UI and draws it over what the frame has drawn so far, so main.ts calls
-// it last in each frame, once the scene is submitted: the HUD first, and the buttons over it.
-export function update() {
+// Draws the UI over what the frame has drawn so far, so main.ts calls it last in each frame, once
+// the scene is submitted: the HUD first, and the buttons over it.
+export function draw() {
     if (!ui || !hud) return
-    hud.update()
-    ui.update()
+    hud.draw()
     ui.draw()
 }
 

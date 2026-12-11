@@ -27,18 +27,18 @@ export async function init({ canvas, context, device }: UIOptions) {
         for (const layer of [hud!.ui, ui!]) {
             layer.setViewport(canvas.clientWidth, canvas.clientHeight)
             layer.setDevicePixelRatio(devicePixelRatio)
+            layer.update()
         }
     }
     resize()
     window.addEventListener('resize', resize)
 }
 
-// Applies the changes to the UI and draws it over what the frame has drawn so far, so main.ts calls
-// it last in each frame, once the scene is submitted: the HUD first, and the buttons over it.
-export function update() {
+// Draws the UI over what the frame has drawn so far, so main.ts calls it last in each frame, once
+// the scene is submitted: the HUD first, and the buttons over it.
+export function draw() {
     if (!ui || !hud) return
-    hud.update()
-    ui.update()
+    hud.draw()
     ui.draw()
 }
 

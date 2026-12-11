@@ -151,7 +151,7 @@ async function main() {
         passEncoder.end()
 
         device.queue.submit([commandEncoder.finish()])
-        UI.update()
+        UI.draw()
         requestAnimationFrame(frame)
     }
     requestAnimationFrame(frame)

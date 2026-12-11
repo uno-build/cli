@@ -35,12 +35,16 @@ export async function init({ canvas, context, device, togglePause }: UIOptions) 
     const light = () => {
         button.style('backgroundColor', BUTTON_LOOKS[pressed || over ? 'lit' : 'rest'].background)
     }
+    const updateLook = () => {
+        light()
+        ui!.update()
+    }
     light()
-    button.on('pointerover', () => ((over = true), light()))
-    button.on('pointerout', () => ((over = pressed = false), light()))
-    button.on('pointerdown', () => ((pressed = true), light()))
-    button.on('pointerup', () => ((pressed = false), light()))
-    button.on('pointercancel', () => ((over = pressed = false), light()))
+    button.on('pointerover', () => ((over = true), updateLook()))
+    button.on('pointerout', () => ((over = pressed = false), updateLook()))
+    button.on('pointerdown', () => ((pressed = true), updateLook()))
+    button.on('pointerup', () => ((pressed = false), updateLook()))
+    button.on('pointercancel', () => ((over = pressed = false), updateLook()))
 
     const label = ui.create()!
     label.text('Pause')
@@ -52,24 +56,27 @@ export async function init({ canvas, context, device, togglePause }: UIOptions) 
     button.add(label)
     root.add(button)
 
-    button.on('click', () => label.text(togglePause() ? 'Resume' : 'Pause'))
+    button.on('click', () => {
+        label.text(togglePause() ? 'Resume' : 'Pause')
+        ui!.update()
+    })
 
     function resize() {
         for (const layer of [hud!.ui, ui!]) {
             layer.setViewport(canvas.clientWidth, canvas.clientHeight)
             layer.setDevicePixelRatio(devicePixelRatio)
+            layer.update()
         }
     }
     resize()
     window.addEventListener('resize', resize)
 }
 
-// Applies the changes to the UI and draws it over what the frame has drawn so far, so main.ts calls
-// it last in each frame, once the cube is submitted: the HUD first, and the button over it.
-export function update() {
+// Draws the UI over what the frame has drawn so far, so main.ts calls it last in each frame, once
+// the cube is submitted: the HUD first, and the button over it.
+export function draw() {
     if (!ui || !hud) return
-    hud.update()
-    ui.update()
+    hud.draw()
     ui.draw()
 }
 
@@ -94,16 +101,16 @@ async function createHud(resources: ResourcesUI) {
         const now = performance.now()
         if (now - since < 500) return
         fps.text(`${Math.round((frames * 1000) / (now - since))} FPS`)
+        ui.update()
         frames = 0
         since = now
     }
 
-    function update() {
+    function draw() {
         count()
-        ui.update()
         ui.draw()
     }
-    return { ui, update }
+    return { ui, draw }
 }
 
 async function loadImage(url: string) {

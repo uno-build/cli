@@ -5,7 +5,7 @@
 //     src/main.ts, the engine and src/ui.ts share. Engines that show the same game share it, and with it
 //     their UIs: three and babylon show the models, the fox and Michelle, and vanilla the cube.
 //   templates/demos/<demo>/ui/<ui>: src/ui.ts (or src/ui.tsx), the UI of that game in that framework,
-//     with init() and update(), which src/main.ts calls the same whatever the framework.
+//     with init() and draw(), which src/main.ts calls the same whatever the framework.
 //   templates/engines/<engine>: src/main.ts, the game in that engine, and its template.json:
 //     demo: the demo it shows.
 //     packages: the packages it installs.

@@ -17,7 +17,7 @@ function frame(time: number) {
     lastTime = time
     engine.update(delta)
     engine.render()
-    ui.update()
+    ui.draw()
     requestAnimationFrame(frame)
 }
 

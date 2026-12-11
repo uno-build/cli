@@ -77,6 +77,7 @@ export async function createHud(resources: ResourcesUI, canvas: HTMLCanvasElemen
         const now = performance.now()
         if (now - since < 500) return
         fps.text(`${Math.round((frames * 1000) / (now - since))} FPS`)
+        ui.update()
         frames = 0
         since = now
     }
@@ -105,6 +106,7 @@ export async function createHud(resources: ResourcesUI, canvas: HTMLCanvasElemen
         tail.style('left', `${(width - LABEL_DIAGONAL) / 2}px`)
         tail.style('top', `${height}px`)
         place()
+        ui.update()
     })
 
     // Lit, the label takes the color of the outline of the model, with black text, and is opaque.
@@ -113,6 +115,7 @@ export async function createHud(resources: ResourcesUI, canvas: HTMLCanvasElemen
         box.style('backgroundColor', lit ? LIT : '#000000')
         arrow.style('backgroundColor', lit ? LIT : '#000000')
         text.style('color', lit ? '#000000' : '#FFFFFF')
+        ui.update()
     })
 
     // Centered over the top of the model, with the point of the arrow a little above it, and again
@@ -128,12 +131,12 @@ export async function createHud(resources: ResourcesUI, canvas: HTMLCanvasElemen
     events.on('WORLD_LABEL_MOVED', (event) => {
         top = event.top
         place()
+        ui.update()
     })
 
-    function update() {
+    function draw() {
         count()
-        ui.update()
         ui.draw()
     }
-    return { ui, update }
+    return { ui, draw }
 }
