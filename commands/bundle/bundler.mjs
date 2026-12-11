@@ -84,6 +84,39 @@ function createReexportsPlugin() {
     }
 }
 
+// Replaces yoga-layout/load (WASM) with @uno.build/runtime's native Yoga module on native builds,
+// so every @uno.build/ui entry point (UI, UIThree, UIBabylon, ...) uses native Yoga without WASM.
+function createNativeYogaPlugin() {
+    return {
+        name: 'native-yoga',
+        setup(esbuild) {
+            let resolved
+            esbuild.onResolve({ filter: /^yoga-layout\/load$/ }, async () => {
+                if (!resolved) {
+                    const yogaPath = path.join(
+                        path.dirname(projectRequire.resolve('@uno.build/runtime')),
+                        'yoga/yoga.native.ts',
+                    )
+                    const source = await readFile(yogaPath, 'utf8')
+                    const exportsLoadYoga =
+                        /\bexport\s+(?:async\s+function\s+loadYoga|\{[^}]*\bloadYoga\b)/.test(
+                            source,
+                        )
+                    resolved = exportsLoadYoga
+                        ? { path: yogaPath }
+                        : { path: yogaPath, namespace: 'uno-native-yoga' }
+                }
+                return resolved
+            })
+            esbuild.onLoad({ filter: /.*/, namespace: 'uno-native-yoga' }, (args) => ({
+                contents: `import { Yoga } from ${JSON.stringify(args.path)}; export const loadYoga = Yoga.loadYoga; export default Yoga;`,
+                resolveDir: path.dirname(args.path),
+                loader: 'js',
+            }))
+        },
+    }
+}
+
 // Applies the `paths` of tsconfig.json to every import, as the editor does. esbuild applies them itself only to the files
 // of the project, not to those in node_modules, such as three's addons, which import "three".
 function createPathsPlugin(tsOptions) {
@@ -300,6 +333,7 @@ export async function esbuildOptions({
         ...(target_platform === 'native' ? { supported: { 'dynamic-import': false } } : {}),
         ...transformOptions,
         plugins: [
+            ...(target_platform === 'native' ? [createNativeYogaPlugin()] : []),
             createPathsPlugin(tsOptions),
             createReexportsPlugin(),
             ...transformPlugins,
