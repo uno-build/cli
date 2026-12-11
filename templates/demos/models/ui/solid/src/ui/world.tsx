@@ -1,4 +1,4 @@
-import { createEffect, createSignal, type Element as SolidElement } from 'solid-js'
+import { createEffect, createMemo, createSignal, type Element as SolidElement } from 'solid-js'
 import type { ResourcesUI } from 'uno/ui'
 import { CORE_EVENT } from 'uno/ui/events'
 import { registerRootComponent, Text, View, type StyleProps } from 'uno/ui/solid'
@@ -68,10 +68,10 @@ function Panel(props: { world: WorldUI; store: Store }) {
     let header: unknown
 
     // Opens when the model is selected. Closed, it has nothing in it, so that no button stays lit.
-    createEffect(
-        () => state().selected,
-        (selected) => props.world.setVisible(selected),
-    )
+    // Through a memo, so that it runs only when the selection changes, not with every change of the
+    // state: opened again, the panel goes back where it started.
+    const selected = createMemo(() => state().selected)
+    createEffect(selected, (selected) => props.world.setVisible(selected))
 
     return (
         // Inside the JSX, so that it is read again when it changes: the body of a component runs once.
