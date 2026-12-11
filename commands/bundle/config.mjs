@@ -2,6 +2,7 @@
 import path from 'node:path'
 import { MAX_BUILD_NUMBER, checkBuildNumber } from '../../lib/build-number.js'
 import { fail, loadJsonConfig } from './shared.mjs'
+import { BUNDLE_TRANSFORMS, UI_TRANSFORMS } from './transforms.mjs'
 
 // uno.config.json says something it cannot: an invalid_config error.
 function invalidConfig(message) {
@@ -9,8 +10,6 @@ function invalidConfig(message) {
 }
 
 const BUNDLE_FORMATS = new Set(['cjs', 'esm'])
-export const UI_TRANSFORMS = new Set(['solid', 'react', 'vue'])
-export const BUNDLE_TRANSFORMS = new Set([...UI_TRANSFORMS, 'typegpu'])
 
 export function resolveBundleArgs(uno_config, target_platform) {
     const bundle_config = uno_config.bundles?.[target_platform]

@@ -7,9 +7,9 @@
 //                                        --version <version|none>
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import process from 'node:process'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { realpathSync } from 'node:fs'
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { gzipSync } from 'node:zlib'
 import { build } from 'esbuild'
@@ -17,8 +17,9 @@ import sourceMap from 'source-map'
 import ts from 'typescript'
 import { emit, fail, run, step } from '../../lib/output.js'
 import { loadJsonConfig, loadTsOptions, resolveEsbuildTarget, runCommand } from './shared.mjs'
-import { BUNDLE_TRANSFORMS, UI_TRANSFORMS, hermesBytecodePath } from './config.mjs'
-import { createWgslMinifyPlugin, transformWgslTemplates } from './wgsl.mjs'
+import { hermesBytecodePath } from './config.mjs'
+import { BUNDLE_TRANSFORMS, UI_TRANSFORMS, resolveTransforms } from './transforms.mjs'
+import { createWgslMinifyPlugin } from './wgsl.mjs'
 
 const { SourceMapConsumer, SourceMapGenerator } = sourceMap
 const cwd = process.cwd()
@@ -44,216 +45,6 @@ const HERMES_COMPILERS = {
     darwin: 'osx-bin/hermesc',
     linux: 'linux64-bin/hermesc',
     win32: 'win64-bin/hermesc.exe',
-}
-const JSX_EXTENSIONS = /\.[jt]sx$/
-// `@solidjs/vite-plugin` layers these on top of the renderer config; the compiler defaults differ.
-const SOLID_BUILT_INS = [
-    'For',
-    'Show',
-    'Switch',
-    'Match',
-    'Loading',
-    'Reveal',
-    'Portal',
-    'Repeat',
-    'Dynamic',
-    'Errored',
-]
-
-const ESM_CONDITIONS = new Set(['node', 'import', 'default'])
-
-function resolveExportTarget(entry) {
-    if (typeof entry === 'string') return entry
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null
-    for (const [condition, value] of Object.entries(entry)) {
-        if (!ESM_CONDITIONS.has(condition)) continue
-        const target = resolveExportTarget(value)
-        if (target) return target
-    }
-    return null
-}
-
-function resolveFromProject(specifier) {
-    const parts = specifier.split('/')
-    const pkgName = specifier.startsWith('@') ? `${parts[0]}/${parts[1]}` : parts[0]
-    const subpath = '.' + specifier.slice(pkgName.length)
-    for (let dir = cwd; ; dir = path.dirname(dir)) {
-        const pkgDir = path.join(dir, 'node_modules', pkgName)
-        const pkgPath = path.join(pkgDir, 'package.json')
-        if (existsSync(pkgPath)) {
-            const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
-            const exportsField = pkg.exports
-            const entry =
-                typeof exportsField === 'string'
-                    ? subpath === '.'
-                        ? exportsField
-                        : null
-                    : (exportsField?.[subpath] ??
-                      (subpath === '.' &&
-                      exportsField &&
-                      !Object.keys(exportsField).some((key) => key.startsWith('.'))
-                          ? exportsField
-                          : null))
-            const target = resolveExportTarget(entry)
-            if (target) return path.join(pkgDir, target)
-            break
-        }
-        if (dir === path.dirname(dir)) break
-    }
-    return projectRequire.resolve(specifier)
-}
-
-function importFromProject(specifier) {
-    return import(pathToFileURL(resolveFromProject(specifier)).href)
-}
-
-// TypeGPU compiles `'use gpu'` functions from metadata injected by `unplugin-typegpu`.
-// Prefers a project-installed plugin if present, falling back to the CLI's own copy.
-async function createTypegpuPlugin() {
-    let mod
-    try {
-        mod = await importFromProject('unplugin-typegpu/esbuild')
-    } catch {
-        mod = await import('unplugin-typegpu/esbuild')
-    }
-    const typegpu = mod.default?.default ?? mod.default
-    return typegpu({ exclude: [/[/\\]node_modules[/\\]/] })
-}
-
-function loader(file_path) {
-    if (file_path.endsWith('.tsx')) {
-        return 'tsx'
-    }
-
-    if (file_path.endsWith('.ts')) {
-        return 'ts'
-    }
-
-    if (file_path.endsWith('.jsx')) {
-        return 'jsx'
-    }
-
-    return 'js'
-}
-
-async function createSolidPlugin() {
-    const [{ transform: transformSolid }, { compilerConfig: compiler_config }] = await Promise.all([
-        importFromProject('@solidjs/compiler'),
-        importFromProject('@uno.build/ui/solid/config'),
-    ])
-    const options = {
-        ...compiler_config.solid,
-        builtIns: SOLID_BUILT_INS,
-        contextToCustomElements: true,
-        wrapConditionals: true,
-    }
-
-    return {
-        name: 'solid',
-        setup(esbuild) {
-            esbuild.onLoad({ filter: JSX_EXTENSIONS }, async (args) => {
-                const source = await readFile(args.path, 'utf8')
-                const result = transformSolid(source, { ...options, filename: args.path })
-
-                return {
-                    contents: transformWgslTemplates(result.code, args.path),
-                    loader: loader(args.path),
-                    resolveDir: path.dirname(args.path),
-                }
-            })
-        },
-    }
-}
-
-async function createVuePlugin() {
-    const [
-        { compilerConfig: compiler_config, compileStyles: compileVueStyles },
-        { compileScript, compileTemplate, parse: parseVue },
-    ] = await Promise.all([
-        importFromProject('@uno.build/ui/vue/config'),
-        importFromProject('vue/compiler-sfc'),
-    ])
-
-    return {
-        name: 'vue',
-        setup(esbuild) {
-            esbuild.onLoad({ filter: /\.vue$/ }, async (args) => {
-                const source = await readFile(args.path, 'utf8')
-                const { descriptor, errors } = parseVue(source, { filename: args.path })
-                if (errors.length > 0) {
-                    return { errors: errors.map((error) => ({ text: String(error) })) }
-                }
-
-                const id = path.relative(cwd, args.path)
-                const scope_id = `data-v-${id}`
-                const scoped = descriptor.styles.some((style) => style.scoped)
-                const style_rules = await compileVueStyles(descriptor, scope_id)
-                const script =
-                    descriptor.script || descriptor.scriptSetup
-                        ? compileScript(descriptor, {
-                              id,
-                              isProd: true,
-                              genDefaultAs: '__vue_component',
-                          })
-                        : { content: 'const __vue_component = {};', bindings: {} }
-                let contents = script.content
-
-                if (scoped) {
-                    contents += `\n__vue_component.__scopeId = ${JSON.stringify(scope_id)};`
-                }
-                if (style_rules.length > 0) {
-                    contents += `\nimport { registerStyleSheet as __unoRegisterStyleSheet } from "@uno.build/ui/vue";\n__unoRegisterStyleSheet(${JSON.stringify(args.path)}, ${JSON.stringify(style_rules)});`
-                }
-
-                if (descriptor.template) {
-                    const template = compileTemplate({
-                        ...compiler_config.template,
-                        source: descriptor.template.content,
-                        filename: args.path,
-                        id,
-                        scoped,
-                        isProd: true,
-                        compilerOptions: {
-                            ...compiler_config.template.compilerOptions,
-                            bindingMetadata: script.bindings,
-                            isTS: script.lang === 'ts',
-                        },
-                    })
-                    if (template.errors.length > 0) {
-                        return { errors: template.errors.map((error) => ({ text: String(error) })) }
-                    }
-
-                    contents += `\n${template.code}\n__vue_component.render = render;`
-                }
-
-                return {
-                    contents: transformWgslTemplates(
-                        `${contents}\nexport default __vue_component;`,
-                        args.path,
-                    ),
-                    loader: script.lang === 'ts' ? 'ts' : 'js',
-                    resolveDir: path.dirname(args.path),
-                    watchFiles: script.deps,
-                }
-            })
-        },
-    }
-}
-
-// Without a UI transform ("solid", "react" or "vue"), bundling fails clearly on JSX or Vue files.
-function createMissingUiTransformPlugin() {
-    return {
-        name: 'missing-ui-transform',
-        setup(esbuild) {
-            esbuild.onLoad({ filter: /\.(?:vue|[jt]sx)$/ }, (args) => ({
-                errors: [
-                    {
-                        text: `\`transforms\` in uno.config.json must include "solid", "react" or "vue" to bundle ${path.relative(cwd, args.path)}.`,
-                    },
-                ],
-            }))
-        },
-    }
 }
 
 // esbuild leaves out the initialization of a lazily evaluated module, such as one a dynamic import()
@@ -469,11 +260,10 @@ export async function esbuildOptions({
     // The native runtime runs no modules, and the web page loads the bundle as a classic script, so the esm format runs the app in an
     // async function, for its top-level await, and reports what it throws as uncaught, as browsers do for modules.
     const wrap_async = format === 'esm'
-    const active = new Set(transforms)
-    const hasReact = active.has('react')
-    const hasSolid = active.has('solid')
-    const hasVue = active.has('vue')
-    const hasTypegpu = active.has('typegpu')
+    const { options: transformOptions, plugins: transformPlugins } = await resolveTransforms(
+        transforms,
+        cwd,
+    )
 
     return {
         entryPoints: [entryPath],
@@ -508,25 +298,11 @@ export async function esbuildOptions({
             __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',
         },
         ...(target_platform === 'native' ? { supported: { 'dynamic-import': false } } : {}),
-        ...(hasReact ? { jsx: 'automatic' } : {}),
-        ...(hasReact
-            ? {
-                  alias: {
-                      react: path.join(cwd, 'node_modules/react'),
-                  },
-              }
-            : {}),
+        ...transformOptions,
         plugins: [
             createPathsPlugin(tsOptions),
             createReexportsPlugin(),
-            ...(hasSolid
-                ? [await createSolidPlugin()]
-                : hasVue
-                  ? [await createVuePlugin()]
-                  : hasReact
-                    ? []
-                    : [createMissingUiTransformPlugin()]),
-            ...(hasTypegpu ? [await createTypegpuPlugin()] : []),
+            ...transformPlugins,
             createWgslMinifyPlugin(),
         ],
         ...(target ? { target } : {}),
