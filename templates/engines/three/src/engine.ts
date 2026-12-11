@@ -163,14 +163,7 @@ async function createWorld() {
         scene.add(plane)
         worldPlane = plane
         return {
-            get root() {
-                return ui.root
-            },
-            create: () => ui.create(),
-            setViewport: (width, height) => ui.setViewport(width, height),
-            setDevicePixelRatio: (ratio) => ui.setDevicePixelRatio(ratio),
-            update: () => ui.update(),
-            draw: () => ui.draw(),
+            ui,
             setVisible(visible: boolean) {
                 plane.visible = visible
                 // Opened again, it is back where it started, wherever it was dragged.

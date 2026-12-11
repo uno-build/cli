@@ -51,11 +51,10 @@ export const LABEL_ARROW = 10
 export const LABEL_DIAGONAL = LABEL_ARROW * Math.SQRT2
 export const LABEL_OPACITY = 0.8
 
-// A world-space UI surface mounted in the engine's 3D scene, sharing the same node API as UI.
-export type WorldUI = Pick<
-    UI,
-    'root' | 'create' | 'setViewport' | 'setDevicePixelRatio' | 'update' | 'draw'
-> & {
+// A world-space UI surface mounted in the engine's 3D scene: ui draws into the texture of the plane,
+// with the same API as the UI on the screen, so that the frameworks render into it too.
+export type WorldUI = {
+    ui: UI
     setVisible(visible: boolean): void
     // Moves the plane with this pointer, which just went down on it, until it goes up, and then
     // calls end: the point grabbed stays under the pointer, on a plane parallel to the camera.

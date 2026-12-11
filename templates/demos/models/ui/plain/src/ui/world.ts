@@ -20,7 +20,7 @@ export type WorldPanelOptions = {
     setSpeed: (speed: number) => void
 }
 
-type Node = NonNullable<ReturnType<WorldUI['create']>>
+type Node = NonNullable<ReturnType<WorldUI['ui']['create']>>
 type ButtonLook = (typeof BUTTON_LOOKS)[keyof typeof BUTTON_LOOKS]
 type ButtonControl = {
     node: Node
@@ -45,22 +45,23 @@ export async function createWorldPanel(
     resources: ResourcesUI,
     { state, stepAnimation, togglePause, setSpeed }: WorldPanelOptions,
 ) {
-    const worldUi = await createWorldUI({
+    const world = await createWorldUI({
         resources,
         textureWidth: WORLD_UI_WIDTH * WORLD_UI_DPR,
         textureHeight: WORLD_UI_HEIGHT * WORLD_UI_DPR,
         worldWidth: WORLD_WIDTH,
         worldHeight: WORLD_HEIGHT,
     })
-    worldUi.setViewport(WORLD_UI_WIDTH, WORLD_UI_HEIGHT)
-    worldUi.setDevicePixelRatio(WORLD_UI_DPR)
+    const { ui } = world
+    ui.setViewport(WORLD_UI_WIDTH, WORLD_UI_HEIGHT)
+    ui.setDevicePixelRatio(WORLD_UI_DPR)
 
     const refreshers: Array<() => void> = []
     const buttons: ButtonControl[] = []
 
     const redraw = () => {
-        worldUi.update()
-        worldUi.draw()
+        ui.update()
+        ui.draw()
     }
 
     // Creates an interactive button, updating its look on pointer hover, press, and active state.
@@ -80,7 +81,7 @@ export async function createWorldPanel(
             onLook?: (look: ButtonLook, active: boolean) => void
         },
     ): ButtonControl {
-        const node = worldUi.create()!
+        const node = ui.create()!
         node.style('height', height)
         node.style('alignItems', 'center')
         node.style('justifyContent', 'center')
@@ -134,7 +135,7 @@ export async function createWorldPanel(
             border?: string
         },
     ) {
-        const bar = worldUi.create()!
+        const bar = ui.create()!
         bar.style('width', '100%')
         bar.style('height', height)
         bar.style('padding', '4px')
@@ -146,7 +147,7 @@ export async function createWorldPanel(
         parent.add(bar)
 
         const makeArrow = (symbol: '<' | '>', delta: -1 | 1) => {
-            const arrow = worldUi.create()!
+            const arrow = ui.create()!
             arrow.style('fontFamily', 'ChangaOne')
             arrow.style('fontSize', fontSize)
             arrow.style('pointerEvents', 'none')
@@ -164,7 +165,7 @@ export async function createWorldPanel(
 
         makeArrow('<', -1)
 
-        const name = worldUi.create()!
+        const name = ui.create()!
         name.style('flexGrow', '1')
         name.style('textAlign', 'center')
         name.style('fontFamily', 'ChangaOne')
@@ -181,7 +182,7 @@ export async function createWorldPanel(
         return bar
     }
 
-    const panel = worldUi.create()!
+    const panel = ui.create()!
     panel.style('width', '100%')
     panel.style('height', '100%')
     panel.style('flexDirection', 'column')
@@ -193,11 +194,11 @@ export async function createWorldPanel(
     panel.style('backgroundSize', '16px 16px')
     panel.style('backgroundRepeat', 'repeat')
     panel.style('border', PANEL_BORDER)
-    worldUi.root!.add(panel)
+    ui.root!.add(panel)
 
     // Header: model title + close button (deselects the model). Dragging it, not the close
     // button in it, moves the panel like the title bar of a window, with its border lit.
-    const header = worldUi.create()!
+    const header = ui.create()!
     header.style('width', '100%')
     header.style('alignItems', 'center')
     header.style('justifyContent', 'space-between')
@@ -210,10 +211,10 @@ export async function createWorldPanel(
     header.on('pointerdown', (event) => {
         if (event.target !== header) return
         const pointer = event.source_event as PointerEvent
-        if (worldUi.startDrag(pointer, dropped)) setBorder(PANEL_BORDER_DRAGGED)
+        if (world.startDrag(pointer, dropped)) setBorder(PANEL_BORDER_DRAGGED)
     })
 
-    const title = worldUi.create()!
+    const title = ui.create()!
     title.style('fontFamily', 'ChangaOne')
     title.style('fontSize', '20px')
     title.style('color', '#FFFFFF')
@@ -223,7 +224,7 @@ export async function createWorldPanel(
     syncTitle()
     refreshers.push(syncTitle)
 
-    const closeText = worldUi.create()!
+    const closeText = ui.create()!
     closeText.style('fontFamily', 'ChangaOne')
     closeText.style('fontSize', '15px')
     closeText.style('pointerEvents', 'none')
@@ -242,20 +243,20 @@ export async function createWorldPanel(
     closeBtn.node.add(closeText)
     closeBtn.node.on('click', () => events.emit('UI_SELECT', { selected: false }))
 
-    const divider = worldUi.create()!
+    const divider = ui.create()!
     divider.style('width', '100%')
     divider.style('height', '1px')
     divider.style('backgroundColor', '#FFFFFF20')
     panel.add(divider)
 
     // Animation stepper section.
-    const animGroup = worldUi.create()!
+    const animGroup = ui.create()!
     animGroup.style('width', '100%')
     animGroup.style('flexDirection', 'column')
     animGroup.style('gap', '6px')
     panel.add(animGroup)
 
-    const animHeading = worldUi.create()!
+    const animHeading = ui.create()!
     animHeading.style('fontFamily', 'ChangaOne')
     animHeading.style('fontSize', '12px')
     animHeading.style('color', '#FFFFFF88')
@@ -271,13 +272,13 @@ export async function createWorldPanel(
     })
 
     // Speed selector section.
-    const speedGroup = worldUi.create()!
+    const speedGroup = ui.create()!
     speedGroup.style('width', '100%')
     speedGroup.style('flexDirection', 'column')
     speedGroup.style('gap', '6px')
     panel.add(speedGroup)
 
-    const speedHeading = worldUi.create()!
+    const speedHeading = ui.create()!
     speedHeading.style('fontFamily', 'ChangaOne')
     speedHeading.style('fontSize', '12px')
     speedHeading.style('color', '#FFFFFF88')
@@ -285,13 +286,13 @@ export async function createWorldPanel(
     speedHeading.text('SPEED')
     speedGroup.add(speedHeading)
 
-    const speedRow = worldUi.create()!
+    const speedRow = ui.create()!
     speedRow.style('width', '100%')
     speedRow.style('gap', '8px')
     speedGroup.add(speedRow)
 
     for (const value of ANIMATION_SPEEDS) {
-        const text = worldUi.create()!
+        const text = ui.create()!
         text.style('fontFamily', 'ChangaOne')
         text.style('fontSize', '16px')
         text.style('pointerEvents', 'none')
@@ -309,13 +310,13 @@ export async function createWorldPanel(
     }
 
     // Full-width pause / play button.
-    const pauseIcon = worldUi.create()!
+    const pauseIcon = ui.create()!
     pauseIcon.style('width', '16px')
     pauseIcon.style('height', '16px')
     pauseIcon.style('backgroundSize', '100% 100%')
     pauseIcon.style('pointerEvents', 'none')
 
-    const pauseLabel = worldUi.create()!
+    const pauseLabel = ui.create()!
     pauseLabel.style('fontFamily', 'ChangaOne')
     pauseLabel.style('fontSize', '17px')
     pauseLabel.style('pointerEvents', 'none')
@@ -338,7 +339,7 @@ export async function createWorldPanel(
     pause.node.on('click', togglePause)
 
     // Starts closed until the user selects the model.
-    worldUi.setVisible(false)
+    world.setVisible(false)
     redraw()
 
     return {
@@ -350,7 +351,7 @@ export async function createWorldPanel(
         // Opens the panel when the model is selected, and closes it, with no button lit, when not.
         setOpen(open: boolean) {
             if (!open) for (const btn of buttons) btn.reset()
-            worldUi.setVisible(open)
+            world.setVisible(open)
         },
     }
 }

@@ -1,27 +1,56 @@
-import { type ReactNode, useLayoutEffect, useState } from 'react'
+import { useSyncExternalStore } from 'react'
 import { ResourcesUI, UI } from 'uno/ui'
-import { Image, registerRootComponent, Text, View, type StyleProps } from 'uno/ui/react'
+import { registerRootComponent } from 'uno/ui/react'
+import { events, type Model, type UIOptions } from '../shared'
 import { createHud, type Hud } from './hud'
-import { BUTTON_LOOKS, BUTTON_SIZE, events, MODELS, type Model, type UIOptions } from '../shared'
+import { Controls } from './screen'
+import { createWorldPanel } from './world'
 
-// The UI of the game, drawn with @uno.build/ui in front of the scene, in two layers:
-// - a HUD without Yoga, a label with the name of the model that follows it on the screen, which
-//   the world tells by events, and the frames per second at the top right;
-// - over it, a row at the bottom laid out with Yoga and React, with a square button that pauses
-//   the animation of the model and plays it again, and one that switches between the fox and Michelle.
-let ui: UI | undefined
+// The UI of the game, drawn with @uno.build/ui in three layers, created here with the state they
+// share:
+// - hud.ts: a HUD without Yoga, a label with the name of the model that follows it on the screen,
+//   which the world tells by events, and the frames per second at the top right;
+// - screen.tsx: over it, a Fox / Michelle model toggle at the bottom laid out with Yoga and React;
+// - world.tsx: in 3D world space beside the model (when the engine supports it), an inspector panel
+//   that opens when the model is selected, with an animation stepper, speed buttons, pause/play,
+//   and close.
 let hud: Hud | undefined
+let ui: UI | undefined
 
-export async function init({ canvas, context, device }: UIOptions) {
+export type State = {
+    shown: Model
+    selected: boolean
+    // Until the world emits WORLD_SHOWN or WORLD_SHOW_FAILED, the model that is loading.
+    loading: Model | undefined
+    animations: string[]
+    animation: string | undefined
+    paused: boolean
+    speed: number
+}
+
+export type Store = ReturnType<typeof createStore>
+
+export async function init({ canvas, context, device, createWorldUI }: UIOptions) {
     const resources = await ResourcesUI.create({ canvas, context, device })
     // A font atlas made with npx @uno.build/fonts ChangaOne.ttf, which has the ASCII characters.
     const data = await fetch('assets/ChangaOne.json').then((response) => response.json())
     resources.registerFont('ChangaOne', { image: await loadImage('assets/ChangaOne.png'), data })
-    resources.registerImage('play', { image: await loadImage('assets/play.png') })
-    resources.registerImage('pause', { image: await loadImage('assets/pause.png') })
+    for (const name of [
+        'play-dark',
+        'pause',
+        'fox',
+        'fox-dark',
+        'michelle',
+        'michelle-dark',
+        'dots',
+    ]) {
+        resources.registerImage(name, { image: await loadImage(`assets/${name}.png`) })
+    }
     ;({ ui } = await UI.create({ resources }))
     hud = await createHud(resources, canvas)
-    registerRootComponent(Controls, { ui }).mount({})
+    const store = createStore()
+    registerRootComponent(Controls, { ui }).mount({ store })
+    if (createWorldUI) await createWorldPanel(createWorldUI, resources, store)
 
     function resize() {
         for (const layer of [hud!.ui, ui!]) {
@@ -37,128 +66,75 @@ export async function init({ canvas, context, device }: UIOptions) {
 // Draws the UI over what the frame has drawn so far, so main.ts calls it last in each frame, once
 // the scene is submitted: the HUD first, and the buttons over it.
 export function draw() {
-    if (!ui || !hud) return
+    if (!hud || !ui) return
     hud.draw()
     ui.draw()
 }
 
-function Controls() {
-    const [paused, setPaused] = useState(false)
-    // The game starts with the fox, and the button loads the other model.
-    const [shown, setShown] = useState<Model>('fox')
-    // Until the world emits WORLD_SHOWN or WORLD_SHOW_FAILED, the button does nothing.
-    const [loading, setLoading] = useState(false)
-    const other: Model = shown === 'fox' ? 'michelle' : 'fox'
-
-    useLayoutEffect(() => {
-        const offShown = events.on('WORLD_SHOWN', ({ model }) => {
-            setShown(model)
-            setLoading(false)
-        })
-        const offFailed = events.on('WORLD_SHOW_FAILED', ({ model, error }) => {
-            console.error(`Could not load the ${model}:`, error)
-            setLoading(false)
-        })
-        return () => {
-            offShown()
-            offFailed()
-        }
-    }, [])
-
-    function togglePause() {
-        const next = !paused
-        setPaused(next)
-        events.emit(next ? 'UI_PAUSE' : 'UI_PLAY')
+// The state that the screen and the world-space panel share, each one a React root of its own:
+// use() reads it in a component, which renders again when it changes, and the actions change it
+// and tell the world.
+function createStore() {
+    // The game starts with the fox.
+    let state: State = {
+        shown: 'fox',
+        selected: false,
+        loading: undefined,
+        animations: [],
+        animation: undefined,
+        paused: false,
+        speed: 1,
+    }
+    const listeners = new Set<() => void>()
+    function set(changes: Partial<State>) {
+        state = { ...state, ...changes }
+        for (const listener of listeners) listener()
+    }
+    function subscribe(listener: () => void) {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
     }
 
-    function loadOther() {
-        if (loading) return
-        setLoading(true)
-        events.emit('UI_SHOW', { model: other })
+    events.on('WORLD_SHOWN', ({ model, animations = [], animation }) => {
+        set({ shown: model, loading: undefined, animations, animation: animation ?? animations[0] })
+    })
+    events.on('WORLD_SHOW_FAILED', ({ model, error }) => {
+        console.error(`Could not load the ${model}:`, error)
+        set({ loading: undefined })
+    })
+    events.on('WORLD_SELECTED', ({ selected }) => set({ selected }))
+
+    return {
+        use: () => useSyncExternalStore(subscribe, () => state),
+        // Shows the model, or selects the one shown or deselects it.
+        selectModel(model: Model) {
+            if (state.loading) return
+            if (state.shown === model) {
+                events.emit('UI_SELECT', { selected: !state.selected })
+                return
+            }
+            set({ loading: model })
+            events.emit('UI_SHOW', { model })
+        },
+        stepAnimation(delta: -1 | 1) {
+            const { animations, animation } = state
+            if (animations.length < 2 || !animation) return
+            const index = animations.indexOf(animation)
+            const next = animations[(index + delta + animations.length) % animations.length]!
+            set({ animation: next })
+            events.emit('UI_ANIMATE', { animation: next })
+        },
+        togglePause() {
+            const paused = !state.paused
+            set({ paused })
+            events.emit(paused ? 'UI_PAUSE' : 'UI_PLAY')
+        },
+        setSpeed(speed: number) {
+            if (state.speed === speed) return
+            set({ speed })
+            events.emit('UI_SPEED', { speed })
+        },
     }
-
-    return (
-        <View
-            style={{
-                width: '100%',
-                height: '100%',
-                flexDirection: 'column',
-                justifyContent: 'flex-end',
-                alignItems: 'center',
-                padding: '32px',
-                // So that clicks outside the buttons reach the scene and HUD underneath.
-                pointerEvents: 'none',
-            }}
-        >
-            {/* The whole width of the screen, up to 400px on desktop. */}
-            <View style={{ width: '100%', maxWidth: '400px', gap: '12px', pointerEvents: 'none' }}>
-                <Button style={{ width: BUTTON_SIZE, flexShrink: '0' }} onClick={togglePause}>
-                    <Image
-                        src={paused ? 'play' : 'pause'}
-                        width="28px"
-                        height="28px"
-                        // So that the click reaches the button.
-                        style={{ objectFit: 'fill', pointerEvents: 'none' }}
-                    />
-                </Button>
-                <Button style={{ flexGrow: '1' }} onClick={loadOther}>
-                    <Text
-                        style={{
-                            fontFamily: 'ChangaOne',
-                            fontSize: '22px',
-                            color: '#FFFFFF',
-                            pointerEvents: 'none',
-                        }}
-                    >
-                        {loading ? 'Loading...' : `Load ${MODELS[other].name}`}
-                    </Text>
-                </Button>
-            </View>
-        </View>
-    )
-}
-
-function Button({
-    style,
-    onClick,
-    children,
-}: {
-    style?: StyleProps
-    onClick: () => void
-    children: ReactNode
-}) {
-    // It lights up with the pointer over it, a mouse, or while pressed, also by a finger.
-    const [over, setOver] = useState(false)
-    const [pressed, setPressed] = useState(false)
-    const look = BUTTON_LOOKS[pressed || over ? 'lit' : 'rest']
-
-    return (
-        <View
-            style={{
-                height: BUTTON_SIZE,
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: '12px',
-                backgroundColor: look.background,
-                border: look.border,
-                ...style,
-            }}
-            onPointerOver={() => setOver(true)}
-            onPointerOut={() => {
-                setOver(false)
-                setPressed(false)
-            }}
-            onPointerDown={() => setPressed(true)}
-            onPointerUp={() => setPressed(false)}
-            onPointerCancel={() => {
-                setOver(false)
-                setPressed(false)
-            }}
-            onClick={onClick}
-        >
-            {children}
-        </View>
-    )
 }
 
 async function loadImage(url: string) {

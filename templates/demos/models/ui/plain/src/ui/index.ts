@@ -31,8 +31,6 @@ export async function init({ canvas, context, device, createWorldUI }: UIOptions
     ]) {
         resources.registerImage(name, { image: await loadImage(`assets/${name}.png`) })
     }
-    hud = await createHud(resources, canvas)
-
     // Shared state across the 2D controls and the 3D world-space inspector panel.
     let shown: Model = 'fox'
     let selected = false
@@ -86,6 +84,7 @@ export async function init({ canvas, context, device, createWorldUI }: UIOptions
         state: () => ({ shown, selected, loading }),
         selectModel,
     })
+    hud = await createHud(resources, canvas)
     if (createWorldUI) {
         worldPanel = await createWorldPanel(createWorldUI, resources, {
             state: () => ({ shown, animation, speed, paused }),
