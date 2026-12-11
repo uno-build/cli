@@ -2,7 +2,7 @@ import { ResourcesUI, UI } from 'uno/ui'
 import { registerRootComponent } from 'uno/ui/vue'
 import Controls from './Controls.vue'
 import { createHud, type Hud } from './hud'
-import type { UIOptions } from './shared'
+import type { UIOptions } from '../shared'
 
 // The UI of the game, drawn with @uno.build/ui and Vue in front of the scene, in two layers:
 // - a HUD without Yoga, a label with the name of the model that follows it on the screen, which

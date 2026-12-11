@@ -1,7 +1,7 @@
 import { ResourcesUI, UI } from 'uno/ui'
 import { registerRootComponent } from 'uno/ui/vue'
 import Controls from './Controls.vue'
-import type { UIOptions } from './shared'
+import type { UIOptions } from '../shared'
 
 // The UI of the game, drawn with @uno.build/ui and Vue in front of the cube, in two layers:
 // - a HUD without Yoga, with the frames per second at the top right;

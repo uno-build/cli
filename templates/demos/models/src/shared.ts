@@ -74,7 +74,7 @@ export type WorldUIOptions = {
     worldHeight: number
 }
 
-// What src/main.ts gives to src/ui.ts, the same whichever engine and UI the game has.
+// What src/main.ts gives to src/ui, the same whichever engine and UI the game has.
 export type UIOptions = {
     canvas: HTMLCanvasElement
     // The UI draws with the context and the device of the engine.

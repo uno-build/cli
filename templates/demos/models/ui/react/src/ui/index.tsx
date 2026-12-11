@@ -1,13 +1,13 @@
-import { createSignal, type Element as SolidElement, onSettled } from 'solid-js'
+import { type ReactNode, useLayoutEffect, useState } from 'react'
 import { ResourcesUI, UI } from 'uno/ui'
-import { Image, registerRootComponent, Text, View, type StyleProps } from 'uno/ui/solid'
+import { Image, registerRootComponent, Text, View, type StyleProps } from 'uno/ui/react'
 import { createHud, type Hud } from './hud'
-import { BUTTON_LOOKS, BUTTON_SIZE, events, MODELS, type Model, type UIOptions } from './shared'
+import { BUTTON_LOOKS, BUTTON_SIZE, events, MODELS, type Model, type UIOptions } from '../shared'
 
-// The UI of the game, drawn with @uno.build/ui and Solid in front of the scene, in two layers:
+// The UI of the game, drawn with @uno.build/ui in front of the scene, in two layers:
 // - a HUD without Yoga, a label with the name of the model that follows it on the screen, which
 //   the world tells by events, and the frames per second at the top right;
-// - over it, a row at the bottom laid out with Yoga and Solid, with a square button that pauses
+// - over it, a row at the bottom laid out with Yoga and React, with a square button that pauses
 //   the animation of the model and plays it again, and one that switches between the fox and Michelle.
 let ui: UI | undefined
 let hud: Hud | undefined
@@ -43,14 +43,14 @@ export function draw() {
 }
 
 function Controls() {
-    const [paused, setPaused] = createSignal(false)
+    const [paused, setPaused] = useState(false)
     // The game starts with the fox, and the button loads the other model.
-    const [shown, setShown] = createSignal<Model>('fox')
+    const [shown, setShown] = useState<Model>('fox')
     // Until the world emits WORLD_SHOWN or WORLD_SHOW_FAILED, the button does nothing.
-    const [loading, setLoading] = createSignal(false)
-    const other = (): Model => (shown() === 'fox' ? 'michelle' : 'fox')
+    const [loading, setLoading] = useState(false)
+    const other: Model = shown === 'fox' ? 'michelle' : 'fox'
 
-    onSettled(() => {
+    useLayoutEffect(() => {
         const offShown = events.on('WORLD_SHOWN', ({ model }) => {
             setShown(model)
             setLoading(false)
@@ -63,18 +63,18 @@ function Controls() {
             offShown()
             offFailed()
         }
-    })
+    }, [])
 
     function togglePause() {
-        const next = !paused()
+        const next = !paused
         setPaused(next)
         events.emit(next ? 'UI_PAUSE' : 'UI_PLAY')
     }
 
     function loadOther() {
-        if (loading()) return
+        if (loading) return
         setLoading(true)
-        events.emit('UI_SHOW', { model: other() })
+        events.emit('UI_SHOW', { model: other })
     }
 
     return (
@@ -93,23 +93,13 @@ function Controls() {
             {/* The whole width of the screen, up to 400px on desktop. */}
             <View style={{ width: '100%', maxWidth: '400px', gap: '12px', pointerEvents: 'none' }}>
                 <Button style={{ width: BUTTON_SIZE, flexShrink: '0' }} onClick={togglePause}>
-                    {paused() ? (
-                        <Image
-                            src="play"
-                            width="28px"
-                            height="28px"
-                            // So that the click reaches the button.
-                            style={{ objectFit: 'fill', pointerEvents: 'none' }}
-                        />
-                    ) : (
-                        <Image
-                            src="pause"
-                            width="28px"
-                            height="28px"
-                            // So that the click reaches the button.
-                            style={{ objectFit: 'fill', pointerEvents: 'none' }}
-                        />
-                    )}
+                    <Image
+                        src={paused ? 'play' : 'pause'}
+                        width="28px"
+                        height="28px"
+                        // So that the click reaches the button.
+                        style={{ objectFit: 'fill', pointerEvents: 'none' }}
+                    />
                 </Button>
                 <Button style={{ flexGrow: '1' }} onClick={loadOther}>
                     <Text
@@ -120,7 +110,7 @@ function Controls() {
                             pointerEvents: 'none',
                         }}
                     >
-                        {loading() ? 'Loading...' : `Load ${MODELS[other()].name}`}
+                        {loading ? 'Loading...' : `Load ${MODELS[other].name}`}
                     </Text>
                 </Button>
             </View>
@@ -128,11 +118,19 @@ function Controls() {
     )
 }
 
-function Button(props: { style?: StyleProps; onClick: () => void; children?: SolidElement }) {
+function Button({
+    style,
+    onClick,
+    children,
+}: {
+    style?: StyleProps
+    onClick: () => void
+    children: ReactNode
+}) {
     // It lights up with the pointer over it, a mouse, or while pressed, also by a finger.
-    const [over, setOver] = createSignal(false)
-    const [pressed, setPressed] = createSignal(false)
-    const look = () => BUTTON_LOOKS[pressed() || over() ? 'lit' : 'rest']
+    const [over, setOver] = useState(false)
+    const [pressed, setPressed] = useState(false)
+    const look = BUTTON_LOOKS[pressed || over ? 'lit' : 'rest']
 
     return (
         <View
@@ -141,9 +139,9 @@ function Button(props: { style?: StyleProps; onClick: () => void; children?: Sol
                 alignItems: 'center',
                 justifyContent: 'center',
                 borderRadius: '12px',
-                backgroundColor: look().background,
-                border: look().border,
-                ...props.style,
+                backgroundColor: look.background,
+                border: look.border,
+                ...style,
             }}
             onPointerOver={() => setOver(true)}
             onPointerOut={() => {
@@ -156,9 +154,9 @@ function Button(props: { style?: StyleProps; onClick: () => void; children?: Sol
                 setOver(false)
                 setPressed(false)
             }}
-            onClick={() => props.onClick()}
+            onClick={onClick}
         >
-            {props.children}
+            {children}
         </View>
     )
 }

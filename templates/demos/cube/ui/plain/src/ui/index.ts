@@ -1,5 +1,5 @@
 import { ResourcesUI, UI } from 'uno/ui'
-import { BUTTON_LOOKS, BUTTON_SIZE, type UIOptions } from './shared'
+import { BUTTON_LOOKS, BUTTON_SIZE, type UIOptions } from '../shared'
 
 // The UI of the game, drawn with @uno.build/ui in front of the cube, in two layers:
 // - a HUD without Yoga, with the frames per second at the top right;

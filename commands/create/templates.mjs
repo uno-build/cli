@@ -2,10 +2,11 @@
 // new project, replacing the files they have in common:
 //   templates/base: what every project has, the platforms and the font of the UI.
 //   templates/demos/<demo>: the game that the engine shows, its assets and src/shared.ts, what
-//     src/main.ts, the engine and src/ui.ts share. Engines that show the same game share it, and with it
+//     src/main.ts, the engine and src/ui share. Engines that show the same game share it, and with it
 //     their UIs: three and babylon show the models, the fox and Michelle, and vanilla the cube.
-//   templates/demos/<demo>/ui/<ui>: src/ui.ts (or src/ui.tsx), the UI of that game in that framework,
-//     with init() and draw(), which src/main.ts calls the same whatever the framework.
+//   templates/demos/<demo>/ui/<ui>: src/ui/index.ts (or src/ui/index.tsx), the UI of that game in that
+//     framework, with init() and draw(), which src/main.ts calls the same whatever the framework, and
+//     the other files of the UI beside it in src/ui.
 //   templates/engines/<engine>: src/main.ts, the game in that engine, and its template.json:
 //     demo: the demo it shows.
 //     packages: the packages it installs.

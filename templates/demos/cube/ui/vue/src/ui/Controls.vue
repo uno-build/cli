@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Text, View } from 'uno/ui/vue'
-import { BUTTON_LOOKS, BUTTON_SIZE } from './shared'
+import { BUTTON_LOOKS, BUTTON_SIZE } from '../shared'
 
 const props = defineProps<{ togglePause: () => boolean }>()
 

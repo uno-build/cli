@@ -6,7 +6,7 @@ export const BUTTON_LOOKS = {
     lit: { background: '#6A5AF0' },
 }
 
-// What src/main.ts gives to src/ui.ts, the same whichever UI the game has.
+// What src/main.ts gives to src/ui, the same whichever UI the game has.
 export type UIOptions = {
     canvas: HTMLCanvasElement
     // The UI draws with the context and the device of the game.

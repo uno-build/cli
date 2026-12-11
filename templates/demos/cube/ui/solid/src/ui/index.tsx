@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { createSignal } from 'solid-js'
 import { ResourcesUI, UI } from 'uno/ui'
-import { registerRootComponent, Text, View } from 'uno/ui/react'
-import { BUTTON_LOOKS, BUTTON_SIZE, type UIOptions } from './shared'
+import { registerRootComponent, Text, View } from 'uno/ui/solid'
+import { BUTTON_LOOKS, BUTTON_SIZE, type UIOptions } from '../shared'
 
-// The UI of the game, drawn with @uno.build/ui and React in front of the cube, in two layers:
+// The UI of the game, drawn with @uno.build/ui and Solid in front of the cube, in two layers:
 // - a HUD without Yoga, with the frames per second at the top right;
-// - over it, a button at the bottom laid out with Yoga and React that stops the cube and turns it
+// - over it, a button at the bottom laid out with Yoga and Solid that stops the cube and turns it
 //   again.
 let ui: UI | undefined
 let hud: Hud | undefined
@@ -38,12 +38,12 @@ export function draw() {
     ui.draw()
 }
 
-function Controls({ togglePause }: { togglePause: () => boolean }) {
-    const [paused, setPaused] = useState(false)
+function Controls(props: { togglePause: () => boolean }) {
+    const [paused, setPaused] = createSignal(false)
     // It lights up with the pointer over it, a mouse, or while pressed, also by a finger.
-    const [over, setOver] = useState(false)
-    const [pressed, setPressed] = useState(false)
-    const look = BUTTON_LOOKS[pressed || over ? 'lit' : 'rest']
+    const [over, setOver] = createSignal(false)
+    const [pressed, setPressed] = createSignal(false)
+    const look = () => BUTTON_LOOKS[pressed() || over() ? 'lit' : 'rest']
 
     return (
         <View
@@ -67,7 +67,7 @@ function Controls({ togglePause }: { togglePause: () => boolean }) {
                     alignItems: 'center',
                     justifyContent: 'center',
                     borderRadius: '12px',
-                    backgroundColor: look.background,
+                    backgroundColor: look().background,
                 }}
                 onPointerOver={() => setOver(true)}
                 onPointerOut={() => {
@@ -80,7 +80,7 @@ function Controls({ togglePause }: { togglePause: () => boolean }) {
                     setOver(false)
                     setPressed(false)
                 }}
-                onClick={() => setPaused(togglePause())}
+                onClick={() => setPaused(props.togglePause())}
             >
                 <Text
                     style={{
@@ -91,7 +91,7 @@ function Controls({ togglePause }: { togglePause: () => boolean }) {
                         pointerEvents: 'none',
                     }}
                 >
-                    {paused ? 'Resume' : 'Pause'}
+                    {paused() ? 'Resume' : 'Pause'}
                 </Text>
             </View>
         </View>

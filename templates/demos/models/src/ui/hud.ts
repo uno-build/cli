@@ -8,7 +8,7 @@ import {
     LABEL_PADDING_Y,
     LIT,
     MODELS,
-} from './shared'
+} from '../shared'
 
 export type Hud = Awaited<ReturnType<typeof createHud>>
 

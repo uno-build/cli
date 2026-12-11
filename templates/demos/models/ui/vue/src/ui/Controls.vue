@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
 import { Image, Text, View } from 'uno/ui/vue'
-import { BUTTON_LOOKS, BUTTON_SIZE, events, MODELS, type Model } from './shared'
+import { BUTTON_LOOKS, BUTTON_SIZE, events, MODELS, type Model } from '../shared'
 
 type ButtonId = 'pause' | 'load'
 
