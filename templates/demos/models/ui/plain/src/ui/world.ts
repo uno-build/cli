@@ -36,6 +36,8 @@ const WORLD_HEIGHT = WORLD_WIDTH * (WORLD_UI_HEIGHT / WORLD_UI_WIDTH)
 // The border of the inspector panel, lit while it is dragged.
 const PANEL_BORDER = '4px solid #FFFFFF2E'
 const PANEL_BORDER_DRAGGED = `4px solid ${LIT}`
+// Between the title row and the divider in the header, as far as the panel spaces its sections.
+const HEADER_GAP = '13px'
 
 // The inspector panel in 3D world space beside the model, which the engine mounts on a plane in its
 // scene: it opens when the model is selected, with an animation stepper, speed buttons, pause/play,
@@ -196,13 +198,23 @@ export async function createWorldPanel(
     panel.style('border', PANEL_BORDER)
     ui.root!.add(panel)
 
-    // Header: model title + close button (deselects the model). Dragging it, not the close
-    // button in it, moves the panel like the title bar of a window, with its border lit.
+    // Header: model title + close button (deselects the model), down to the divider under them.
+    // Dragging it, not the close button in it, moves the panel like the title bar of a window, with
+    // its border lit.
     const header = ui.create()!
-    header.style('width', '100%')
-    header.style('alignItems', 'center')
-    header.style('justifyContent', 'space-between')
+    header.style('flexDirection', 'column')
+    header.style('gap', HEADER_GAP)
+    // Over the padding of the panel above and beside it too.
+    header.style('margin', '-16px -16px 0px')
+    header.style('padding', '16px 16px 0px')
     panel.add(header)
+    // The title row and the divider let the pointer through to the header.
+    const titleRow = ui.create()!
+    titleRow.style('width', '100%')
+    titleRow.style('alignItems', 'center')
+    titleRow.style('justifyContent', 'space-between')
+    titleRow.style('pointerEvents', 'none')
+    header.add(titleRow)
     const setBorder = (border: string) => {
         panel.style('border', border)
         redraw()
@@ -219,7 +231,7 @@ export async function createWorldPanel(
     title.style('fontSize', '20px')
     title.style('color', '#FFFFFF')
     title.style('pointerEvents', 'none')
-    header.add(title)
+    titleRow.add(title)
     const syncTitle = () => title.text(MODELS[state().shown].name.toUpperCase())
     syncTitle()
     refreshers.push(syncTitle)
@@ -229,7 +241,7 @@ export async function createWorldPanel(
     closeText.style('fontSize', '15px')
     closeText.style('pointerEvents', 'none')
     closeText.text('X')
-    const closeBtn = createButton(header, {
+    const closeBtn = createButton(titleRow, {
         height: '28px',
         radius: '7px',
         looks: {
@@ -247,7 +259,8 @@ export async function createWorldPanel(
     divider.style('width', '100%')
     divider.style('height', '1px')
     divider.style('backgroundColor', '#FFFFFF20')
-    panel.add(divider)
+    divider.style('pointerEvents', 'none')
+    header.add(divider)
 
     // Animation stepper section.
     const animGroup = ui.create()!

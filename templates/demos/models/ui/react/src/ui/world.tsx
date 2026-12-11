@@ -30,6 +30,14 @@ const WORLD_HEIGHT = WORLD_WIDTH * (WORLD_UI_HEIGHT / WORLD_UI_WIDTH)
 // The border of the inspector panel, lit while it is dragged.
 const PANEL_BORDER = '4px solid #FFFFFF2E'
 const PANEL_BORDER_DRAGGED = `4px solid ${LIT}`
+// The header reaches over the padding of the panel above and beside it, and spaces the title row and
+// the divider in it as far as the panel spaces its sections.
+const HEADER_STYLE = {
+    flexDirection: 'column',
+    gap: '13px',
+    margin: '-16px -16px 0px',
+    padding: '16px 16px 0px',
+} as const
 // The close button lights up like an active one with the pointer over it.
 const CLOSE_LOOKS = {
     rest: BUTTON_LOOKS.rest,
@@ -86,34 +94,52 @@ function Panel({ world, store }: { world: WorldUI; store: Store }) {
                 border: dragged ? PANEL_BORDER_DRAGGED : PANEL_BORDER,
             }}
         >
-            {/* Header: model title + close button (deselects the model). Dragging it, not the close
-                button in it, moves the panel like the title bar of a window, with its border lit. */}
+            {/* Header: model title + close button (deselects the model), down to the divider under
+                them. Dragging it, not the close button in it, moves the panel like the title bar of
+                a window, with its border lit. */}
             <View
                 ref={header}
-                style={{ width: '100%', alignItems: 'center', justifyContent: 'space-between' }}
+                style={HEADER_STYLE}
                 onPointerDown={(event) => {
                     if (event.target !== header.current?.nodes.main) return
                     const pointer = event.source_event as PointerEvent
                     if (world.startDrag(pointer, () => setDragged(false))) setDragged(true)
                 }}
             >
-                <Label size="20px">{MODELS[shown].name.toUpperCase()}</Label>
-                <Button
-                    height="28px"
-                    radius="7px"
-                    looks={CLOSE_LOOKS}
-                    style={{ width: '28px' }}
-                    onClick={() => events.emit('UI_SELECT', { selected: false })}
+                {/* The title row and the divider let the pointer through to the header. */}
+                <View
+                    style={{
+                        width: '100%',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        pointerEvents: 'none',
+                    }}
                 >
-                    {(look) => (
-                        <Label size="15px" color={look.color}>
-                            X
-                        </Label>
-                    )}
-                </Button>
-            </View>
+                    <Label size="20px">{MODELS[shown].name.toUpperCase()}</Label>
+                    <Button
+                        height="28px"
+                        radius="7px"
+                        looks={CLOSE_LOOKS}
+                        style={{ width: '28px' }}
+                        onClick={() => events.emit('UI_SELECT', { selected: false })}
+                    >
+                        {(look) => (
+                            <Label size="15px" color={look.color}>
+                                X
+                            </Label>
+                        )}
+                    </Button>
+                </View>
 
-            <View style={{ width: '100%', height: '1px', backgroundColor: '#FFFFFF20' }} />
+                <View
+                    style={{
+                        width: '100%',
+                        height: '1px',
+                        backgroundColor: '#FFFFFF20',
+                        pointerEvents: 'none',
+                    }}
+                />
+            </View>
 
             <Section heading="ANIMATION">
                 {/* A horizontal `< Animation >` stepper. */}

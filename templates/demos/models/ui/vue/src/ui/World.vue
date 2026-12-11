@@ -101,29 +101,31 @@ function startDrag(event: { target: unknown; source_event: unknown }) {
         class="panel"
         :style="{ border: dragged ? PANEL_BORDER_DRAGGED : PANEL_BORDER }"
     >
-        <!-- Header: model title + close button (deselects the model). -->
+        <!-- Header: model title + close button (deselects the model), down to the divider. -->
         <View ref="header" class="header" @pointerdown="startDrag">
-            <Text class="label title">{{ MODELS[state.shown].name.toUpperCase() }}</Text>
-            <View
-                class="button close"
-                :style="buttonStyle('close', false, CLOSE_LOOKS)"
-                @pointerover="over = 'close'"
-                @pointerout="clearPointer('close')"
-                @pointerdown="pressed = 'close'"
-                @pointerup="pressed === 'close' && (pressed = null)"
-                @pointercancel="clearPointer('close')"
-                @click="events.emit('UI_SELECT', { selected: false })"
-            >
-                <Text
-                    class="label close-text"
-                    :style="{ color: look('close', false, CLOSE_LOOKS).color }"
+            <View class="title-row">
+                <Text class="label title">{{ MODELS[state.shown].name.toUpperCase() }}</Text>
+                <View
+                    class="button close"
+                    :style="buttonStyle('close', false, CLOSE_LOOKS)"
+                    @pointerover="over = 'close'"
+                    @pointerout="clearPointer('close')"
+                    @pointerdown="pressed = 'close'"
+                    @pointerup="pressed === 'close' && (pressed = null)"
+                    @pointercancel="clearPointer('close')"
+                    @click="events.emit('UI_SELECT', { selected: false })"
                 >
-                    X
-                </Text>
+                    <Text
+                        class="label close-text"
+                        :style="{ color: look('close', false, CLOSE_LOOKS).color }"
+                    >
+                        X
+                    </Text>
+                </View>
             </View>
-        </View>
 
-        <View class="divider" />
+            <View class="divider" />
+        </View>
 
         <View class="section">
             <Text class="label heading">ANIMATION</Text>
@@ -215,10 +217,21 @@ function startDrag(event: { target: unknown; source_event: unknown }) {
     background-repeat: repeat;
 }
 
+/* Over the padding of the panel above and beside it too, spacing the title row and the divider as
+far as the panel spaces its sections. */
 .header {
+    flex-direction: column;
+    gap: 13px;
+    margin: -16px -16px 0px;
+    padding: 16px 16px 0px;
+}
+
+/* The title row and the divider let the pointer through to the header. */
+.title-row {
     width: 100%;
     align-items: center;
     justify-content: space-between;
+    pointer-events: none;
 }
 
 .label {
@@ -251,6 +264,7 @@ function startDrag(event: { target: unknown; source_event: unknown }) {
     width: 100%;
     height: 1px;
     background-color: #ffffff20;
+    pointer-events: none;
 }
 
 .section {
