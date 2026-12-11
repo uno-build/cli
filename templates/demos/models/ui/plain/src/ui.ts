@@ -5,6 +5,7 @@ import {
     BUTTON_LOOKS,
     BUTTON_SIZE,
     events,
+    LIT,
     MODELS,
     type Model,
     type UIOptions,
@@ -34,13 +35,24 @@ const WORLD_UI_HEIGHT = 284
 const WORLD_UI_DPR = 2
 const WORLD_WIDTH = 1.57
 const WORLD_HEIGHT = WORLD_WIDTH * (WORLD_UI_HEIGHT / WORLD_UI_WIDTH)
+// The border of the inspector panel, lit while it is dragged.
+const PANEL_BORDER = '4px solid #FFFFFF2E'
+const PANEL_BORDER_DRAGGED = `4px solid ${LIT}`
 
 export async function init({ canvas, context, device, createWorldUI }: UIOptions) {
     const resources = await ResourcesUI.create({ canvas, context, device })
     // A font atlas made with npx @uno.build/fonts ChangaOne.ttf, which has the ASCII characters.
     const data = await fetch('assets/ChangaOne.json').then((response) => response.json())
     resources.registerFont('ChangaOne', { image: await loadImage('assets/ChangaOne.png'), data })
-    for (const name of ['play-dark', 'pause', 'fox', 'fox-dark', 'michelle', 'michelle-dark', 'dots']) {
+    for (const name of [
+        'play-dark',
+        'pause',
+        'fox',
+        'fox-dark',
+        'michelle',
+        'michelle-dark',
+        'dots',
+    ]) {
         resources.registerImage(name, { image: await loadImage(`assets/${name}.png`) })
     }
     ;({ ui } = await UI.create({ resources }))
@@ -343,19 +355,25 @@ export async function init({ canvas, context, device, createWorldUI }: UIOptions
         panel.style('backgroundImage', 'dots')
         panel.style('backgroundSize', '16px 16px')
         panel.style('backgroundRepeat', 'repeat')
-        panel.style('border', '4px solid #FFFFFF2E')
+        panel.style('border', PANEL_BORDER)
         worldUi.root!.add(panel)
 
         // Header: model title + close button (deselects the model). Dragging it, not the close
-        // button in it, moves the panel like the title bar of a window.
+        // button in it, moves the panel like the title bar of a window, with its border lit.
         const header = worldUi.create()!
         header.style('width', '100%')
         header.style('alignItems', 'center')
         header.style('justifyContent', 'space-between')
         panel.add(header)
+        const setBorder = (border: string) => {
+            panel.style('border', border)
+            dirtyWorld()
+        }
+        const dropped = () => setBorder(PANEL_BORDER)
         header.on('pointerdown', (event) => {
             if (event.target !== header) return
-            worldUi!.startDrag(event.source_event as PointerEvent)
+            const pointer = event.source_event as PointerEvent
+            if (worldUi!.startDrag(pointer, dropped)) setBorder(PANEL_BORDER_DRAGGED)
         })
 
         const title = worldUi.create()!

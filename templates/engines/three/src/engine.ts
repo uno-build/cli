@@ -181,7 +181,7 @@ async function createWorld() {
                 // Detach the camera while hidden so raycasts skip the invisible panel.
                 ui.setCamera((visible ? camera : null) as unknown as THREE.Camera)
             },
-            startDrag: (pointer) => dragPlane(plane, pointer),
+            startDrag: (pointer, end) => dragPlane(plane, pointer, end),
         }
     }
 
@@ -205,11 +205,12 @@ async function createWorld() {
     function dragPlane(
         plane: THREE.Mesh,
         { pointerId, clientX, clientY }: Pick<PointerEvent, 'pointerId' | 'clientX' | 'clientY'>,
+        onEnd: () => void,
     ) {
         aimDragRay(clientX, clientY)
         plane.updateWorldMatrix(true, false)
         const grab = dragRay.intersectObject(plane)[0]
-        if (!grab) return
+        if (!grab) return false
         const local = plane.worldToLocal(grab.point.clone())
         plane.quaternion.copy(camera.quaternion)
         // Where the point grabbed went, turning: the plane moves back by as much.
@@ -230,10 +231,12 @@ async function createWorld() {
             canvas.removeEventListener('pointermove', move)
             canvas.removeEventListener('pointerup', end)
             canvas.removeEventListener('pointercancel', end)
+            onEnd()
         }
         canvas.addEventListener('pointermove', move)
         canvas.addEventListener('pointerup', end)
         canvas.addEventListener('pointercancel', end)
+        return true
     }
 
     return {
