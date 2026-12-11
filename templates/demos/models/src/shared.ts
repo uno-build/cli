@@ -57,6 +57,9 @@ export type WorldUI = Pick<
     'root' | 'create' | 'setViewport' | 'setDevicePixelRatio' | 'update' | 'draw'
 > & {
     setVisible(visible: boolean): void
+    // Moves the plane with this pointer, which just went down on it, until it goes up: the point
+    // grabbed stays under the pointer, on a plane parallel to the camera.
+    startDrag(pointer: Pick<PointerEvent, 'pointerId' | 'clientX' | 'clientY'>): void
 }
 
 export type WorldUIOptions = {

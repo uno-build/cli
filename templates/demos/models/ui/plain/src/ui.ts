@@ -346,12 +346,17 @@ export async function init({ canvas, context, device, createWorldUI }: UIOptions
         panel.style('border', '4px solid #FFFFFF2E')
         worldUi.root!.add(panel)
 
-        // Header: model title + close button (deselects the model).
+        // Header: model title + close button (deselects the model). Dragging it, not the close
+        // button in it, moves the panel like the title bar of a window.
         const header = worldUi.create()!
         header.style('width', '100%')
         header.style('alignItems', 'center')
         header.style('justifyContent', 'space-between')
         panel.add(header)
+        header.on('pointerdown', (event) => {
+            if (event.target !== header) return
+            worldUi!.startDrag(event.source_event as PointerEvent)
+        })
 
         const title = worldUi.create()!
         title.style('fontFamily', 'ChangaOne')

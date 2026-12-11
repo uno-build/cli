@@ -157,6 +157,7 @@ async function createWorld() {
         })
         plane.position.set(1.8, worldHeight / 2, 0.09)
         plane.rotation.y = -0.95
+        const home = { position: plane.position.clone(), quaternion: plane.quaternion.clone() }
         plane.renderOrder = 2
         plane.visible = false
         scene.add(plane)
@@ -172,10 +173,67 @@ async function createWorld() {
             draw: () => ui.draw(),
             setVisible(visible: boolean) {
                 plane.visible = visible
+                // Opened again, it is back where it started, wherever it was dragged.
+                if (visible) {
+                    plane.position.copy(home.position)
+                    plane.quaternion.copy(home.quaternion)
+                }
                 // Detach the camera while hidden so raycasts skip the invisible panel.
                 ui.setCamera((visible ? camera : null) as unknown as THREE.Camera)
             },
+            startDrag: (pointer) => dragPlane(plane, pointer),
         }
+    }
+
+    // Moves the plane like a window: grabbed, it turns to face the camera, parallel to it, with the
+    // point grabbed still under the pointer, and follows the pointer on that plane; the controls stop
+    // turning the camera until the pointer goes up.
+    const dragRay = new THREE.Raycaster()
+    const dragOn = new THREE.Plane()
+    const dragNormal = new THREE.Vector3()
+    const dragOffset = new THREE.Vector3()
+    const dragPointer = new THREE.Vector2()
+    const dragPoint = new THREE.Vector3()
+    function aimDragRay(clientX: number, clientY: number) {
+        const rect = canvas.getBoundingClientRect()
+        dragPointer.set(
+            ((clientX - rect.left) / rect.width) * 2 - 1,
+            1 - ((clientY - rect.top) / rect.height) * 2,
+        )
+        dragRay.setFromCamera(dragPointer, camera)
+    }
+    function dragPlane(
+        plane: THREE.Mesh,
+        { pointerId, clientX, clientY }: Pick<PointerEvent, 'pointerId' | 'clientX' | 'clientY'>,
+    ) {
+        aimDragRay(clientX, clientY)
+        plane.updateWorldMatrix(true, false)
+        const grab = dragRay.intersectObject(plane)[0]
+        if (!grab) return
+        const local = plane.worldToLocal(grab.point.clone())
+        plane.quaternion.copy(camera.quaternion)
+        // Where the point grabbed went, turning: the plane moves back by as much.
+        const turned = plane.localToWorld(local)
+        plane.position.add(grab.point).sub(turned)
+        dragOn.setFromNormalAndCoplanarPoint(camera.getWorldDirection(dragNormal), grab.point)
+        dragOffset.subVectors(plane.position, grab.point)
+        controls.enabled = false
+        const move = (event: PointerEvent) => {
+            if (event.pointerId !== pointerId) return
+            aimDragRay(event.clientX, event.clientY)
+            if (!dragRay.ray.intersectPlane(dragOn, dragPoint)) return
+            plane.position.addVectors(dragPoint, dragOffset)
+        }
+        const end = (event: PointerEvent) => {
+            if (event.pointerId !== pointerId) return
+            controls.enabled = true
+            canvas.removeEventListener('pointermove', move)
+            canvas.removeEventListener('pointerup', end)
+            canvas.removeEventListener('pointercancel', end)
+        }
+        canvas.addEventListener('pointermove', move)
+        canvas.addEventListener('pointerup', end)
+        canvas.addEventListener('pointercancel', end)
     }
 
     return {
