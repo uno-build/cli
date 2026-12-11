@@ -1,4 +1,5 @@
 import { Canvas } from 'uno'
+import UIPixi3D from 'uno/ui/UIPixi3D'
 import {
     Assets,
     BindGroup,
@@ -29,9 +30,11 @@ import {
     FlatMaterial,
     ForwardRenderPass,
     Geometry3D,
+    Matrix4,
     Mesh3D,
     Model3D,
     Pass3D,
+    Plane,
     Ray,
     Vector3,
     View3D,
@@ -62,6 +65,8 @@ import {
     events,
     type Model,
     type UIOptions,
+    type WorldUI,
+    type WorldUIOptions,
 } from './shared'
 
 let renderer: WebGPURenderer | undefined
@@ -70,9 +75,26 @@ let view: View3D | undefined
 let controls: OrbitCamera | undefined
 let models: ReturnType<typeof createModels> | undefined
 let outline: ReturnType<typeof createOutline> | undefined
+let worldPlane: WorldPlane | undefined
 
-// Sets up the renderer, scene, camera and controls. Returns the canvas, device and context so the
-// UI can draw onto the same canvas.
+// The UI plane in the scene, with its size.
+type WorldPlane = { plane: Mesh3D; width: number; height: number }
+
+const BASE_FOV = 45
+const MIN_ASPECT = 0.7
+const BASE_HALF_TAN = Math.tan(((BASE_FOV / 2) * Math.PI) / 180)
+
+// Keep horizontal framing constant on tall portrait screens (e.g. 19.5:9 / 20:9 phones) so the
+// character and side panel never clip off the left/right edges.
+function fitFov(camera: View3D['camera'], aspect: number) {
+    camera.fov =
+        aspect < MIN_ASPECT
+            ? (2 * Math.atan(BASE_HALF_TAN * (MIN_ASPECT / aspect)) * 180) / Math.PI
+            : BASE_FOV
+}
+
+// Sets up the renderer, scene, camera and controls. Returns the canvas, device, context and
+// world-space UI factory so the UI can draw onto the same canvas.
 export async function init(): Promise<UIOptions> {
     const canvas = Canvas.init()
     // Pixi reads the user agent and resolves asset URLs against the document's base URL, which uno
@@ -135,14 +157,17 @@ export async function init(): Promise<UIOptions> {
 
     view.root.addChild(createGrid(10, 20))
 
-    view.camera.fov = 45
+    fitFov(view.camera, canvas.clientWidth / (canvas.clientHeight || 1))
     view.camera.near = 0.1
     view.camera.far = 100
-    view.camera.position.set(0, 1.5, 4)
+    // Hero 3/4 view: frames the character on the left and its world-space inspector on the right.
+    view.camera.position.set(-2.85, 1.3, 3.94)
 
     controls = new OrbitCamera({
         view,
-        target: { x: 0, y: 0.75, z: 0 },
+        // Centered toward the side panel so the character sits closer to the left and both frame
+        // cleanly.
+        target: { x: 0.86, y: 0.68, z: -0.06 },
         enableDamping: true,
         minDistance: 0.5,
         autoUpdate: false,
@@ -151,13 +176,18 @@ export async function init(): Promise<UIOptions> {
     const onCameraMove: Array<() => void> = []
     controls.on('change', () => onCameraMove.forEach((listener) => listener()))
 
-    models = createModels(view, canvas, (listener) => onCameraMove.push(listener))
+    models = createModels(view, canvas, (listener) => onCameraMove.push(listener), {
+        get worldPlane() {
+            return worldPlane
+        },
+    })
 
     window.addEventListener('resize', () => {
         const width = canvas.clientWidth
         const height = canvas.clientHeight
         renderer!.resize(width, height, devicePixelRatio)
         view!.setSize(width, height)
+        fitFov(view!.camera, width / (height || 1))
         outline!.resize()
         onCameraMove.forEach((listener) => listener())
     })
@@ -166,7 +196,124 @@ export async function init(): Promise<UIOptions> {
         canvas,
         device: renderer.gpu.device,
         context: canvas.getContext('webgpu')!,
+        createWorldUI: (options) => createWorldUI(canvas, options),
     }
+}
+
+// Mounts a world-space UI plane beside the model, angled toward the hero 3/4 camera.
+async function createWorldUI(
+    canvas: HTMLCanvasElement,
+    { resources, textureWidth, textureHeight, worldWidth, worldHeight }: WorldUIOptions,
+): Promise<WorldUI> {
+    const { ui, plane } = await UIPixi3D.create({
+        pixi_renderer: renderer!,
+        resources,
+        texture_width: textureWidth,
+        texture_height: textureHeight,
+        world_width: worldWidth,
+        world_height: worldHeight,
+        // Unlit, with the colors of its texture as they are, and seen from both sides.
+        createMaterial: () => new FlatMaterial({ doubleSided: true }),
+    })
+    // Turned -0.95 around Y, as a quaternion: dragging sets the quaternion, which the Euler
+    // rotation does not follow.
+    const home = () => {
+        plane.position.set(1.8, worldHeight / 2, 0.09)
+        plane.quaternion = { x: 0, y: Math.sin(-0.95 / 2), z: 0, w: Math.cos(-0.95 / 2) }
+    }
+    home()
+    // Transparent, it is drawn after the model and the outline, which draws after the opaque pass.
+    plane.visible = false
+    view!.root.addChild(plane)
+    const placed = { plane, width: worldWidth, height: worldHeight }
+    worldPlane = placed
+    return {
+        ui,
+        setVisible(visible: boolean) {
+            plane.visible = visible
+            // Opened again, it is back where it started, wherever it was dragged.
+            if (visible) home()
+            // Detach the camera while hidden so raycasts skip the invisible panel.
+            ui.setCamera((visible ? view : null) as unknown as View3D)
+        },
+        startDrag: (pointer, end) => dragPlane(canvas, placed, pointer, end),
+    }
+}
+
+// The ray under these client pixels, from the camera.
+const dragRay = new Ray()
+function rayAt(canvas: HTMLCanvasElement, clientX: number, clientY: number, out = dragRay) {
+    const rect = canvas.getBoundingClientRect()
+    return view!.screenToRay({ x: clientX - rect.left, y: clientY - rect.top }, out)
+}
+
+// Where a ray hits the UI plane, as its distance from the origin of the ray, or undefined when it
+// misses it.
+const inverse = new Matrix4()
+function intersectPlane(ray: Ray, { plane, width, height }: WorldPlane) {
+    const world = plane.getGlobalTransform()
+    const local = ray.clone().applyMatrix4(inverse.getInverse(world))
+    const { origin, direction } = local
+    if (Math.abs(direction.z) < 1e-7) return undefined
+    const t = -origin.z / direction.z
+    if (t < 0) return undefined
+    const x = origin.x + direction.x * t
+    const y = origin.y + direction.y * t
+    if (Math.abs(x) > width / 2 || Math.abs(y) > height / 2) return undefined
+    return new Vector3(x, y, 0).applyAffineMatrix4(world)
+}
+
+// Moves the plane like a window: grabbed, it turns to face the camera, parallel to it, with the
+// point grabbed still under the pointer, and follows the pointer on that plane; the controls stop
+// turning the camera until the pointer goes up.
+const dragOn = new Plane()
+const dragOffset = new Vector3()
+const dragPoint = new Vector3()
+function dragPlane(
+    canvas: HTMLCanvasElement,
+    placed: WorldPlane,
+    { pointerId, clientX, clientY }: Pick<PointerEvent, 'pointerId' | 'clientX' | 'clientY'>,
+    onEnd: () => void,
+) {
+    const { plane } = placed
+    const grab = intersectPlane(rayAt(canvas, clientX, clientY), placed)
+    if (!grab) return false
+    const local = grab.clone().applyAffineMatrix4(inverse.getInverse(plane.getGlobalTransform()))
+    plane.quaternion = view!.camera.quaternion
+    // Where the point grabbed went, turning: the plane moves back by as much.
+    const turned = local.applyAffineMatrix4(plane.getGlobalTransform())
+    plane.position.set(
+        plane.position.x + grab.x - turned.x,
+        plane.position.y + grab.y - turned.y,
+        plane.position.z + grab.z - turned.z,
+    )
+    // The plane it moves on faces the camera, through the point grabbed.
+    const { width, height } = canvas.getBoundingClientRect()
+    const forward = view!.screenToRay({ x: width / 2, y: height / 2 }, new Ray()).direction
+    dragOn.setFromNormalAndCoplanarPoint(forward, grab)
+    dragOffset.set(plane.position.x - grab.x, plane.position.y - grab.y, plane.position.z - grab.z)
+    controls!.enabled = false
+    const move = (event: PointerEvent) => {
+        if (event.pointerId !== pointerId) return
+        if (!rayAt(canvas, event.clientX, event.clientY).intersectPlane(dragOn, dragPoint)) return
+        plane.position.set(
+            dragPoint.x + dragOffset.x,
+            dragPoint.y + dragOffset.y,
+            dragPoint.z + dragOffset.z,
+        )
+    }
+    const end = (event: PointerEvent) => {
+        if (event.pointerId !== pointerId) return
+        controls!.enabled = true
+        canvas.removeEventListener('pointermove', move)
+        canvas.removeEventListener('pointerup', end)
+        canvas.removeEventListener('pointercancel', end)
+        onEnd()
+    }
+    canvas.addEventListener('pointermove', move)
+    canvas.addEventListener('pointerup', end)
+    canvas.addEventListener('pointercancel', end)
+    return true
 }
 
 // Loads and shows the first model, the fox, so it is ready before the UI comes up.
@@ -241,15 +388,18 @@ function createGrid(size: number, divisions: number) {
 
 // Loads the models on demand and keeps them cached so switching back to one does not load it again,
 // drives the animation of the one shown, tells the UI where its top is on the screen, and tracks
-// whether the pointer lights it up.
+// whether the pointer lights it up and opens its world-space inspector panel: UI_ANIMATE switches
+// its animation, UI_SPEED scales its playback speed, UI_PAUSE stops it and UI_PLAY plays it again.
 function createModels(
     view: View3D,
     canvas: HTMLCanvasElement,
     onCameraMove: (listener: () => void) => void,
+    world: { readonly worldPlane: WorldPlane | undefined },
 ) {
     interface Loaded {
         model: Model
         root: Model3D
+        animation: string | undefined
         box: Box
     }
 
@@ -362,12 +512,16 @@ function createModels(
             receiveShadow: false,
         })
         const box = place(root)
-        if (root.player?.getAnimation(animation)) root.player.play(animation)
-        return { model, root, box }
+        const labels = root.player?.animationLabels ?? []
+        const initial = labels.includes(animation) ? animation : labels[0]
+        if (initial) root.player!.play(initial)
+        return { model, root, animation: initial, box }
     })
 
     let shown: Loaded | undefined
     let paused = false
+    let speed = 1
+    const ticker = { deltaMS: 0 } as Ticker
 
     // Shows a model in place of the one shown, loading it the first time. It rejects when the model
     // could not be loaded, so that it can be tried again.
@@ -377,8 +531,25 @@ function createModels(
         view.root.addChild(next.root)
         shown = next
         console.log(`[pixi3d] rendering the ${model}`)
-        events.emit('WORLD_SHOWN', { model })
+        events.emit('WORLD_SHOWN', {
+            model,
+            animations: [...(next.root.player?.animationLabels ?? [])],
+            animation: next.animation,
+        })
         moveLabel()
+    }
+
+    // Switches the model shown to another of its animations.
+    function animate(animation: string) {
+        const player = shown?.root.player
+        if (!shown || !player || shown.animation === animation) return
+        if (!player.getAnimation(animation)) return
+        player.stop()
+        player.play(animation)
+        shown.animation = animation
+        // Apply the first frame of the new animation at once, also while paused.
+        ticker.deltaMS = 0
+        player.update(ticker)
     }
 
     // Where the top of the model is on the screen, for the label of the UI over it. It changes
@@ -398,6 +569,8 @@ function createModels(
     events.on('UI_SHOW', ({ model }) => {
         show(model).catch((error) => events.emit('WORLD_SHOW_FAILED', { model, error }))
     })
+    events.on('UI_ANIMATE', ({ animation }) => animate(animation))
+    events.on('UI_SPEED', ({ speed: next }) => (speed = next))
     events.on('UI_PAUSE', () => (paused = true))
     events.on('UI_PLAY', () => (paused = false))
 
@@ -406,13 +579,22 @@ function createModels(
     // while without a JIT, as with Hermes on iOS.
     const screenPoint = new Point()
     const ray = new Ray()
+    const boxPoint = new Vector3()
     const selection = createSelection(canvas, (x, y) => {
         if (!shown) return false
         screenPoint.set(x, y)
-        return view.screenToRay(screenPoint, ray).intersectsBox(shown.box)
+        view.screenToRay(screenPoint, ray)
+        if (!ray.intersectBox(shown.box, boxPoint)) return false
+        // Only block the model when the open world-space panel sits in front of it.
+        const placed = world.worldPlane
+        if (placed?.plane.visible) {
+            const planePoint = intersectPlane(ray, placed)
+            if (planePoint && ray.origin.distanceTo(planePoint) < ray.origin.distanceTo(boxPoint)) {
+                return false
+            }
+        }
+        return true
     })
-
-    const ticker = { deltaMS: 0 } as Ticker
 
     return {
         get shown() {
@@ -423,11 +605,11 @@ function createModels(
             return selection.lit
         },
         show,
-        // The animation of the model goes on, unless paused, and WORLD_LIT tells when the model
-        // lights up or is no longer lit.
+        // The animation of the model goes on, unless paused, and WORLD_LIT / WORLD_SELECTED tell
+        // when the model lights up or changes selection.
         update(delta: number) {
             if (shown && !paused && shown.root.player) {
-                ticker.deltaMS = delta * 1000
+                ticker.deltaMS = delta * 1000 * speed
                 shown.root.player.update(ticker)
             }
             selection.update()
@@ -436,18 +618,19 @@ function createModels(
 }
 
 // Whether the model is lit: while the mouse is over it or its label, and once a click or a tap on
-// either selects it, until another one. A finger has no hover, and a drag that turns the camera is
-// not a click. Another model shown starts unlit. hits tells whether the pointer at these CSS pixels
-// of the canvas is on the model; update() emits WORLD_LIT when it lights up or is no longer lit,
-// once a frame at most.
+// either selects it, until another one or UI_SELECT. A finger has no hover, and a drag that turns
+// the camera is not a click. hits tells whether the pointer at these CSS pixels of the canvas is
+// on the model; update() emits WORLD_LIT and WORLD_SELECTED when they change, once a frame at most.
 function createSelection(canvas: HTMLCanvasElement, hits: (x: number, y: number) => boolean) {
     let hovered = false
-    let selected = false
+    let selected = true
     // The type of the pointer over the label of the model, if any.
     let label: string | undefined
     let lit = false
+    let lastSelected = false
 
-    events.on('WORLD_SHOWN', () => (hovered = selected = false))
+    events.on('WORLD_SHOWN', () => (hovered = false))
+    events.on('UI_SELECT', ({ selected: next }) => (selected = next))
     events.on('UI_LABEL_OVER', ({ pointerType }) => (label = pointerType))
     events.on('UI_LABEL_OUT', () => (label = undefined))
     events.on('UI_LABEL_CLICK', () => (selected = !selected))
@@ -481,6 +664,10 @@ function createSelection(canvas: HTMLCanvasElement, hits: (x: number, y: number)
             return lit
         },
         update() {
+            if (selected !== lastSelected) {
+                lastSelected = selected
+                events.emit('WORLD_SELECTED', { selected })
+            }
             const next = hovered || selected || label === 'mouse'
             if (next === lit) return
             lit = next

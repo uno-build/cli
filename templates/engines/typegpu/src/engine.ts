@@ -1,4 +1,5 @@
 import { Canvas } from 'uno'
+import UITypeGPU, { createTypeGPUMaterial } from 'uno/ui/UITypeGPU'
 import * as cameras from '@typegpu/kit/cameras'
 import * as frames from '@typegpu/kit/frames'
 import * as gltf from '@typegpu/kit/gltf'
@@ -22,6 +23,8 @@ import {
     OUTLINE_WIDTH,
     type Model,
     type UIOptions,
+    type WorldUI,
+    type WorldUIOptions,
 } from './shared'
 
 type World = Awaited<ReturnType<typeof createWorld>>
@@ -29,27 +32,49 @@ type Models = ReturnType<typeof createModels>
 type Vec3Tuple = [number, number, number]
 type Box = { min: Vec3Tuple; max: Vec3Tuple }
 
-// A model in the scene: its name, its pooled meshes and instance, its GPU pose animator (if
-// skinned), its elapsed animation time, its outline drawings and the world-space box around it.
+// A model in the scene: its name, its pooled meshes and instance, its GPU pose animator and pose
+// (if skinned), the names of its animations and of the one playing, its elapsed animation time,
+// its outline drawings and the world-space box around it.
 type Loaded = {
     model: Model
     drawn: passes.Drawn
     outlineMask: passes.Drawn
     outlineHull: passes.Drawn
-    poses: poses.Poses<'anim'> | undefined
+    poses: poses.Poses | undefined
+    pose: poses.Id | undefined
+    animations: string[]
+    animation: string | undefined
     time: number
     box: Box
+}
+
+// The UI plane in the scene: where it is, its rotation as the columns of a 3 by 3 matrix, its size,
+// whether it shows, and its drawing.
+type WorldPlane = {
+    plane: { setTransform(matrix: ArrayLike<number>): void }
+    position: Vec3Tuple
+    basis: number[]
+    width: number
+    height: number
+    visible: boolean
+    drawn: passes.Drawn
 }
 
 let world: World | undefined
 let models: Models | undefined
 
 // Initializes TypeGPU, the surface, camera, native orbit controls, lighting, grid, model loader
-// and pointer selection, returning the canvas, context and device that the UI draws with too.
+// and pointer selection, returning the canvas, context, device and world-space UI factory that the
+// UI draws with too.
 export async function init(): Promise<UIOptions> {
     world = await createWorld()
     models = createModels(world)
-    return { canvas: world.canvas, context: world.context, device: world.device }
+    return {
+        canvas: world.canvas,
+        context: world.context,
+        device: world.device,
+        createWorldUI: world.createWorldUI,
+    }
 }
 
 // Compiles the base scene pipelines, loads and shows the first model (compiling its model, pose
@@ -171,14 +196,29 @@ async function createWorld() {
     const root = await tgpu.init()
     const surface = createSurface(root, canvas)
 
-    // Starts at (0, 1.5, 4) looking at (0, 0.75, 0), around the middle of the model on the floor.
+    const BASE_FOV = Math.PI / 4
+    const MIN_ASPECT = 0.7
+    const BASE_HALF_TAN = Math.tan(BASE_FOV / 2)
+    // Keep horizontal framing constant on tall portrait screens (e.g. 19.5:9 / 20:9 phones) so the
+    // character and side panel never clip off the left/right edges.
+    const fitFov = () => {
+        const aspect = canvas.clientWidth / (canvas.clientHeight || 1)
+        return aspect < MIN_ASPECT ? 2 * Math.atan(BASE_HALF_TAN * (MIN_ASPECT / aspect)) : BASE_FOV
+    }
+
+    // Hero 3/4 view: from (-2.85, 1.3, 3.94), it frames the character on the left and its
+    // world-space inspector on the right, turning around a point toward the side panel so that both
+    // frame cleanly.
+    const target: Vec3Tuple = [0.86, 0.68, -0.06]
+    const [dx, dy, dz] = [-2.85 - target[0], 1.3 - target[1], 3.94 - target[2]]
+    const distance = Math.hypot(dx, dy, dz)
     const camera = cameras.orbit(root, {
         size: surface,
-        target: [0, 0.75, 0],
-        yaw: 0,
-        pitch: Math.atan2(0.75, 4),
-        distance: Math.hypot(4, 0.75),
-        fov: Math.PI / 4,
+        target,
+        yaw: Math.atan2(dx, dz),
+        pitch: Math.asin(dy / distance),
+        distance,
+        fov: fitFov(),
         near: 0.1,
         far: 100,
         distanceRange: [0.5, 50],
@@ -186,7 +226,8 @@ async function createWorld() {
 
     // Dragging turns the camera around the model, right drag or two fingers pan, pinching or the
     // wheel zooms, and cameras.orbit damps the motion after letting go.
-    web.orbitControls(camera, canvas, { pan: true })
+    const attachControls = () => web.orbitControls(camera, canvas, { pan: true })
+    let controls = attachControls()
 
     // Matches the three.js lighting (HemisphereLight(0xffffff, 0x444444, 2) + DirectionalLight(2)
     // at (2, 4, 3)): @typegpu/kit omits the 1/PI factor in diffuse lobes, so intensities scale by
@@ -266,6 +307,7 @@ async function createWorld() {
 
     function resize() {
         surface.resize()
+        camera.goal.fov = fitFov()
         camera.update(0)
         syncCamera()
         cameraMoved()
@@ -275,6 +317,118 @@ async function createWorld() {
     let activeModel: Loaded | undefined
     let outlineActive = false
     let elapsed = 0
+    let worldPlane: WorldPlane | undefined
+
+    // Mounts a world-space UI plane beside the model, angled toward the hero 3/4 camera.
+    async function createWorldUI({
+        resources,
+        textureWidth,
+        textureHeight,
+        worldWidth,
+        worldHeight,
+    }: WorldUIOptions): Promise<WorldUI> {
+        const { ui, plane } = await UITypeGPU.create({
+            root,
+            resources,
+            texture_width: textureWidth,
+            texture_height: textureHeight,
+            world_width: worldWidth,
+            world_height: worldHeight,
+            // Unlit, and in sRGB as the scene writes it, which encodes its light by hand.
+            createMaterial: ({ texture }) => createTypeGPUMaterial(root, texture, 'srgb'),
+        })
+        // Drawn after the model and its outline, blending over them without writing depth.
+        const drawn = scene.add(plane.drawing)
+        await drawn.initAsync()
+        // Turned -0.95 around Y.
+        const c = Math.cos(-0.95)
+        const s = Math.sin(-0.95)
+        const home = { position: [1.8, worldHeight / 2, 0.09], basis: [c, 0, -s, 0, 1, 0, s, 0, c] }
+        const placed: WorldPlane = {
+            plane,
+            position: [...home.position] as Vec3Tuple,
+            basis: [...home.basis],
+            width: worldWidth,
+            height: worldHeight,
+            visible: false,
+            drawn,
+        }
+        place(placed)
+        worldPlane = placed
+        return {
+            ui,
+            setVisible(visible: boolean) {
+                placed.visible = visible
+                // Opened again, it is back where it started, wherever it was dragged.
+                if (visible) {
+                    placed.position = [...home.position] as Vec3Tuple
+                    placed.basis = [...home.basis]
+                    place(placed)
+                }
+                // Detach the camera while hidden so raycasts skip the invisible panel.
+                ui.setCamera((visible ? camera : null) as unknown as typeof camera)
+            },
+            startDrag: (pointer, end) => dragPlane(placed, pointer, end),
+        }
+    }
+
+    // The ray under these client pixels, from the eye.
+    function rayAt(clientX: number, clientY: number, out: cameras.CpuRay<Vec3Tuple>) {
+        const rect = canvas.getBoundingClientRect()
+        camera.rayAt((clientX - rect.left) / rect.width, (clientY - rect.top) / rect.height, out)
+        return out
+    }
+
+    // Moves the plane like a window: grabbed, it turns to face the camera, parallel to it, with the
+    // point grabbed still under the pointer, and follows the pointer on that plane; the controls stop
+    // turning the camera until the pointer goes up.
+    const dragRay: cameras.CpuRay<Vec3Tuple> = { origin: [0, 0, 0], direction: [0, 0, 0] }
+    function dragPlane(
+        placed: WorldPlane,
+        { pointerId, clientX, clientY }: Pick<PointerEvent, 'pointerId' | 'clientX' | 'clientY'>,
+        onEnd: () => void,
+    ) {
+        rayAt(clientX, clientY, dragRay)
+        const t = intersectPlane(dragRay, placed)
+        if (t === undefined) return false
+        const grab = along(dragRay, t)
+        const local = toLocal(placed, grab)
+        // Faces the camera: its axes are those of the camera, its +Z towards the eye.
+        const eye = cameras.eyeOf(camera.pose, [0, 0, 0]) as Vec3Tuple
+        const forward = normalize(sub([...camera.pose.target] as Vec3Tuple, eye))
+        const right = normalize(cross(forward, [0, 1, 0]))
+        const up = cross(right, forward)
+        placed.basis = [...right, ...up, -forward[0], -forward[1], -forward[2]]
+        // Where the point grabbed went, turning: the plane moves back by as much.
+        const turned = add(rotate(placed.basis, local), placed.position)
+        placed.position = add(placed.position, sub(grab, turned))
+        place(placed)
+        const depth = dot(grab, forward)
+        const offset = sub(placed.position, grab)
+        controls.destroy()
+        const move = (event: PointerEvent) => {
+            if (event.pointerId !== pointerId) return
+            rayAt(event.clientX, event.clientY, dragRay)
+            const facing = dot(dragRay.direction, forward)
+            if (Math.abs(facing) < 1e-7) return
+            const s = (depth - dot(dragRay.origin, forward)) / facing
+            if (s < 0) return
+            placed.position = add(along(dragRay, s), offset)
+            place(placed)
+        }
+        const end = (event: PointerEvent) => {
+            if (event.pointerId !== pointerId) return
+            controls = attachControls()
+            canvas.removeEventListener('pointermove', move)
+            canvas.removeEventListener('pointerup', end)
+            canvas.removeEventListener('pointercancel', end)
+            onEnd()
+        }
+        canvas.addEventListener('pointermove', move)
+        canvas.addEventListener('pointerup', end)
+        canvas.addEventListener('pointercancel', end)
+        return true
+    }
 
     const loop = frames.create(root, (frame) => {
         screen.fit()
@@ -292,6 +446,7 @@ async function createWorld() {
                 activeModel.outlineHull.draw(pass)
             }
         }
+        if (worldPlane?.visible) worldPlane.drawn.draw(pass)
         pass.end()
     })
 
@@ -302,6 +457,11 @@ async function createWorld() {
         root,
         camera,
         scene,
+        get worldPlane() {
+            return worldPlane
+        },
+        createWorldUI,
+        rayAt,
         initAsync: () => scene.initAsync(),
         // Calls the listener when the camera moves.
         onCameraMove(listener: () => void) {
@@ -452,26 +612,95 @@ function smoothNormals(positions: Float32Array, indices: Uint32Array) {
     return normals
 }
 
-// Whether a ray from origin along direction (t >= 0) intersects an axis-aligned box.
-function intersectsBox(ray: cameras.CpuRay, { min, max }: Box) {
+function add(a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple {
+    return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+function sub(a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple {
+    return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+function dot(a: ArrayLike<number>, b: ArrayLike<number>) {
+    return a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!
+}
+
+function cross(a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple {
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+function normalize(v: Vec3Tuple): Vec3Tuple {
+    const length = Math.hypot(v[0], v[1], v[2]) || 1
+    return [v[0] / length, v[1] / length, v[2] / length]
+}
+
+// The point at t along a ray.
+function along({ origin, direction }: cameras.CpuRay<Vec3Tuple>, t: number): Vec3Tuple {
+    return [
+        origin[0] + direction[0] * t,
+        origin[1] + direction[1] * t,
+        origin[2] + direction[2] * t,
+    ]
+}
+
+// A vector turned by a rotation given as the columns of a 3 by 3 matrix.
+function rotate(basis: number[], [x, y, z]: Vec3Tuple): Vec3Tuple {
+    return [
+        basis[0]! * x + basis[3]! * y + basis[6]! * z,
+        basis[1]! * x + basis[4]! * y + basis[7]! * z,
+        basis[2]! * x + basis[5]! * y + basis[8]! * z,
+    ]
+}
+
+// A world point or, with no translation, a direction in the space of the UI plane.
+function toLocal({ position, basis }: WorldPlane, point: Vec3Tuple, translate = true): Vec3Tuple {
+    const v = translate ? sub(point, position) : point
+    return [dot(basis.slice(0, 3), v), dot(basis.slice(3, 6), v), dot(basis.slice(6, 9), v)]
+}
+
+// Writes the position and rotation of the UI plane to its column-major world matrix.
+function place(placed: WorldPlane) {
+    const [b0, b1, b2, b3, b4, b5, b6, b7, b8] = placed.basis
+    const [x, y, z] = placed.position
+    placed.plane.setTransform([b0!, b1!, b2!, 0, b3!, b4!, b5!, 0, b6!, b7!, b8!, 0, x, y, z, 1])
+}
+
+// Where a ray hits the UI plane, as its distance along the ray, or undefined when it misses it.
+function intersectPlane(ray: cameras.CpuRay<Vec3Tuple>, placed: WorldPlane) {
+    const o = toLocal(placed, ray.origin)
+    const d = toLocal(placed, ray.direction, false)
+    if (Math.abs(d[2]) < 1e-7) return undefined
+    const t = -o[2] / d[2]
+    if (t < 0) return undefined
+    const x = o[0] + d[0] * t
+    const y = o[1] + d[1] * t
+    if (Math.abs(x) > placed.width / 2 || Math.abs(y) > placed.height / 2) return undefined
+    return t
+}
+
+// Where a ray from origin along direction (t >= 0) hits an axis-aligned box, as its t, or
+// undefined when it misses it.
+function intersectBox(ray: cameras.CpuRay, { min, max }: Box) {
     let tmin = 0
     let tmax = Infinity
     for (let axis = 0; axis < 3; axis++) {
         const o = ray.origin[axis]!
         const d = ray.direction[axis]!
         if (Math.abs(d) < 1e-7) {
-            if (o < min[axis]! || o > max[axis]!) return false
+            if (o < min[axis]! || o > max[axis]!) return undefined
         } else {
             let t1 = (min[axis]! - o) / d
             let t2 = (max[axis]! - o) / d
             if (t1 > t2) [t1, t2] = [t2, t1]
             if (t1 > tmin) tmin = t1
             if (t2 < tmax) tmax = t2
-            if (tmin > tmax) return false
+            if (tmin > tmax) return undefined
         }
     }
-    return true
+    return tmin
 }
+
+// The name of the rest pose of a skinned model without animations.
+const REST = 'rest'
 
 const OutlineVertex = d.struct({ position: d.vec4f })
 const OutlineTransform = d.struct({ offset: d.vec3f, scale: d.f32, pose: d.u32 })
@@ -488,7 +717,7 @@ function createOutlineDrawings(
     name: string,
     pool: meshPool.MeshPool<{ smoothNormal: d.Vec3f }>,
     added: meshPool.Model,
-    modelPoses: poses.Poses<'anim'> | undefined,
+    modelPoses: poses.Poses | undefined,
     poseId: number,
     offset: Vec3Tuple,
     scale: number,
@@ -590,9 +819,11 @@ function clipDuration(clip: poses.ClipData) {
 }
 
 // The model shown and what happens to it: it is shown when the UI emits UI_SHOW, then it emits
-// WORLD_SHOWN, or WORLD_SHOW_FAILED when it could not be loaded; its animation stops with UI_PAUSE
-// and plays again with UI_PLAY; and createSelection lights it up.
-function createModels({ canvas, root, camera, scene, onCameraMove }: World) {
+// WORLD_SHOWN, or WORLD_SHOW_FAILED when it could not be loaded; UI_ANIMATE switches its animation,
+// UI_SPEED scales its playback speed, UI_PAUSE stops it and UI_PLAY plays it again; and
+// createSelection lights it up and opens its world-space inspector panel.
+function createModels(world: World) {
+    const { canvas, root, camera, scene, onCameraMove } = world
     // Each model is loaded once, and again only when it failed.
     const load = cached(async (model): Promise<Loaded> => {
         const { url, animation } = MODELS[model]
@@ -613,15 +844,23 @@ function createModels({ canvas, root, camera, scene, onCameraMove }: World) {
         const pool = meshPool.create(root, { ...room, extra: { smoothNormal: d.vec3f } })
         const added = pool.add(enriched)
 
-        let modelPoses: poses.Poses<'anim'> | undefined
+        let modelPoses: poses.Poses | undefined
         let poseId = 0
+        let pose: poses.Id | undefined
         let drawn: passes.Drawn
+        let animations: string[] = []
+        let initial: string | undefined
 
         if (data.skin) {
-            const found = data.clips.find((clip) => clip.name === animation)
-            const clip = found ? clipDuration(found) : poses.rest
-            modelPoses = poses.create(root, data.skin, { anim: clip }, { capacity: 1 })
-            poseId = modelPoses.add('anim', 0)
+            // Each clip by its name, or the rest pose when it has none.
+            const clips: Record<string, poses.ClipData> = {}
+            for (const clip of data.clips) clips[clip.name] = clipDuration(clip)
+            animations = Object.keys(clips)
+            initial = animations.includes(animation) ? animation : animations[0]
+            if (!initial) clips[REST] = poses.rest
+            modelPoses = poses.create(root, data.skin, clips, { capacity: 1 })
+            pose = modelPoses.add(initial ?? REST, 0)
+            poseId = pose
             const set = instances.create(root, pool, {
                 kind: SkinnedModel,
                 capacity: added.meshes.length,
@@ -663,6 +902,9 @@ function createModels({ canvas, root, camera, scene, onCameraMove }: World) {
             outlineMask: outline.mask,
             outlineHull: outline.hull,
             poses: modelPoses,
+            pose,
+            animations,
+            animation: initial,
             time: 0,
             box,
         }
@@ -670,6 +912,7 @@ function createModels({ canvas, root, camera, scene, onCameraMove }: World) {
 
     let shown: Loaded | undefined
     let paused = false
+    let speed = 1
 
     // Shows a model in place of the one shown, loading it the first time. It rejects when the model
     // could not be loaded, so that it can be tried again.
@@ -677,8 +920,21 @@ function createModels({ canvas, root, camera, scene, onCameraMove }: World) {
         const next = await load(model)
         shown = next
         console.log(`[typegpu] rendering the ${model}`)
-        events.emit('WORLD_SHOWN', { model })
+        events.emit('WORLD_SHOWN', {
+            model,
+            animations: next.animations,
+            animation: next.animation,
+        })
         moveLabel()
+    }
+
+    // Switches the model shown to another of its animations, from its first frame, which the next
+    // frame poses, also while paused.
+    function animate(animation: string) {
+        if (!shown?.poses || !shown.pose || shown.animation === animation) return
+        if (!shown.animations.includes(animation)) return
+        shown.poses.play(shown.pose, animation, shown.time)
+        shown.animation = animation
     }
 
     // Where the top of the model is on the screen, for the label of the UI over it. It changes
@@ -704,6 +960,8 @@ function createModels({ canvas, root, camera, scene, onCameraMove }: World) {
     events.on('UI_SHOW', ({ model }) => {
         show(model).catch((error) => events.emit('WORLD_SHOW_FAILED', { model, error }))
     })
+    events.on('UI_ANIMATE', ({ animation }) => animate(animation))
+    events.on('UI_SPEED', ({ speed: next }) => (speed = next))
     events.on('UI_PAUSE', () => (paused = true))
     events.on('UI_PLAY', () => (paused = false))
 
@@ -714,7 +972,15 @@ function createModels({ canvas, root, camera, scene, onCameraMove }: World) {
     const selection = createSelection(canvas, (x, y) => {
         if (!shown || !canvas.clientWidth || !canvas.clientHeight) return false
         camera.rayAt(x / canvas.clientWidth, y / canvas.clientHeight, ray)
-        return intersectsBox(ray, shown.box)
+        const boxHit = intersectBox(ray, shown.box)
+        if (boxHit === undefined) return false
+        // Only block the model when the open world-space panel sits in front of it.
+        const placed = world.worldPlane
+        if (placed?.visible) {
+            const planeHit = intersectPlane(ray, placed)
+            if (planeHit !== undefined && planeHit < boxHit) return false
+        }
+        return true
     })
 
     return {
@@ -726,28 +992,29 @@ function createModels({ canvas, root, camera, scene, onCameraMove }: World) {
             return selection.lit
         },
         show,
-        // The animation of the model goes on, unless paused, and WORLD_LIT tells when the model
-        // lights up or is no longer lit.
+        // The animation of the model goes on, unless paused, and WORLD_LIT / WORLD_SELECTED tell
+        // when the model lights up or changes selection.
         update(delta: number) {
-            if (shown && !paused) shown.time += delta
+            if (shown && !paused) shown.time += delta * speed
             selection.update()
         },
     }
 }
 
 // Whether the model is lit: while the mouse is over it or its label, and once a click or a tap on
-// either selects it, until another one. A finger has no hover, and a drag that turns the camera is
-// not a click. Another model shown starts unlit. hits tells whether the pointer at these CSS pixels
-// of the canvas is on the model; update() emits WORLD_LIT when it lights up or is no longer lit,
-// once a frame at most.
+// either selects it, until another one or UI_SELECT. A finger has no hover, and a drag that turns
+// the camera is not a click. hits tells whether the pointer at these CSS pixels of the canvas is
+// on the model; update() emits WORLD_LIT and WORLD_SELECTED when they change, once a frame at most.
 function createSelection(canvas: HTMLCanvasElement, hits: (x: number, y: number) => boolean) {
     let hovered = false
-    let selected = false
+    let selected = true
     // The type of the pointer over the label of the model, if any.
     let label: string | undefined
     let lit = false
+    let lastSelected = false
 
-    events.on('WORLD_SHOWN', () => (hovered = selected = false))
+    events.on('WORLD_SHOWN', () => (hovered = false))
+    events.on('UI_SELECT', ({ selected: next }) => (selected = next))
     events.on('UI_LABEL_OVER', ({ pointerType }) => (label = pointerType))
     events.on('UI_LABEL_OUT', () => (label = undefined))
     events.on('UI_LABEL_CLICK', () => (selected = !selected))
@@ -781,6 +1048,10 @@ function createSelection(canvas: HTMLCanvasElement, hits: (x: number, y: number)
             return lit
         },
         update() {
+            if (selected !== lastSelected) {
+                lastSelected = selected
+                events.emit('WORLD_SELECTED', { selected })
+            }
             const next = hovered || selected || label === 'mouse'
             if (next === lit) return
             lit = next

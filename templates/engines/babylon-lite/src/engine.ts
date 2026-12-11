@@ -1,4 +1,5 @@
 import { Canvas } from 'uno'
+import UIBabylonLite from 'uno/ui/UIBabylonLite'
 import {
     addToScene,
     attachControl,
@@ -10,10 +11,14 @@ import {
     createMeshFromData,
     createSceneContext,
     createShaderMaterial,
+    decomposeMat4,
+    enableMaterialPlugins,
     enableMaterialStencil,
+    getCameraPosition,
     getContainerMeshes,
     getMeshTriangles,
     getViewProjectionMatrix,
+    goToFrame,
     invertMat4,
     loadGltf,
     pauseAnimation,
@@ -47,6 +52,8 @@ import {
     OUTLINE_WIDTH,
     type Model,
     type UIOptions,
+    type WorldUI,
+    type WorldUIOptions,
 } from './shared'
 
 type World = Awaited<ReturnType<typeof createWorld>>
@@ -55,7 +62,7 @@ type Vec3Tuple = [number, number, number]
 type Box = { min: Vec3Tuple; max: Vec3Tuple }
 type SkeletonData = NonNullable<Mesh['skeleton']>
 
-// A model in the scene: its name, its asset container, its root node, the animation it plays and
+// A model in the scene: its name, its asset container, its root node, the animation playing and
 // the box around it.
 type Loaded = {
     model: Model
@@ -69,11 +76,16 @@ let world: World | undefined
 let models: Models | undefined
 
 // Initializes the WebGPU engine, scene, camera, controls, model loader and pointer selection,
-// returning the canvas, context and device that the UI draws with too.
+// returning the canvas, context, device and world-space UI factory that the UI draws with too.
 export async function init(): Promise<UIOptions> {
     world = await createWorld()
     models = createModels(world)
-    return { canvas: world.canvas, context: world.context, device: world.device }
+    return {
+        canvas: world.canvas,
+        context: world.context,
+        device: world.device,
+        createWorldUI: world.createWorldUI,
+    }
 }
 
 // Shows the first model and registers the scene, compiling the model and outline pipelines before
@@ -115,6 +127,8 @@ async function createWorld() {
     const { _device: device } = engine as unknown as { _device: GPUDevice }
 
     const scene = createSceneContext(engine)
+    // For the material plugin of the world-space UI plane, before registerScene builds pipelines.
+    enableMaterialPlugins(scene)
     scene.clearColor = { r: 0x25 / 255, g: 0x25 / 255, b: 0x33 / 255, a: 1 }
 
     // Babylon Lite is left-handed and loads glTF mirrored on X, so seen from the camera at +Z the
@@ -125,14 +139,19 @@ async function createWorld() {
     addToScene(scene, createDirectionalLight([2, -4, -3], 2))
     addToScene(scene, createGrid(engine))
 
-    // Starts at (0, 1.5, 4) looking at (0, 0.75, 0), around the middle of the model on the floor.
-    const radius = Math.hypot(0.75, 4)
-    const camera = createArcRotateCamera(Math.PI / 2, Math.acos(0.75 / radius), radius, {
-        x: 0,
-        y: 0.75,
-        z: 0,
-    })
-    camera.fov = Math.PI / 4
+    const BASE_FOV = Math.PI / 4
+    const MIN_ASPECT = 0.7
+    const BASE_HALF_TAN = Math.tan(BASE_FOV / 2)
+
+    // Hero 3/4 view: frames the character on the left and its world-space inspector on the right,
+    // turning around a point toward the side panel so that both frame cleanly. Mirrored on X from
+    // the right-handed version, as the glTF models are: from (-2.85, 1.3, 3.94) around
+    // (0.86, 0.68, -0.06) there.
+    const target = { x: -0.86, y: 0.68, z: -0.06 }
+    const [dx, dy, dz] = [2.85 - target.x, 1.3 - target.y, 3.94 - target.z]
+    const radius = Math.hypot(dx, dy, dz)
+    const camera = createArcRotateCamera(Math.atan2(dz, dx), Math.acos(dy / radius), radius, target)
+    camera.fov = BASE_FOV
     camera.nearPlane = 0.1
     camera.farPlane = 100
     scene.camera = camera
@@ -140,7 +159,7 @@ async function createWorld() {
     // Dragging turns the camera around the model, pinching or the wheel zooms, and with damping it
     // slows down after letting go.
     if (canvas.style) canvas.style.touchAction = 'none'
-    attachControl(camera, canvas, scene)
+    let detachControl = attachControl(camera, canvas, scene)
 
     // What listens to the camera, told when it moves, while dragged or slowing down after, and when
     // the canvas resizes.
@@ -152,6 +171,11 @@ async function createWorld() {
     // aspect ratio from the engine.
     function resize() {
         resizeEngine(engine)
+        const aspect = canvas.clientWidth / (canvas.clientHeight || 1)
+        // Keep horizontal framing constant on tall portrait screens (e.g. 19.5:9 / 20:9 phones) so
+        // the character and side panel never clip off the left/right edges.
+        camera.fov =
+            aspect < MIN_ASPECT ? 2 * Math.atan(BASE_HALF_TAN * (MIN_ASPECT / aspect)) : BASE_FOV
         cameraMoved()
     }
     resize()
@@ -159,6 +183,130 @@ async function createWorld() {
 
     const outline = createOutline(canvas, engine, device, scene)
     let pendingDeltaMs = 0
+    let worldPlane: WorldPlane | undefined
+
+    // Mounts a world-space UI plane beside the model, angled toward the hero 3/4 camera: mirrored on
+    // X from the right-handed version, where it stands at (1.8, worldHeight / 2, 0.09) turned -0.95
+    // around Y. Its front faces -Z, so it turns half a turn more to face the camera.
+    async function createWorldUI({
+        resources,
+        textureWidth,
+        textureHeight,
+        worldWidth,
+        worldHeight,
+    }: WorldUIOptions): Promise<WorldUI> {
+        const { ui, plane, material } = await UIBabylonLite.create({
+            engine,
+            scene,
+            resources,
+            texture_width: textureWidth,
+            texture_height: textureHeight,
+            world_width: worldWidth,
+            world_height: worldHeight,
+        })
+        // Unlit, with the colors of its texture as they are, and seen from both sides.
+        material.disableLighting = true
+        material.emissiveColor = [1, 1, 1]
+        material.backFaceCulling = false
+        const home = { position: { x: -1.8, y: worldHeight / 2, z: 0.09 }, angle: 0.95 + Math.PI }
+        function goHome() {
+            plane.position.copyFrom(home.position)
+            plane.rotationQuaternion.set(0, Math.sin(home.angle / 2), 0, Math.cos(home.angle / 2))
+        }
+        goHome()
+        // Transparent, it is drawn after the model and its outline hulls, which are opaque.
+        setMeshVisible(plane, false)
+        addToScene(scene, plane)
+        const placed = { plane, width: worldWidth, height: worldHeight }
+        worldPlane = placed
+        return {
+            ui,
+            setVisible(visible: boolean) {
+                setMeshVisible(plane, visible)
+                // Opened again, it is back where it started, wherever it was dragged.
+                if (visible) goHome()
+                // Detach the camera while hidden so picking skips the invisible panel.
+                ui.setCamera((visible ? camera : null) as unknown as typeof camera)
+            },
+            startDrag: (pointer, end) => dragPlane(placed, pointer, end),
+        }
+    }
+
+    // The ray under these client pixels, from the near plane, with its direction to the far plane:
+    // a point on it is origin + t * direction, from t = 0 at the near plane to 1 at the far one.
+    function rayAt(clientX: number, clientY: number) {
+        const rect = canvas.getBoundingClientRect()
+        const invVP = invertMat4(getViewProjectionMatrix(camera, rect.width / rect.height))
+        if (!invVP) return undefined
+        const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1
+        const ndcY = 1 - ((clientY - rect.top) / rect.height) * 2
+        // Babylon Lite uses reverse-Z: near is at ndcZ = 1 and far is at ndcZ = 0.
+        const origin = unproject(ndcX, ndcY, 1, invVP)
+        const far = unproject(ndcX, ndcY, 0, invVP)
+        const direction: Vec3Tuple = [far[0] - origin[0], far[1] - origin[1], far[2] - origin[2]]
+        return { origin, direction }
+    }
+
+    // Moves the plane like a window: grabbed, it turns to face the camera, parallel to it, with the
+    // point grabbed still under the pointer, and follows the pointer on that plane; the camera stops
+    // turning until the pointer goes up.
+    function dragPlane(
+        placed: WorldPlane,
+        { pointerId, clientX, clientY }: Pick<PointerEvent, 'pointerId' | 'clientX' | 'clientY'>,
+        onEnd: () => void,
+    ) {
+        const { plane } = placed
+        const ray = rayAt(clientX, clientY)
+        const t = ray && intersectPlane(ray.origin, ray.direction, placed)
+        if (!ray || t === undefined) return false
+        const grab = along(ray.origin, ray.direction, t)
+        const local = transformPoint(invertMat4(composeMat4(plane))!, grab)
+        plane.rotationQuaternion.copyFrom(decomposeMat4(camera.worldMatrix).rotation)
+        // Where the point grabbed went, turning: the plane moves back by as much.
+        const turned = transformPoint(composeMat4(plane), local)
+        plane.position.set(
+            plane.position.x + grab[0] - turned[0],
+            plane.position.y + grab[1] - turned[1],
+            plane.position.z + grab[2] - turned[2],
+        )
+        // The plane it moves on faces the camera, through the point grabbed.
+        const eye = getCameraPosition(camera)
+        const forward = normalize([
+            camera.target.x - eye.x,
+            camera.target.y - eye.y,
+            camera.target.z - eye.z,
+        ])
+        const depth = dot(grab, forward)
+        const offset: Vec3Tuple = [
+            plane.position.x - grab[0],
+            plane.position.y - grab[1],
+            plane.position.z - grab[2],
+        ]
+        detachControl()
+        const move = (event: PointerEvent) => {
+            if (event.pointerId !== pointerId) return
+            const ray = rayAt(event.clientX, event.clientY)
+            if (!ray) return
+            const facing = dot(ray.direction, forward)
+            if (Math.abs(facing) < 1e-7) return
+            const s = (depth - dot(ray.origin, forward)) / facing
+            if (s < 0) return
+            const point = along(ray.origin, ray.direction, s)
+            plane.position.set(point[0] + offset[0], point[1] + offset[1], point[2] + offset[2])
+        }
+        const end = (event: PointerEvent) => {
+            if (event.pointerId !== pointerId) return
+            detachControl = attachControl(camera, canvas, scene)
+            canvas.removeEventListener('pointermove', move)
+            canvas.removeEventListener('pointerup', end)
+            canvas.removeEventListener('pointercancel', end)
+            onEnd()
+        }
+        canvas.addEventListener('pointermove', move)
+        canvas.addEventListener('pointerup', end)
+        canvas.addEventListener('pointercancel', end)
+        return true
+    }
 
     return {
         canvas,
@@ -167,6 +315,11 @@ async function createWorld() {
         engine,
         scene,
         camera,
+        get worldPlane() {
+            return worldPlane
+        },
+        createWorldUI,
+        rayAt,
         // Calls the listener when the camera moves.
         onCameraMove(listener: () => void) {
             cameraListeners.add(listener)
@@ -326,31 +479,101 @@ function unproject(ndcX: number, ndcY: number, ndcZ: number, invVP: Mat4): Vec3T
     return [x / w, y / w, z / w]
 }
 
-// Whether a segment from origin along dir (t in [0, 1]) hits an axis-aligned box.
-function intersectsBox(origin: Vec3Tuple, dir: Vec3Tuple, { min, max }: Box) {
+// A column-major matrix times a point.
+function transformPoint(m: Mat4, [x, y, z]: Vec3Tuple): Vec3Tuple {
+    return [
+        x * m[0] + y * m[4] + z * m[8] + m[12],
+        x * m[1] + y * m[5] + z * m[9] + m[13],
+        x * m[2] + y * m[6] + z * m[10] + m[14],
+    ]
+}
+
+// The local matrix of a node without a parent, from its position, rotation and scaling as they are
+// now: its worldMatrix follows them only at the next frame.
+function composeMat4({ position: p, rotationQuaternion: q, scaling: s }: SceneNode): Mat4 {
+    const { x, y, z, w } = q
+    return [
+        (1 - 2 * (y * y + z * z)) * s.x,
+        2 * (x * y + z * w) * s.x,
+        2 * (x * z - y * w) * s.x,
+        0,
+        2 * (x * y - z * w) * s.y,
+        (1 - 2 * (x * x + z * z)) * s.y,
+        2 * (y * z + x * w) * s.y,
+        0,
+        2 * (x * z + y * w) * s.z,
+        2 * (y * z - x * w) * s.z,
+        (1 - 2 * (x * x + y * y)) * s.z,
+        0,
+        p.x,
+        p.y,
+        p.z,
+        1,
+    ] as unknown as Mat4
+}
+
+function dot(a: Vec3Tuple, b: Vec3Tuple) {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+function normalize(v: Vec3Tuple): Vec3Tuple {
+    const length = Math.hypot(v[0], v[1], v[2]) || 1
+    return [v[0] / length, v[1] / length, v[2] / length]
+}
+
+// The point at t along a ray from origin along dir.
+function along(origin: Vec3Tuple, dir: Vec3Tuple, t: number): Vec3Tuple {
+    return [origin[0] + dir[0] * t, origin[1] + dir[1] * t, origin[2] + dir[2] * t]
+}
+
+// The UI plane in the scene, with its size.
+type WorldPlane = { plane: Mesh; width: number; height: number }
+
+// Where a segment from origin along dir (t in [0, 1]) hits the UI plane, as its t, or undefined
+// when it misses it.
+function intersectPlane(origin: Vec3Tuple, dir: Vec3Tuple, { plane, width, height }: WorldPlane) {
+    const inverse = invertMat4(composeMat4(plane))
+    if (!inverse) return undefined
+    const o = transformPoint(inverse, origin)
+    const end = transformPoint(inverse, along(origin, dir, 1))
+    const d: Vec3Tuple = [end[0] - o[0], end[1] - o[1], end[2] - o[2]]
+    if (Math.abs(d[2]) < 1e-7) return undefined
+    const t = -o[2] / d[2]
+    if (t < 0 || t > 1) return undefined
+    if (Math.abs(o[0] + d[0] * t) > width / 2 || Math.abs(o[1] + d[1] * t) > height / 2) {
+        return undefined
+    }
+    return t
+}
+
+// Where a segment from origin along dir (t in [0, 1]) hits an axis-aligned box, as its t, or
+// undefined when it misses it.
+function intersectBox(origin: Vec3Tuple, dir: Vec3Tuple, { min, max }: Box) {
     let tmin = 0
     let tmax = 1
     for (let axis = 0; axis < 3; axis++) {
         const d = dir[axis]!
         const o = origin[axis]!
         if (Math.abs(d) < 1e-7) {
-            if (o < min[axis]! || o > max[axis]!) return false
+            if (o < min[axis]! || o > max[axis]!) return undefined
         } else {
             let t1 = (min[axis]! - o) / d
             let t2 = (max[axis]! - o) / d
             if (t1 > t2) [t1, t2] = [t2, t1]
             if (t1 > tmin) tmin = t1
             if (t2 < tmax) tmax = t2
-            if (tmin > tmax) return false
+            if (tmin > tmax) return undefined
         }
     }
-    return true
+    return tmin
 }
 
 // The model shown and what happens to it: it is shown when the UI emits UI_SHOW, then it emits
-// WORLD_SHOWN, or WORLD_SHOW_FAILED when it could not be loaded; its animation stops with UI_PAUSE
-// and plays again with UI_PLAY; and createSelection lights it up.
-function createModels({ canvas, engine, scene, camera, onCameraMove, prepareOutline }: World) {
+// WORLD_SHOWN, or WORLD_SHOW_FAILED when it could not be loaded; UI_ANIMATE switches its animation,
+// UI_SPEED scales its playback speed, UI_PAUSE stops it and UI_PLAY plays it again; and
+// createSelection lights it up and opens its world-space inspector panel.
+function createModels(world: World) {
+    const { canvas, engine, scene, camera, onCameraMove, prepareOutline, rayAt } = world
     async function loadGlb(url: string) {
         const response = await fetch(url)
         if (!response.ok) throw new Error(`${url}: ${response.status} ${response.statusText}`)
@@ -374,12 +597,25 @@ function createModels({ canvas, engine, scene, camera, onCameraMove, prepareOutl
         const box = place(container)
         prepareOutline(container)
         setMeshVisible(root, false)
-        const group = container.animationGroups?.find((candidate) => candidate.name === animation)
+        const groups = container.animationGroups ?? []
+        const group = groups.find((candidate) => candidate.name === animation) ?? groups[0]
         return { model, container, root, group, box }
     })
 
     let shown: Loaded | undefined
     let paused = false
+    let speed = 1
+
+    // Plays this animation group from its first frame, which shows at once, also while paused.
+    function start(group: AnimationGroup) {
+        group.speedRatio = speed
+        if (paused) {
+            goToFrame(group, 0, engine)
+        } else {
+            group.currentTime = 0
+            playAnimation(group)
+        }
+    }
 
     // Shows a model in place of the one shown, loading it the first time. It rejects when the model
     // could not be loaded, so that it can be tried again.
@@ -391,13 +627,28 @@ function createModels({ canvas, engine, scene, camera, onCameraMove, prepareOutl
         }
         setMeshVisible(next.root, true)
         if (next.group) {
+            next.group.speedRatio = speed
             if (paused) pauseAnimation(next.group)
             else playAnimation(next.group)
         }
         shown = next
         console.log(`[babylon-lite] rendering the ${model}`)
-        events.emit('WORLD_SHOWN', { model })
+        events.emit('WORLD_SHOWN', {
+            model,
+            animations: (next.container.animationGroups ?? []).map((group) => group.name),
+            animation: next.group?.name,
+        })
         moveLabel()
+    }
+
+    // Switches the model shown to another of its animations.
+    function animate(animation: string) {
+        if (!shown || shown.group?.name === animation) return
+        const group = shown.container.animationGroups?.find((group) => group.name === animation)
+        if (!group) return
+        if (shown.group) stopAnimation(shown.group)
+        start(group)
+        shown.group = group
     }
 
     // Where the top of the model is on the screen, for the label of the UI over it. It changes
@@ -427,6 +678,11 @@ function createModels({ canvas, engine, scene, camera, onCameraMove, prepareOutl
     events.on('UI_SHOW', ({ model }) => {
         show(model).catch((error) => events.emit('WORLD_SHOW_FAILED', { model, error }))
     })
+    events.on('UI_ANIMATE', ({ animation }) => animate(animation))
+    events.on('UI_SPEED', ({ speed: next }) => {
+        speed = next
+        if (shown?.group) shown.group.speedRatio = speed
+    })
     events.on('UI_PAUSE', () => {
         paused = true
         if (shown?.group) pauseAnimation(shown.group)
@@ -441,19 +697,18 @@ function createModels({ canvas, engine, scene, camera, onCameraMove, prepareOutl
     // while without a JIT, as with Hermes on iOS.
     const selection = createSelection(canvas, (x, y) => {
         if (!shown || !canvas.clientWidth || !canvas.clientHeight) return false
-        const vp = getViewProjectionMatrix(camera, canvas.clientWidth / canvas.clientHeight)
-        const invVP = invertMat4(vp)
-        if (!invVP) return false
-        const ndcX = (x / canvas.clientWidth) * 2 - 1
-        const ndcY = 1 - (y / canvas.clientHeight) * 2
-        // Babylon Lite uses reverse-Z: near is at ndcZ = 1 and far is at ndcZ = 0.
-        const near = unproject(ndcX, ndcY, 1, invVP)
-        const far = unproject(ndcX, ndcY, 0, invVP)
-        return intersectsBox(
-            near,
-            [far[0] - near[0], far[1] - near[1], far[2] - near[2]],
-            shown.box,
-        )
+        const rect = canvas.getBoundingClientRect()
+        const ray = rayAt(rect.left + x, rect.top + y)
+        if (!ray) return false
+        const boxHit = intersectBox(ray.origin, ray.direction, shown.box)
+        if (boxHit === undefined) return false
+        // Only block the model when the open world-space panel sits in front of it.
+        const placed = world.worldPlane
+        if (placed && placed.plane.visible !== false) {
+            const planeHit = intersectPlane(ray.origin, ray.direction, placed)
+            if (planeHit !== undefined && planeHit < boxHit) return false
+        }
+        return true
     })
 
     return {
@@ -465,7 +720,7 @@ function createModels({ canvas, engine, scene, camera, onCameraMove, prepareOutl
             return selection.lit
         },
         show,
-        // WORLD_LIT tells when the model lights up or is no longer lit.
+        // WORLD_LIT / WORLD_SELECTED tell when the model lights up or changes selection.
         update() {
             selection.update()
         },
@@ -473,18 +728,19 @@ function createModels({ canvas, engine, scene, camera, onCameraMove, prepareOutl
 }
 
 // Whether the model is lit: while the mouse is over it or its label, and once a click or a tap on
-// either selects it, until another one. A finger has no hover, and a drag that turns the camera is
-// not a click. Another model shown starts unlit. hits tells whether the pointer at these CSS pixels
-// of the canvas is on the model; update() emits WORLD_LIT when it lights up or is no longer lit,
-// once a frame at most.
+// either selects it, until another one or UI_SELECT. A finger has no hover, and a drag that turns
+// the camera is not a click. hits tells whether the pointer at these CSS pixels of the canvas is
+// on the model; update() emits WORLD_LIT and WORLD_SELECTED when they change, once a frame at most.
 function createSelection(canvas: HTMLCanvasElement, hits: (x: number, y: number) => boolean) {
     let hovered = false
-    let selected = false
+    let selected = true
     // The type of the pointer over the label of the model, if any.
     let label: string | undefined
     let lit = false
+    let lastSelected = false
 
-    events.on('WORLD_SHOWN', () => (hovered = selected = false))
+    events.on('WORLD_SHOWN', () => (hovered = false))
+    events.on('UI_SELECT', ({ selected: next }) => (selected = next))
     events.on('UI_LABEL_OVER', ({ pointerType }) => (label = pointerType))
     events.on('UI_LABEL_OUT', () => (label = undefined))
     events.on('UI_LABEL_CLICK', () => (selected = !selected))
@@ -518,6 +774,10 @@ function createSelection(canvas: HTMLCanvasElement, hits: (x: number, y: number)
             return lit
         },
         update() {
+            if (selected !== lastSelected) {
+                lastSelected = selected
+                events.emit('WORLD_SELECTED', { selected })
+            }
             const next = hovered || selected || label === 'mouse'
             if (next === lit) return
             lit = next

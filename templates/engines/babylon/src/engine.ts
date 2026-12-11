@@ -1,4 +1,5 @@
 import { Canvas } from 'uno'
+import UIBabylon from 'uno/ui/UIBabylon'
 import type { AssetContainer } from '@babylonjs/core/assetContainer.js'
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera.js'
@@ -11,7 +12,7 @@ import type { Material } from '@babylonjs/core/Materials/material.js'
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color.js'
-import { Matrix, Vector2, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { Matrix, Quaternion, Vector2, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
@@ -29,17 +30,20 @@ import {
     OUTLINE_WIDTH,
     type Model,
     type UIOptions,
+    type WorldUI,
+    type WorldUIOptions,
 } from './shared'
 
 type World = Awaited<ReturnType<typeof createWorld>>
 type Models = ReturnType<typeof createModels>
 type Box = { min: Vector3; max: Vector3 }
 
-// A model in the scene: its name, its asset container, the animation it plays and the box around it.
+// A model in the scene: its name, its asset container, the name of the animation playing and the
+// box around it.
 type Loaded = {
     model: Model
     container: AssetContainer
-    animation: string
+    animation: string | undefined
     box: Box
 }
 
@@ -47,11 +51,16 @@ let world: World | undefined
 let models: Models | undefined
 
 // Initializes the WebGPU engine, scene, camera, controls, model loader and pointer selection,
-// returning the canvas, context and device that the UI draws with too.
+// returning the canvas, context, device and world-space UI factory that the UI draws with too.
 export async function init(): Promise<UIOptions> {
     world = await createWorld()
     models = createModels(world)
-    return { canvas: world.canvas, context: world.context, device: world.device }
+    return {
+        canvas: world.canvas,
+        context: world.context,
+        device: world.device,
+        createWorldUI: world.createWorldUI,
+    }
 }
 
 // Shows the first model and precompiles the outline shaders, which would otherwise pause the first
@@ -118,17 +127,15 @@ async function createWorld() {
     sun.intensity = 2
     createGrid(scene)
 
-    // Starts at (0, 1.5, 4) looking at (0, 0.75, 0), around the middle of the model on the floor.
-    const radius = Math.hypot(0.75, 4)
-    const camera = new ArcRotateCamera(
-        'camera',
-        Math.PI / 2,
-        Math.acos(0.75 / radius),
-        radius,
-        new Vector3(0, 0.75, 0),
-        scene,
-    )
-    camera.fov = Math.PI / 4
+    const BASE_FOV = Math.PI / 4
+    const MIN_ASPECT = 0.7
+    const BASE_HALF_TAN = Math.tan(BASE_FOV / 2)
+
+    // Hero 3/4 view: frames the character on the left and its world-space inspector on the right,
+    // turning around a point toward the side panel so that both frame cleanly.
+    const camera = new ArcRotateCamera('camera', 0, 0, 1, new Vector3(0.86, 0.68, -0.06), scene)
+    camera.setPosition(new Vector3(-2.85, 1.3, 3.94))
+    camera.fov = BASE_FOV
     camera.minZ = 0.1
     camera.maxZ = 100
     camera.lowerRadiusLimit = 0.5
@@ -147,6 +154,11 @@ async function createWorld() {
     // aspect ratio from the engine.
     function resize() {
         engine.resize()
+        const aspect = canvas.clientWidth / (canvas.clientHeight || 1)
+        // Keep horizontal framing constant on tall portrait screens (e.g. 19.5:9 / 20:9 phones) so
+        // the character and side panel never clip off the left/right edges.
+        camera.fov =
+            aspect < MIN_ASPECT ? 2 * Math.atan(BASE_HALF_TAN * (MIN_ASPECT / aspect)) : BASE_FOV
         camera.getProjectionMatrix(true)
         cameraMoved()
     }
@@ -154,6 +166,124 @@ async function createWorld() {
     window.addEventListener('resize', resize)
 
     const outline = createOutline(canvas, scene)
+    let worldPlane: WorldPlane | undefined
+
+    // Mounts a world-space UI plane beside the model, angled toward the hero 3/4 camera.
+    async function createWorldUI({
+        resources,
+        textureWidth,
+        textureHeight,
+        worldWidth,
+        worldHeight,
+    }: WorldUIOptions): Promise<WorldUI> {
+        const { ui, plane, material } = await UIBabylon.create({
+            scene,
+            resources,
+            texture_width: textureWidth,
+            texture_height: textureHeight,
+            world_width: worldWidth,
+            world_height: worldHeight,
+        })
+        // Unlit, with the colors of its texture as they are, and seen from both sides.
+        material.disableLighting = true
+        material.emissiveColor = Color3.White()
+        material.backFaceCulling = false
+        plane.isPickable = false
+        const home = {
+            position: new Vector3(1.8, worldHeight / 2, 0.09),
+            rotation: Quaternion.RotationYawPitchRoll(-0.95, 0, 0),
+        }
+        plane.position.copyFrom(home.position)
+        plane.rotationQuaternion = home.rotation.clone()
+        // Drawn after the outline hulls, in their rendering group, and transparent so after them.
+        plane.renderingGroupId = 1
+        plane.isVisible = false
+        const placed = { plane, width: worldWidth, height: worldHeight }
+        worldPlane = placed
+        return {
+            ui,
+            setVisible(visible: boolean) {
+                plane.isVisible = visible
+                // Opened again, it is back where it started, wherever it was dragged.
+                if (visible) {
+                    plane.position.copyFrom(home.position)
+                    plane.rotationQuaternion!.copyFrom(home.rotation)
+                }
+                // Detach the camera while hidden so picking skips the invisible panel.
+                ui.setCamera((visible ? camera : null) as unknown as ArcRotateCamera)
+            },
+            startDrag: (pointer, end) => dragPlane(placed, pointer, end),
+        }
+    }
+
+    // The ray under these client pixels, from the near plane, with its direction to the far plane:
+    // a point on it is origin + t * direction, from t = 0 at the near plane to 1 at the far one.
+    const viewProjection = new Matrix()
+    const inverse = new Matrix()
+    function rayAt(clientX: number, clientY: number, origin: Vector3, direction: Vector3) {
+        const rect = canvas.getBoundingClientRect()
+        const x = ((clientX - rect.left) / rect.width) * 2 - 1
+        const y = 1 - ((clientY - rect.top) / rect.height) * 2
+        camera.getViewMatrix().multiplyToRef(camera.getProjectionMatrix(), viewProjection)
+        viewProjection.invertToRef(inverse)
+        Vector3.TransformCoordinatesFromFloatsToRef(x, y, 0, inverse, origin)
+        Vector3.TransformCoordinatesFromFloatsToRef(x, y, 1, inverse, direction)
+        direction.subtractInPlace(origin)
+    }
+
+    // Moves the plane like a window: grabbed, it turns to face the camera, parallel to it, with the
+    // point grabbed still under the pointer, and follows the pointer on that plane; the camera stops
+    // turning until the pointer goes up.
+    const dragOrigin = new Vector3()
+    const dragDirection = new Vector3()
+    const dragNormal = new Vector3()
+    const dragOffset = new Vector3()
+    const dragPoint = new Vector3()
+    function dragPlane(
+        placed: WorldPlane,
+        { pointerId, clientX, clientY }: Pick<PointerEvent, 'pointerId' | 'clientX' | 'clientY'>,
+        onEnd: () => void,
+    ) {
+        const { plane } = placed
+        rayAt(clientX, clientY, dragOrigin, dragDirection)
+        const t = intersectPlane(dragOrigin, dragDirection, placed)
+        if (t === undefined) return false
+        const grab = dragOrigin.add(dragDirection.scale(t))
+        const local = Vector3.TransformCoordinates(
+            grab,
+            Matrix.Invert(plane.computeWorldMatrix(true)),
+        )
+        Matrix.Invert(camera.getViewMatrix()).decompose(undefined, plane.rotationQuaternion!)
+        // Where the point grabbed went, turning: the plane moves back by as much.
+        const turned = Vector3.TransformCoordinates(local, plane.computeWorldMatrix(true))
+        plane.position.addInPlace(grab).subtractInPlace(turned)
+        camera.getDirectionToRef(Vector3.Forward(true), dragNormal)
+        plane.position.subtractToRef(grab, dragOffset)
+        const along = Vector3.Dot(grab, dragNormal)
+        camera.detachControl()
+        const move = (event: PointerEvent) => {
+            if (event.pointerId !== pointerId) return
+            rayAt(event.clientX, event.clientY, dragOrigin, dragDirection)
+            const facing = Vector3.Dot(dragDirection, dragNormal)
+            if (Math.abs(facing) < 1e-7) return
+            const s = (along - Vector3.Dot(dragOrigin, dragNormal)) / facing
+            if (s < 0) return
+            dragOrigin.addToRef(dragDirection.scaleToRef(s, dragPoint), dragPoint)
+            dragPoint.addToRef(dragOffset, plane.position)
+        }
+        const end = (event: PointerEvent) => {
+            if (event.pointerId !== pointerId) return
+            camera.attachControl(canvas, true)
+            canvas.removeEventListener('pointermove', move)
+            canvas.removeEventListener('pointerup', end)
+            canvas.removeEventListener('pointercancel', end)
+            onEnd()
+        }
+        canvas.addEventListener('pointermove', move)
+        canvas.addEventListener('pointerup', end)
+        canvas.addEventListener('pointercancel', end)
+        return true
+    }
 
     // Renders the frame, with an outline around this container, if any, ends the frame so that
     // the UI draws over the submitted scene, and notifies listeners if the camera moved.
@@ -175,6 +305,11 @@ async function createWorld() {
         engine,
         scene,
         camera,
+        get worldPlane() {
+            return worldPlane
+        },
+        createWorldUI,
+        rayAt,
         // Calls the listener when the camera moves.
         onCameraMove(listener: () => void) {
             cameraListeners.add(listener)
@@ -265,31 +400,51 @@ function place(model: AbstractMesh): Box {
     return model.getHierarchyBoundingVectors(true)
 }
 
-// Whether a ray from origin along dir hits an axis-aligned box.
-function intersectsBox(origin: Vector3, dir: Vector3, { min, max }: Box) {
+// The UI plane in the scene, with its size.
+type WorldPlane = { plane: Mesh; width: number; height: number }
+
+// Where a ray from origin along dir hits the UI plane, as the t of origin + t * dir, from 0 to 1, or
+// undefined when it misses it.
+function intersectPlane(origin: Vector3, dir: Vector3, { plane, width, height }: WorldPlane) {
+    const inverse = Matrix.Invert(plane.computeWorldMatrix(true))
+    const o = Vector3.TransformCoordinates(origin, inverse)
+    const d = Vector3.TransformNormal(dir, inverse)
+    if (Math.abs(d.z) < 1e-7) return undefined
+    const t = -o.z / d.z
+    if (t < 0 || t > 1) return undefined
+    if (Math.abs(o.x + d.x * t) > width / 2 || Math.abs(o.y + d.y * t) > height / 2)
+        return undefined
+    return t
+}
+
+// Where a ray from origin along dir hits an axis-aligned box, as the t of origin + t * dir, from 0
+// to 1, or undefined when it misses it.
+function intersectBox(origin: Vector3, dir: Vector3, { min, max }: Box) {
     let tmin = 0
     let tmax = 1
     for (const axis of ['x', 'y', 'z'] as const) {
         const d = dir[axis]
         const o = origin[axis]
         if (Math.abs(d) < 1e-7) {
-            if (o < min[axis] || o > max[axis]) return false
+            if (o < min[axis] || o > max[axis]) return undefined
         } else {
             let t1 = (min[axis] - o) / d
             let t2 = (max[axis] - o) / d
             if (t1 > t2) [t1, t2] = [t2, t1]
             if (t1 > tmin) tmin = t1
             if (t2 < tmax) tmax = t2
-            if (tmin > tmax) return false
+            if (tmin > tmax) return undefined
         }
     }
-    return true
+    return tmin
 }
 
 // The model shown and what happens to it: it is shown when the UI emits UI_SHOW, then it emits
-// WORLD_SHOWN, or WORLD_SHOW_FAILED when it could not be loaded; its animation stops with UI_PAUSE
-// and plays again with UI_PLAY; and createSelection lights it up.
-function createModels({ canvas, engine, scene, camera, onCameraMove }: World) {
+// WORLD_SHOWN, or WORLD_SHOW_FAILED when it could not be loaded; UI_ANIMATE switches its animation,
+// UI_SPEED scales its playback speed, UI_PAUSE stops it and UI_PLAY plays it again; and
+// createSelection lights it up and opens its world-space inspector panel.
+function createModels(world: World) {
+    const { canvas, engine, scene, camera, onCameraMove, rayAt } = world
     // The engine downloads with XMLHttpRequest, so the GLB arrives through fetch as data.
     async function loadGlb(url: string) {
         const response = await fetch(url)
@@ -309,10 +464,19 @@ function createModels({ canvas, engine, scene, camera, onCameraMove }: World) {
         container.animationGroups.forEach((group) => group.stop())
         const box = place(root)
         container.removeAllFromScene()
-        return { model, container, animation, box }
+        const groups = container.animationGroups
+        const initial = groups.find((group) => group.name === animation) ?? groups[0]
+        return { model, container, animation: initial?.name, box }
     })
 
     let shown: Loaded | undefined
+    let paused = false
+    let speed = 1
+
+    // The animations play with the time of the scene, which stops while paused.
+    function retime() {
+        scene.animationTimeScale = paused ? 0 : speed
+    }
 
     // Shows a model in place of the one shown, loading it the first time. It rejects when the model
     // could not be loaded, so that it can be tried again.
@@ -327,8 +491,24 @@ function createModels({ canvas, engine, scene, camera, onCameraMove }: World) {
         )
         shown = next
         console.log(`[babylon] rendering the ${model}`)
-        events.emit('WORLD_SHOWN', { model })
+        events.emit('WORLD_SHOWN', {
+            model,
+            animations: next.container.animationGroups.map((group) => group.name),
+            animation: next.animation,
+        })
         moveLabel()
+    }
+
+    // Switches the model shown to another of its animations.
+    function animate(animation: string) {
+        if (!shown || shown.animation === animation) return
+        const group = shown.container.animationGroups.find((group) => group.name === animation)
+        if (!group) return
+        shown.container.animationGroups.forEach((other) => other !== group && other.stop())
+        // From its first frame, which shows at once, also while paused.
+        group.start(true)
+        group.goToFrame(group.from)
+        shown.animation = group.name
     }
 
     // Where the top of the model is on the screen, for the label of the UI over it. It changes
@@ -366,28 +546,29 @@ function createModels({ canvas, engine, scene, camera, onCameraMove }: World) {
     events.on('UI_SHOW', ({ model }) => {
         show(model).catch((error) => events.emit('WORLD_SHOW_FAILED', { model, error }))
     })
-    // The animations play with the time of the scene, which stops while paused.
-    events.on('UI_PAUSE', () => (scene.animationTimeScale = 0))
-    events.on('UI_PLAY', () => (scene.animationTimeScale = 1))
+    events.on('UI_ANIMATE', ({ animation }) => animate(animation))
+    events.on('UI_SPEED', ({ speed: next }) => ((speed = next), retime()))
+    events.on('UI_PAUSE', () => ((paused = true), retime()))
+    events.on('UI_PLAY', () => ((paused = false), retime()))
 
     // Whether the pointer at these CSS pixels of the canvas is on the box around the model. Not on
     // its triangles: those of a skinned mesh are posed on the CPU one by one, which takes a long
     // while without a JIT, as with Hermes on iOS.
-    const vp = new Matrix()
-    const invVP = new Matrix()
-    const near = new Vector3()
-    const far = new Vector3()
+    const origin = new Vector3()
     const dir = new Vector3()
     const selection = createSelection(canvas, (x, y) => {
         if (!shown || !canvas.clientWidth || !canvas.clientHeight) return false
-        camera.getViewMatrix().multiplyToRef(camera.getProjectionMatrix(), vp)
-        vp.invertToRef(invVP)
-        const ndcX = (x / canvas.clientWidth) * 2 - 1
-        const ndcY = 1 - (y / canvas.clientHeight) * 2
-        Vector3.TransformCoordinatesFromFloatsToRef(ndcX, ndcY, 0, invVP, near)
-        Vector3.TransformCoordinatesFromFloatsToRef(ndcX, ndcY, 1, invVP, far)
-        far.subtractToRef(near, dir)
-        return intersectsBox(near, dir, shown.box)
+        const rect = canvas.getBoundingClientRect()
+        rayAt(rect.left + x, rect.top + y, origin, dir)
+        const boxHit = intersectBox(origin, dir, shown.box)
+        if (boxHit === undefined) return false
+        // Only block the model when the open world-space panel sits in front of it.
+        const placed = world.worldPlane
+        if (placed?.plane.isVisible) {
+            const planeHit = intersectPlane(origin, dir, placed)
+            if (planeHit !== undefined && planeHit < boxHit) return false
+        }
+        return true
     })
 
     return {
@@ -399,7 +580,7 @@ function createModels({ canvas, engine, scene, camera, onCameraMove }: World) {
             return selection.lit
         },
         show,
-        // WORLD_LIT tells when the model lights up or is no longer lit.
+        // WORLD_LIT / WORLD_SELECTED tell when the model lights up or changes selection.
         update() {
             selection.update()
         },
@@ -407,18 +588,19 @@ function createModels({ canvas, engine, scene, camera, onCameraMove }: World) {
 }
 
 // Whether the model is lit: while the mouse is over it or its label, and once a click or a tap on
-// either selects it, until another one. A finger has no hover, and a drag that turns the camera is
-// not a click. Another model shown starts unlit. hits tells whether the pointer at these CSS pixels
-// of the canvas is on the model; update() emits WORLD_LIT when it lights up or is no longer lit,
-// once a frame at most.
+// either selects it, until another one or UI_SELECT. A finger has no hover, and a drag that turns
+// the camera is not a click. hits tells whether the pointer at these CSS pixels of the canvas is
+// on the model; update() emits WORLD_LIT and WORLD_SELECTED when they change, once a frame at most.
 function createSelection(canvas: HTMLCanvasElement, hits: (x: number, y: number) => boolean) {
     let hovered = false
-    let selected = false
+    let selected = true
     // The type of the pointer over the label of the model, if any.
     let label: string | undefined
     let lit = false
+    let lastSelected = false
 
-    events.on('WORLD_SHOWN', () => (hovered = selected = false))
+    events.on('WORLD_SHOWN', () => (hovered = false))
+    events.on('UI_SELECT', ({ selected: next }) => (selected = next))
     events.on('UI_LABEL_OVER', ({ pointerType }) => (label = pointerType))
     events.on('UI_LABEL_OUT', () => (label = undefined))
     events.on('UI_LABEL_CLICK', () => (selected = !selected))
@@ -452,6 +634,10 @@ function createSelection(canvas: HTMLCanvasElement, hits: (x: number, y: number)
             return lit
         },
         update() {
+            if (selected !== lastSelected) {
+                lastSelected = selected
+                events.emit('WORLD_SELECTED', { selected })
+            }
             const next = hovered || selected || label === 'mouse'
             if (next === lit) return
             lit = next
