@@ -1,4 +1,5 @@
 import { Canvas } from 'uno'
+import UIThree from 'uno/ui/UIThree'
 import * as THREE from 'three/webgpu'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -22,16 +23,22 @@ import {
     OUTLINE_WIDTH,
     type Model,
     type UIOptions,
+    type WorldUI,
+    type WorldUIOptions,
 } from './shared'
 
 type World = Awaited<ReturnType<typeof createWorld>>
 type Models = ReturnType<typeof createModels>
 
-// A model in the scene: its name, its object, the mixer of its animation and the box around it.
+// A model in the scene: its name, its object, the mixer and clips of its animations, the action
+// and name of the one playing, and the box around it.
 type Loaded = {
     model: Model
     scene: THREE.Object3D
     mixer: THREE.AnimationMixer
+    clips: THREE.AnimationClip[]
+    action: THREE.AnimationAction | undefined
+    animation: string | undefined
     box: THREE.Box3
 }
 
@@ -39,11 +46,16 @@ let world: World | undefined
 let models: Models | undefined
 
 // Initializes the WebGPU renderer, scene, camera, controls, model loader and pointer selection,
-// returning the canvas, context and device that the UI draws with too.
+// returning the canvas, context, device and world-space UI factory that the UI draws with too.
 export async function init(): Promise<UIOptions> {
     world = await createWorld()
     models = createModels(world)
-    return { canvas: world.canvas, context: world.context, device: world.device }
+    return {
+        canvas: world.canvas,
+        context: world.context,
+        device: world.device,
+        createWorldUI: world.createWorldUI,
+    }
 }
 
 // Shows the first model and precompiles the outline shaders, which would otherwise pause the first
@@ -84,8 +96,13 @@ async function createWorld() {
     // The floor under the model, a grid of 10 by 10 with a line every 0.5.
     scene.add(new THREE.GridHelper(10, 20, 0x5a6273, 0x363c48))
 
-    const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100)
-    camera.position.set(0, 1.5, 4)
+    const BASE_FOV = 45
+    const MIN_ASPECT = 0.7
+    const BASE_HALF_TAN = Math.tan(THREE.MathUtils.degToRad(BASE_FOV / 2))
+
+    const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, 100)
+    // Hero 3/4 view: frames the character on the left and its world-space inspector on the right.
+    camera.position.set(-2.85, 1.3, 3.94)
 
     // What listens to the camera, told when it moves, while dragged or slowing down after, and when
     // the canvas resizes.
@@ -97,7 +114,14 @@ async function createWorld() {
     function resize() {
         renderer.setPixelRatio(devicePixelRatio)
         renderer.setSize(canvas.clientWidth, canvas.clientHeight, false)
-        camera.aspect = canvas.clientWidth / canvas.clientHeight
+        const aspect = canvas.clientWidth / canvas.clientHeight
+        camera.aspect = aspect
+        // Keep horizontal framing constant on tall portrait screens (e.g. 19.5:9 / 20:9 phones) so
+        // the character and side panel never clip off the left/right edges.
+        camera.fov =
+            aspect < MIN_ASPECT
+                ? THREE.MathUtils.radToDeg(2 * Math.atan(BASE_HALF_TAN * (MIN_ASPECT / aspect)))
+                : BASE_FOV
         camera.updateProjectionMatrix()
         cameraMoved()
     }
@@ -108,10 +132,51 @@ async function createWorld() {
     // slows down after letting go.
     const controls = new OrbitControls(camera, canvas)
     controls.enableDamping = true
-    // Around the middle of the model, which stands on the floor.
-    controls.target.set(0, 0.75, 0)
+    // Centered toward the side panel so the character sits closer to the left and both frame cleanly.
+    controls.target.set(0.86, 0.68, -0.06)
+    controls.update()
 
     const outline = createOutline(canvas)
+    let worldPlane: THREE.Mesh | undefined
+
+    // Mounts a world-space UI plane beside the model, angled toward the hero 3/4 camera.
+    async function createWorldUI({
+        resources,
+        textureWidth,
+        textureHeight,
+        worldWidth,
+        worldHeight,
+    }: WorldUIOptions): Promise<WorldUI> {
+        const { ui, plane } = await UIThree.create({
+            resources,
+            texture_width: textureWidth,
+            texture_height: textureHeight,
+            world_width: worldWidth,
+            world_height: worldHeight,
+            createMaterial: () => new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide }),
+        })
+        plane.position.set(1.8, worldHeight / 2, 0.09)
+        plane.rotation.y = -0.95
+        plane.renderOrder = 2
+        plane.visible = false
+        scene.add(plane)
+        worldPlane = plane
+        return {
+            get root() {
+                return ui.root
+            },
+            create: () => ui.create(),
+            setViewport: (width, height) => ui.setViewport(width, height),
+            setDevicePixelRatio: (ratio) => ui.setDevicePixelRatio(ratio),
+            update: () => ui.update(),
+            draw: () => ui.draw(),
+            setVisible(visible: boolean) {
+                plane.visible = visible
+                // Detach the camera while hidden so raycasts skip the invisible panel.
+                ui.setCamera((visible ? camera : null) as unknown as THREE.Camera)
+            },
+        }
+    }
 
     return {
         canvas,
@@ -119,6 +184,10 @@ async function createWorld() {
         device,
         scene,
         camera,
+        get worldPlane() {
+            return worldPlane
+        },
+        createWorldUI,
         // Calls the listener when the camera moves.
         onCameraMove(listener: () => void) {
             cameraListeners.add(listener)
@@ -154,9 +223,11 @@ function place(model: THREE.Object3D) {
 }
 
 // The model shown and what happens to it: it is shown when the UI emits UI_SHOW, then it emits
-// WORLD_SHOWN, or WORLD_SHOW_FAILED when it could not be loaded; its animation stops with UI_PAUSE
-// and plays again with UI_PLAY; and createSelection lights it up.
-function createModels({ canvas, scene, camera, onCameraMove }: World) {
+// WORLD_SHOWN, or WORLD_SHOW_FAILED when it could not be loaded; UI_ANIMATE switches its animation,
+// UI_SPEED scales its playback speed, UI_PAUSE stops it and UI_PLAY plays it again; and
+// createSelection lights it up and opens its world-space inspector panel.
+function createModels(world: World) {
+    const { canvas, scene, camera, onCameraMove } = world
     const loader = new GLTFLoader()
 
     // Each model is loaded once, and again only when it failed.
@@ -165,13 +236,16 @@ function createModels({ canvas, scene, camera, onCameraMove }: World) {
         const gltf = await loader.loadAsync(url)
         const box = place(gltf.scene)
         const mixer = new THREE.AnimationMixer(gltf.scene)
-        const clip = gltf.animations.find((clip) => clip.name === animation)
-        if (clip) mixer.clipAction(clip).play()
-        return { model, scene: gltf.scene, mixer, box }
+        const clips: THREE.AnimationClip[] = gltf.animations
+        const initial = clips.find((clip) => clip.name === animation) ?? clips[0]
+        const action = initial ? mixer.clipAction(initial) : undefined
+        action?.play()
+        return { model, scene: gltf.scene, mixer, clips, action, animation: initial?.name, box }
     })
 
     let shown: Loaded | undefined
     let paused = false
+    let speed = 1
 
     // Shows a model in place of the one shown, loading it the first time. It rejects when the model
     // could not be loaded, so that it can be tried again.
@@ -180,9 +254,29 @@ function createModels({ canvas, scene, camera, onCameraMove }: World) {
         if (shown) scene.remove(shown.scene)
         scene.add(next.scene)
         shown = next
+        // Apply the active animation pose at once, also while paused.
+        shown.mixer.update(0)
         console.log(`[three] rendering the ${model}`)
-        events.emit('WORLD_SHOWN', { model })
+        events.emit('WORLD_SHOWN', {
+            model,
+            animations: shown.clips.map((clip) => clip.name),
+            animation: shown.animation,
+        })
         moveLabel()
+    }
+
+    // Switches the model shown to another of its animations.
+    function animate(animation: string) {
+        if (!shown || shown.animation === animation) return
+        const clip = shown.clips.find((clip) => clip.name === animation)
+        if (!clip) return
+        shown.action?.stop()
+        const next = shown.mixer.clipAction(clip)
+        next.reset().play()
+        shown.action = next
+        shown.animation = clip.name
+        // Apply the first frame of the new animation at once, also while paused.
+        shown.mixer.update(0)
     }
 
     // Where the top of the model is on the screen, for the label of the UI over it. It changes
@@ -208,6 +302,8 @@ function createModels({ canvas, scene, camera, onCameraMove }: World) {
     events.on('UI_SHOW', ({ model }) => {
         show(model).catch((error) => events.emit('WORLD_SHOW_FAILED', { model, error }))
     })
+    events.on('UI_ANIMATE', ({ animation }) => animate(animation))
+    events.on('UI_SPEED', ({ speed: next }) => (speed = next))
     events.on('UI_PAUSE', () => (paused = true))
     events.on('UI_PLAY', () => (paused = false))
 
@@ -216,11 +312,22 @@ function createModels({ canvas, scene, camera, onCameraMove }: World) {
     // while without a JIT, as with Hermes on iOS.
     const raycaster = new THREE.Raycaster()
     const pointer = new THREE.Vector2()
+    const hitPoint = new THREE.Vector3()
     const selection = createSelection(canvas, (x, y) => {
         if (!shown) return false
         pointer.set((x / canvas.clientWidth) * 2 - 1, 1 - (y / canvas.clientHeight) * 2)
         raycaster.setFromCamera(pointer, camera)
-        return raycaster.ray.intersectsBox(shown.box)
+        const boxHit = raycaster.ray.intersectBox(shown.box, hitPoint)
+        if (!boxHit) return false
+        // Only block the model when the open world-space panel sits in front of it.
+        const plane = world.worldPlane
+        if (plane?.visible) {
+            const planeHit = raycaster.intersectObject(plane)[0]
+            if (planeHit && planeHit.distance < raycaster.ray.origin.distanceTo(boxHit)) {
+                return false
+            }
+        }
+        return true
     })
 
     return {
@@ -232,28 +339,29 @@ function createModels({ canvas, scene, camera, onCameraMove }: World) {
             return selection.lit
         },
         show,
-        // The animation of the model goes on, unless paused, and WORLD_LIT tells when the model
-        // lights up or is no longer lit.
+        // The animation of the model goes on, unless paused, and WORLD_LIT / WORLD_SELECTED tell
+        // when the model lights up or changes selection.
         update(delta: number) {
-            if (shown && !paused) shown.mixer.update(delta)
+            if (shown && !paused) shown.mixer.update(delta * speed)
             selection.update()
         },
     }
 }
 
 // Whether the model is lit: while the mouse is over it or its label, and once a click or a tap on
-// either selects it, until another one. A finger has no hover, and a drag that turns the camera is
-// not a click. Another model shown starts unlit. hits tells whether the pointer at these CSS pixels
-// of the canvas is on the model; update() emits WORLD_LIT when it lights up or is no longer lit,
-// once a frame at most.
+// either selects it, until another one or UI_SELECT. A finger has no hover, and a drag that turns
+// the camera is not a click. hits tells whether the pointer at these CSS pixels of the canvas is
+// on the model; update() emits WORLD_LIT and WORLD_SELECTED when they change, once a frame at most.
 function createSelection(canvas: HTMLCanvasElement, hits: (x: number, y: number) => boolean) {
     let hovered = false
-    let selected = false
+    let selected = true
     // The type of the pointer over the label of the model, if any.
     let label: string | undefined
     let lit = false
+    let lastSelected = false
 
-    events.on('WORLD_SHOWN', () => (hovered = selected = false))
+    events.on('WORLD_SHOWN', () => (hovered = false))
+    events.on('UI_SELECT', ({ selected: next }) => (selected = next))
     events.on('UI_LABEL_OVER', ({ pointerType }) => (label = pointerType))
     events.on('UI_LABEL_OUT', () => (label = undefined))
     events.on('UI_LABEL_CLICK', () => (selected = !selected))
@@ -287,6 +395,10 @@ function createSelection(canvas: HTMLCanvasElement, hits: (x: number, y: number)
             return lit
         },
         update() {
+            if (selected !== lastSelected) {
+                lastSelected = selected
+                events.emit('WORLD_SELECTED', { selected })
+            }
             const next = hovered || selected || label === 'mouse'
             if (next === lit) return
             lit = next

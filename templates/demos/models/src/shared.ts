@@ -1,3 +1,4 @@
+import type { ResourcesUI, UI } from 'uno/ui'
 import { EventEmitter } from 'uno/ui/events'
 
 // The fox from assets, or Michelle from the network, one at a time.
@@ -31,13 +32,16 @@ export const OUTLINE_WIDTH = 2
 export const CLICK_DISTANCE = 5
 // The height of the buttons, and the width of the square one.
 export const BUTTON_SIZE = '56px'
-// The look of the buttons: black at 80% at rest, and opaque with a lit border with the pointer over
-// them or pressed, like the outline of a model. The border is drawn over the background, so at rest
-// it is clear: the background under it is already black at 80%, and a black one over it would be
-// darker.
+// The animation playback speeds offered in the world-space inspector panel.
+export const ANIMATION_SPEEDS = [0.5, 1, 2] as const
+// The look of the buttons: black at 80% at rest, opaque with a lit border with the pointer over
+// them or pressed, like the outline of a model, and solid white with black text while active, like
+// the lit label. The border is drawn over the background, so at rest it is clear: the background
+// under it is already black at 80%, and a black one over it would be darker.
 export const BUTTON_LOOKS = {
-    rest: { background: '#000000CC', border: '2px solid #00000000' },
-    lit: { background: '#000000', border: `2px solid ${LIT}` },
+    rest: { background: '#000000CC', border: '2px solid #00000000', color: '#FFFFFF' },
+    lit: { background: '#000000', border: `2px solid ${LIT}`, color: '#FFFFFF' },
+    active: { background: LIT, border: `2px solid ${LIT}`, color: '#000000' },
 }
 // The label over the model: padding, arrow size and resting opacity.
 export const LABEL_PADDING_X = 12
@@ -47,21 +51,45 @@ export const LABEL_ARROW = 10
 export const LABEL_DIAGONAL = LABEL_ARROW * Math.SQRT2
 export const LABEL_OPACITY = 0.8
 
+// A world-space UI surface mounted in the engine's 3D scene, sharing the same node API as UI.
+export type WorldUI = Pick<
+    UI,
+    'root' | 'create' | 'setViewport' | 'setDevicePixelRatio' | 'update' | 'draw'
+> & {
+    setVisible(visible: boolean): void
+}
+
+export type WorldUIOptions = {
+    resources: ResourcesUI
+    textureWidth: number
+    textureHeight: number
+    worldWidth: number
+    worldHeight: number
+}
+
 // What src/main.ts gives to src/ui.ts, the same whichever engine and UI the game has.
 export type UIOptions = {
     canvas: HTMLCanvasElement
     // The UI draws with the context and the device of the engine.
     context: GPUCanvasContext
     device: GPUDevice
+    // Optional factory provided by an engine that mounts a world-space UI plane in its 3D scene.
+    createWorldUI?: (options: WorldUIOptions) => Promise<WorldUI>
 }
 
 // The events that the UI emits and the world listens to, with their payload.
 export type UIEvents = {
     // Show a model in place of the one shown, loading it the first time.
     UI_SHOW: { model: Model }
+    // Play this animation of the model shown.
+    UI_ANIMATE: { animation: string }
+    // Change the playback speed multiplier of the animation (for the model shown and the next).
+    UI_SPEED: { speed: number }
     // Stop the animation of the model, or play it again; that of the model shown next too.
     UI_PAUSE: undefined
     UI_PLAY: undefined
+    // Select or deselect the model shown, opening or closing its world-space inspector panel.
+    UI_SELECT: { selected: boolean }
     // The pointer went over the label of the model, of this type, mouse, touch or pen, or out of
     // it, and it clicked it.
     UI_LABEL_OVER: { pointerType: string }
@@ -71,12 +99,14 @@ export type UIEvents = {
 
 // The events that the world emits and the UI listens to, with their payload.
 export type WorldEvents = {
-    // The model is in the scene.
-    WORLD_SHOWN: { model: Model }
+    // The model is in the scene, with the animations it has and the one playing, if any.
+    WORLD_SHOWN: { model: Model; animations?: string[]; animation?: string }
     // The model could not be loaded, and the next UI_SHOW tries again.
     WORLD_SHOW_FAILED: { model: Model; error: unknown }
     // The model lit up, with the pointer over it or its label, or selected, or it is no longer lit.
     WORLD_LIT: { lit: boolean }
+    // The model was selected by a click or tap on it or its label, or deselected.
+    WORLD_SELECTED: { selected: boolean }
     // The label of the model moved on the screen, when the camera moved, the canvas resized or
     // another model is shown: top is the top of the model, where the point of the label goes, in
     // CSS pixels from the top left corner, or undefined while it is out of the view.
