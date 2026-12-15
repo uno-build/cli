@@ -76,6 +76,14 @@ android {
         }
     }
 
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
+
     buildFeatures {
         buildConfig = true
         // The CMake of the C++ of the app finds the runtime in the AAR with find_package(uno CONFIG).
