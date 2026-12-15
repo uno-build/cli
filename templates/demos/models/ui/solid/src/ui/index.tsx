@@ -12,7 +12,7 @@ import { createWorldPanel } from './world'
 //   which the world tells by events, and the frames per second at the top right;
 // - screen.tsx: over it, a Fox / Michelle model toggle at the bottom laid out with Yoga and Solid;
 // - world.tsx: in 3D world space beside the model (when the engine supports it), an inspector panel
-//   that opens when the model is selected, with an animation stepper, speed buttons, pause/play,
+//   that opens when the model is selected, with an animation stepper, speed input, pause/play,
 //   and close.
 let hud: Hud | undefined
 let ui: UI | undefined

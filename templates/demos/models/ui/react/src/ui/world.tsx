@@ -1,16 +1,18 @@
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { VirtualKeyboard } from 'uno'
 import type { ResourcesUI } from 'uno/ui'
 import { CORE_EVENT } from 'uno/ui/events'
 import {
     Image,
+    Input,
     registerRootComponent,
     Text,
     View,
+    type InputHandle,
     type NodeHandle,
     type StyleProps,
 } from 'uno/ui/react'
 import {
-    ANIMATION_SPEEDS,
     BUTTON_LOOKS,
     events,
     LIT,
@@ -46,7 +48,7 @@ const CLOSE_LOOKS = {
 }
 
 // The inspector panel in 3D world space beside the model, which the engine mounts on a plane in its
-// scene: it opens when the model is selected, with an animation stepper, speed buttons, pause/play,
+// scene: it opens when the model is selected, with an animation stepper, speed input, pause/play,
 // and close, and it is dragged by its title bar.
 export async function createWorldPanel(
     createWorldUI: NonNullable<UIOptions['createWorldUI']>,
@@ -163,24 +165,7 @@ function Panel({ world, store }: { world: WorldUI; store: Store }) {
             </Section>
 
             <Section heading="SPEED">
-                <View style={{ width: '100%', gap: '8px' }}>
-                    {ANIMATION_SPEEDS.map((value) => (
-                        <Button
-                            key={value}
-                            height="38px"
-                            radius="9px"
-                            active={speed === value}
-                            style={{ flexGrow: '1', flexBasis: '0px' }}
-                            onClick={() => store.setSpeed(value)}
-                        >
-                            {(look) => (
-                                <Label size="16px" color={look.color}>
-                                    {`${value}x`}
-                                </Label>
-                            )}
-                        </Button>
-                    ))}
-                </View>
+                <SpeedInput speed={speed} onChange={store.setSpeed} />
             </Section>
 
             {/* Full-width pause / play button. */}
@@ -206,6 +191,110 @@ function Panel({ world, store }: { world: WorldUI; store: Store }) {
                 )}
             </Button>
         </View>
+    )
+}
+
+function parseSpeed(value: string) {
+    const trimmed = value.trim().replace(',', '.')
+    if (!trimmed) return undefined
+    const parsed = Number(trimmed)
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined
+}
+
+// Editable playback speed field backed by VirtualKeyboard so typing works across web and native.
+function SpeedInput({ speed, onChange }: { speed: number; onChange: (speed: number) => void }) {
+    const input = useRef<InputHandle>(null)
+    const editing = useRef(false)
+    const draftRef = useRef(String(speed))
+    const [draft, setDraft] = useState(() => String(speed))
+    const [focused, setFocused] = useState(false)
+    const [over, setOver] = useState(false)
+    const [selection, setSelection] = useState<readonly [number, number] | undefined>()
+
+    useEffect(() => {
+        return () => {
+            if (!editing.current) return
+            editing.current = false
+            VirtualKeyboard.close()
+        }
+    }, [])
+
+    function commit(value: string) {
+        const parsed = parseSpeed(value)
+        if (parsed !== undefined) onChange(parsed)
+    }
+
+    function handleFocus() {
+        const initial = String(speed)
+        draftRef.current = initial
+        setDraft(initial)
+        setSelection(undefined)
+        setFocused(true)
+        editing.current = true
+        VirtualKeyboard.open({
+            appearance: 'dark',
+            input_value: initial,
+            input_placeholder: '1',
+            keyboard_mode: 'decimal',
+            keyboard_enter_key_hint: 'done',
+            onInputChange(next) {
+                draftRef.current = next
+                setDraft(next)
+                const parsed = parseSpeed(next)
+                if (parsed !== undefined) onChange(parsed)
+            },
+            onInputSelectionChange({ start, end }) {
+                setSelection([start, end])
+            },
+            onInputSubmit(submitted) {
+                editing.current = false
+                commit(submitted)
+                input.current?.blur()
+            },
+            onInputBlur(blurred) {
+                editing.current = false
+                commit(blurred)
+                input.current?.blur()
+            },
+        })
+    }
+
+    function handleBlur() {
+        setFocused(false)
+        setSelection(undefined)
+        if (!editing.current) return
+        editing.current = false
+        commit(draftRef.current)
+        VirtualKeyboard.close()
+    }
+
+    const look = BUTTON_LOOKS[focused || over ? 'lit' : 'rest']
+
+    return (
+        <Input
+            ref={input}
+            value={focused ? draft : String(speed)}
+            placeholder="1"
+            placeholderTextColor="#FFFFFF66"
+            selection={selection}
+            selectionColor="#FFFFFF44"
+            style={{
+                width: '100%',
+                height: '38px',
+                padding: '0px 12px',
+                borderRadius: '9px',
+                backgroundColor: look.background,
+                border: look.border,
+                fontFamily: 'ChangaOne',
+                fontSize: '16px',
+                color: look.color,
+            }}
+            onFocus={handleFocus}
+            onBlur={handleBlur}
+            onPointerOver={() => setOver(true)}
+            onPointerOut={() => setOver(false)}
+            onPointerCancel={() => setOver(false)}
+        />
     )
 }
 

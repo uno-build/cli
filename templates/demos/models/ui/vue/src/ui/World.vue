@@ -32,13 +32,14 @@ export async function createWorldPlane(
 </script>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
-import { Text, View, type NodeHandle } from 'uno/ui/vue'
-import { ANIMATION_SPEEDS, BUTTON_LOOKS, events, LIT, MODELS, type WorldUI } from '../shared'
+import { onUnmounted, ref, watch } from 'vue'
+import { VirtualKeyboard } from 'uno'
+import { Input, Text, View, type InputHandle, type NodeHandle } from 'uno/ui/vue'
+import { BUTTON_LOOKS, events, LIT, MODELS, type WorldUI } from '../shared'
 import type { Store } from './index'
 
 // The inspector panel on that plane: it opens when the model is selected, with an animation
-// stepper, speed buttons, pause/play, and close, and it is dragged by its title bar.
+// stepper, speed input, pause/play, and close, and it is dragged by its title bar.
 const { world, store } = defineProps<{ world: WorldUI; store: Store }>()
 const state = store.state
 
@@ -60,16 +61,94 @@ const over = ref<string | null>(null)
 const pressed = ref<string | null>(null)
 const dragged = ref(false)
 const header = ref<NodeHandle | null>(null)
+const speedInput = ref<InputHandle | null>(null)
+const speedDraft = ref(String(state.speed))
+const speedFocused = ref(false)
+const speedSelection = ref<readonly [number, number] | undefined>()
+let editingSpeed = false
 
-// Opens when the model is selected, and closes with no button lit.
+function parseSpeed(value: string) {
+    const trimmed = value.trim().replace(',', '.')
+    if (!trimmed) return undefined
+    const parsed = Number(trimmed)
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined
+}
+
+function commitSpeed(value: string) {
+    const parsed = parseSpeed(value)
+    if (parsed !== undefined) store.setSpeed(parsed)
+}
+
+function closeSpeedKeyboard() {
+    if (!editingSpeed) return
+    editingSpeed = false
+    VirtualKeyboard.close()
+}
+
+// Opens when the model is selected, and closes with no button lit or keyboard open.
 watch(
     () => state.selected,
     (selected) => {
-        if (!selected) over.value = pressed.value = null
+        if (!selected) {
+            over.value = pressed.value = null
+            speedFocused.value = false
+            speedSelection.value = undefined
+            closeSpeedKeyboard()
+        }
         world.setVisible(selected)
     },
     { immediate: true },
 )
+
+onUnmounted(closeSpeedKeyboard)
+
+function handleSpeedFocus() {
+    const initial = String(state.speed)
+    speedDraft.value = initial
+    speedSelection.value = undefined
+    speedFocused.value = true
+    editingSpeed = true
+    VirtualKeyboard.open({
+        appearance: 'dark',
+        input_value: initial,
+        input_placeholder: '1',
+        keyboard_mode: 'decimal',
+        keyboard_enter_key_hint: 'done',
+        onInputChange(next) {
+            speedDraft.value = next
+            const parsed = parseSpeed(next)
+            if (parsed !== undefined) store.setSpeed(parsed)
+        },
+        onInputSelectionChange({ start, end }) {
+            speedSelection.value = [start, end]
+        },
+        onInputSubmit(submitted) {
+            editingSpeed = false
+            commitSpeed(submitted)
+            speedInput.value?.blur()
+        },
+        onInputBlur(blurred) {
+            editingSpeed = false
+            commitSpeed(blurred)
+            speedInput.value?.blur()
+        },
+    })
+}
+
+function handleSpeedBlur() {
+    speedFocused.value = false
+    speedSelection.value = undefined
+    if (!editingSpeed) return
+    editingSpeed = false
+    commitSpeed(speedDraft.value)
+    VirtualKeyboard.close()
+}
+
+function speedInputStyle() {
+    const { background, border, color } =
+        BUTTON_LOOKS[speedFocused.value || over.value === 'speed' ? 'lit' : 'rest']
+    return { backgroundColor: background, border, color }
+}
 
 function look(id: string, active = false, looks: ButtonLooks = BUTTON_LOOKS) {
     return looks[active ? 'active' : pressed.value === id || over.value === id ? 'lit' : 'rest']
@@ -161,27 +240,21 @@ function startDrag(event: { target: unknown; source_event: unknown }) {
 
         <View class="section">
             <Text class="label heading">SPEED</Text>
-            <View class="speeds">
-                <View
-                    v-for="value in ANIMATION_SPEEDS"
-                    :key="value"
-                    class="button speed"
-                    :style="buttonStyle(`speed-${value}`, state.speed === value)"
-                    @pointerover="over = `speed-${value}`"
-                    @pointerout="clearPointer(`speed-${value}`)"
-                    @pointerdown="pressed = `speed-${value}`"
-                    @pointerup="pressed === `speed-${value}` && (pressed = null)"
-                    @pointercancel="clearPointer(`speed-${value}`)"
-                    @click="store.setSpeed(value)"
-                >
-                    <Text
-                        class="label speed-text"
-                        :style="{ color: look(`speed-${value}`, state.speed === value).color }"
-                    >
-                        {{ `${value}x` }}
-                    </Text>
-                </View>
-            </View>
+            <Input
+                ref="speedInput"
+                class="speed-input"
+                :value="speedFocused ? speedDraft : String(state.speed)"
+                placeholder="1"
+                placeholder-text-color="#FFFFFF66"
+                :selection="speedSelection"
+                selection-color="#FFFFFF44"
+                :style="speedInputStyle()"
+                @focus="handleSpeedFocus"
+                @blur="handleSpeedBlur"
+                @pointerover="over = 'speed'"
+                @pointerout="clearPointer('speed')"
+                @pointercancel="clearPointer('speed')"
+            />
         </View>
 
         <!-- Full-width pause / play button. -->
@@ -304,19 +377,12 @@ far as the panel spaces its sections. */
     text-align: center;
 }
 
-.speeds {
+.speed-input {
     width: 100%;
-    gap: 8px;
-}
-
-.speed {
     height: 38px;
+    padding: 0px 12px;
     border-radius: 9px;
-    flex-grow: 1;
-    flex-basis: 0px;
-}
-
-.speed-text {
+    font-family: ChangaOne;
     font-size: 16px;
 }
 

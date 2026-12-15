@@ -13,7 +13,7 @@ import World, { createWorldPlane } from './World.vue'
 // - Screen.vue: over it, a Fox / Michelle model toggle at the bottom laid out with Yoga and Vue;
 // - World.vue: in 3D world space beside the model (when the engine supports it), an
 //   inspector panel that opens when the model is selected, with an animation stepper, speed
-//   buttons, pause/play, and close.
+//   input, pause/play, and close.
 let hud: Hud | undefined
 let ui: UI | undefined
 
