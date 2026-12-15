@@ -397,6 +397,7 @@ static void AppLockOrientation(void* view_controller, const char* orientation) {
     __weak UIView* container_view_;
     UIVisualEffectView* input_bar_;
     UITextField* input_;
+    UIButton* done_button_;
     CGRect keyboard_frame_;
     NSRange selection_range_;
     uint64_t session_;
@@ -468,17 +469,32 @@ static void AppLockOrientation(void* view_controller, const char* orientation) {
         input_.delegate = self;
         input_.translatesAutoresizingMaskIntoConstraints = NO;
         [input_ addTarget:self action:@selector(textChanged:) forControlEvents:UIControlEventEditingChanged];
-        [input_bar_.contentView addSubview:input_];
+
+        // Number and decimal pads have no return key on iOS, so the bar offers Done beside the field.
+        done_button_ = [UIButton buttonWithType:UIButtonTypeSystem];
+        [done_button_ setTitle:@"Done" forState:UIControlStateNormal];
+        done_button_.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+        [done_button_ setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [done_button_ setContentCompressionResistancePriority:UILayoutPriorityRequired
+            forAxis:UILayoutConstraintAxisHorizontal];
+        [done_button_ addTarget:self action:@selector(donePressed:) forControlEvents:UIControlEventTouchUpInside];
+
+        UIStackView* row = [[UIStackView alloc] initWithArrangedSubviews:@[input_, done_button_]];
+        row.axis = UILayoutConstraintAxisHorizontal;
+        row.alignment = UIStackViewAlignmentFill;
+        row.spacing = 8;
+        row.translatesAutoresizingMaskIntoConstraints = NO;
+        [input_bar_.contentView addSubview:row];
         [container_view addSubview:input_bar_];
 
         [NSLayoutConstraint activateConstraints:@[
             [input_bar_.leadingAnchor constraintEqualToAnchor:container_view.leadingAnchor],
             [input_bar_.trailingAnchor constraintEqualToAnchor:container_view.trailingAnchor],
             [input_bar_.bottomAnchor constraintEqualToAnchor:container_view.keyboardLayoutGuide.topAnchor],
-            [input_.leadingAnchor constraintEqualToAnchor:input_bar_.layoutMarginsGuide.leadingAnchor],
-            [input_.trailingAnchor constraintEqualToAnchor:input_bar_.layoutMarginsGuide.trailingAnchor],
-            [input_.topAnchor constraintEqualToAnchor:input_bar_.topAnchor constant:8],
-            [input_.bottomAnchor constraintEqualToAnchor:input_bar_.bottomAnchor constant:-8],
+            [row.leadingAnchor constraintEqualToAnchor:input_bar_.layoutMarginsGuide.leadingAnchor],
+            [row.trailingAnchor constraintEqualToAnchor:input_bar_.layoutMarginsGuide.trailingAnchor],
+            [row.topAnchor constraintEqualToAnchor:input_bar_.topAnchor constant:8],
+            [row.bottomAnchor constraintEqualToAnchor:input_bar_.bottomAnchor constant:-8],
             [input_.heightAnchor constraintEqualToConstant:36],
         ]];
     }
@@ -490,6 +506,7 @@ static void AppLockOrientation(void* view_controller, const char* orientation) {
     input_bar_.hidden = NO;
     input_bar_.alpha = input_visible ? 1 : 0;
     input_bar_.accessibilityElementsHidden = !input_visible;
+    done_button_.hidden = keyboard_type != UIKeyboardTypeNumberPad && keyboard_type != UIKeyboardTypeDecimalPad;
     [container_view bringSubviewToFront:input_bar_];
     [container_view layoutIfNeeded];
     input_bar_.overrideUserInterfaceStyle = appearance;
@@ -562,6 +579,11 @@ static void AppLockOrientation(void* view_controller, const char* orientation) {
     input.selectedTextRange = [input textRangeFromPosition:caret toPosition:caret];
     [self textChanged:input];
     return NO;
+}
+
+- (void)donePressed:(UIButton*)button {
+    (void)button;
+    [self endEditing:YES];
 }
 
 - (BOOL)textFieldShouldReturn:(UITextField*)input {
