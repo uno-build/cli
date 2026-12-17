@@ -12,11 +12,20 @@ uno builds [action] [platform] [options]
 
 ## Options
 
-| Flag | Positional | Default | Description |
-| --- | --- | --- | --- |
-| `--action` | Yes | `"list"` | Action: `list` or `delete`. |
-| `--id` | No | — | Build ID to delete (for example, `20261203-141205-ios`). Required for `delete`. |
-| `--platform` | Yes | `"all"` | Filter `list` by platform: `all`, `ios`, `android`, or `web`. |
+```text
+--action <action>         What to do.                                   positional
+                          default: list
+                          list | delete
+
+--id <build-id>           Build to delete, like 20261203-141205-ios.
+                          required with delete
+
+--platform <platform>     Filter list by platform.                      positional
+                          default: all
+                          all | ios | android | web
+```
+
+Positional options can be given without their flag: `uno builds list ios` is `uno builds --action list --platform ios`.
 
 ## Examples
 

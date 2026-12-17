@@ -12,11 +12,16 @@ uno app-id [options]
 
 ## Options
 
-| Flag | Default | Description |
-| --- | --- | --- |
-| `--set` | `""` | New app ID to set (for example, `com.example.mygame`). |
-| `--team` | `""` | Apple team ID in which to register the bundle ID using the stored API key (defaults to the only configured team key). |
-| `--dir` | `"."` | Project directory. |
+```text
+--set <app-id>            New app ID to set, like com.example.mygame.
+
+--team <team-id>          Apple team to register the bundle ID in,
+                          with the API key uno keeps of it.
+                          default: the team of the only key
+
+--dir <dir>               Project directory.
+                          default: .
+```
 
 ## Examples
 

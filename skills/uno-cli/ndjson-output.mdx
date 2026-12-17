@@ -2,7 +2,18 @@
 title: NDJSON Output & Automation
 ---
 
-Every `uno` command writes **NDJSON** (newline-delimited JSON, one event object per line) to `stdout`. Commands are strictly non-interactive: they never prompt for input and never emit ANSI escape sequences. `stderr` is reserved for unexpected CLI crashes.
+Every `uno` command writes **NDJSON** (newline-delimited JSON, one event object per line) to `stdout`. Commands are strictly non-interactive: they never prompt for input. `stderr` is reserved for unexpected CLI crashes.
+
+## Output Format
+
+| `stdout` | `UNO_OUTPUT` | Output |
+| --- | --- | --- |
+| Not a terminal (pipe, file, CI, agent) | unset | NDJSON, no ANSI escape sequences. |
+| A terminal | unset | The same events as colored text for people. |
+| Any | `ndjson` | NDJSON. |
+| Any | `human` | Text (colored only in a terminal, and never with `NO_COLOR`). |
+
+Exit codes are the same in both formats. Set `UNO_OUTPUT=ndjson` when a script reads the output of `uno` through a pseudo-terminal.
 
 ## Event Types
 

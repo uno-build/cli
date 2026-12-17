@@ -12,24 +12,69 @@ uno build [platform] [options]
 
 ## Options
 
-| Flag | Positional | Default | Description |
-| --- | --- | --- | --- |
-| `--platform` | Yes | `"ios"` | Target platform: `ios`, `android`, `web`. |
-| `--target` | Yes | `"device"` | iOS only: `device` or `simulator`. |
-| `--configuration` | Yes | `"release"` | iOS only: `release` (optimized) or `debug` (native debug symbols). |
-| `--distribution` | Yes | `"app-development"` | iOS device only: `app-store`, `ad-hoc`, `app-development`, `enterprise`. |
-| `--release` | No | `false` | Android only: build a signed release artifact instead of a debug APK. |
-| `--format` | Yes | `"apk"` | Android release only: `aab` (Google Play) or `apk` (direct install). |
-| `--signing` | Yes | — | Signing method: `managed`, `team`, `keychain`, `p12` (iOS); `project`, `keystore` (Android); or `unsigned`. |
-| `--team` | No | — | Apple team ID (when `--signing team`). |
-| `--identity-p12` | No | — | Path to a `.p12` signing identity (required when `--signing p12`). |
-| `--identity` | No | — | Keychain signing identity (when `--signing keychain`). |
-| `--profile` | No | `""` | Provisioning profile path; empty uses the profile stored by `uno`. |
-| `--certificate` | No | `""` | Stored certificate ID; empty uses the one referenced by the profile. |
-| `--keystore` | No | — | Path to a `.jks` keystore (required when `--signing keystore`). |
-| `--unsigned` | No | `true` (when unsigned) | Leave the build unsigned to sign it later. |
-| `--config` | No | `"uno.config.json"` | Path to the project config file. |
-| `--build-number` | No | `""` | Override `CFBundleVersion` / `versionCode` (defaults to `build` in `uno.config.json`). |
+```text
+--platform <platform>     Target platform.                              positional
+                          default: ios
+                          ios | android | web
+
+--target <target>         iOS only: where it runs.                      positional
+                          default: device
+                          device | simulator
+
+--configuration <conf>    iOS only: release is optimized, debug         positional
+                          has native debug symbols.
+                          default: release
+                          release | debug
+
+--distribution <dist>     iOS device only: how it is distributed.       positional
+                          default: app-development
+                          app-store | ad-hoc | app-development | enterprise
+
+--release                 Android only: a signed release build
+                          instead of a debug APK.
+                          default: false
+
+--format <format>         Android release only: aab for Google          positional
+                          Play, apk to install directly.
+                          default: apk
+                          aab | apk
+
+--signing <method>        How it is signed.                             positional
+                          iOS: managed | team | keychain | p12
+                          Android: project | keystore
+                          Both: unsigned
+
+--team <team-id>          Apple team that signs it, with
+                          --signing team.
+
+--identity-p12 <file>     The .p12 with the signing identity.
+                          required with --signing p12
+
+--identity <name>         Keychain signing identity, with
+                          --signing keychain.
+
+--profile <file>          Provisioning profile.
+                          default: the one uno keeps
+
+--certificate <id>        Certificate that uno keeps.
+                          default: the one the profile includes
+
+--keystore <file>         The .jks keystore that signs it.
+                          required with --signing keystore
+
+--unsigned                Leave the build unsigned, to sign it
+                          later.
+                          default: true with --signing unsigned
+
+--config <file>           Project config file.
+                          default: uno.config.json
+
+--build-number <n>        CFBundleVersion and versionCode, greater
+                          for each upload to the store.
+                          default: build in uno.config.json
+```
+
+Positional options can be given without their flag: `uno build ios simulator debug` is `uno build --platform ios --target simulator --configuration debug`. Options for another platform, target or signing method are left out.
 
 ## Examples
 

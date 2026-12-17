@@ -1,0 +1,25 @@
+---
+title: uno
+---
+
+Opens the TUI, the interactive interface of uno, in the current folder. It is the way to use uno by hand: it asks for the options of each command and runs the commands for you, with their logs.
+
+## Usage
+
+```bash
+uno
+```
+
+- **In a project folder**: shows the project with its **Run**, **Build** and **Submit** tabs. It runs the app on the web, on iOS simulators and devices and on Android emulators and devices, with the log of each one, and builds and submits it to the stores.
+- **In a folder without a project**: offers to create one, like [`uno create`](./create.mdx), and then opens it.
+
+The TUI needs a terminal. Without one, like in a pipe or on CI, `uno` prints the help instead, the same as `uno --help`.
+
+## Options
+
+```text
+-h, --help                Prints the list of commands instead of
+                          opening the TUI.
+
+-v, --version             Prints the version of uno.
+```

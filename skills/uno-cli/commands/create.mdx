@@ -12,13 +12,28 @@ uno create --title "My Game" [engine] [ui] [options]
 
 ## Options
 
-| Flag | Positional | Required | Default | Description |
-| --- | --- | --- | --- | --- |
-| `--title` | No | Yes | `"My Game"` | The title of the project. |
-| `--dir` | No | No | — | Target directory for the project. |
-| `--app-id` | No | No | Provisional | iOS bundle ID and Android application ID. Can be changed later with [`uno app-id`](./app-id.mdx). |
-| `--engine` | Yes | No | `"three"` | Rendering engine: `babylon`, `babylon-lite`, `pixi3d`, `playcanvas`, `three`, `typegpu`, `vanilla`. |
-| `--ui` | Yes | No | `"plain"` | UI framework: `plain`, `react`, `solid`, `vue`. |
+```text
+--title <title>           The title of the project.                     required
+                          default: "My Game"
+
+--dir <dir>               Target directory for the project.
+                          default: ./<slug of the title>, like ./my-game
+
+--app-id <id>             iOS bundle ID and Android application ID.
+                          default: uno.build.<title>, provisional; set it
+                          later with uno app-id
+
+--engine <engine>         Rendering engine.                             positional
+                          default: three
+                          babylon | babylon-lite | pixi3d | playcanvas
+                          three | typegpu | vanilla
+
+--ui <ui>                 UI framework.                                 positional
+                          default: plain
+                          plain | react | solid | vue
+```
+
+Positional options can be given without their flag: `uno create vanilla react` is `uno create --engine vanilla --ui react`.
 
 ## Examples
 

@@ -12,16 +12,39 @@ uno submit [platform] [action] [options]
 
 ## Options
 
-| Flag | Positional | Default | Description |
-| --- | --- | --- | --- |
-| `--platform` | Yes | — | Target store: `ios` (`.ipa` to App Store Connect) or `android` (`.aab` to Google Play). |
-| `--action` | Yes | `"upload"` | Action: `upload` (upload a build) or `list` (list store builds). |
-| `--file` | No | Newest store build | Path to the `.ipa` or `.aab` to upload. |
-| `--bundle-id` | No | Project bundle ID | iOS app bundle identifier. |
-| `--package` | No | Project package name | Android application package name. |
-| `--issuer-id` | No | `""` | iOS: App Store Connect API key issuer ID (defaults to the key matching the `.ipa` or app). |
-| `--service-account` | No | `""` | Android: Google service account key to use (defaults to the first one that can access the app). |
-| `--wait` | No | `false` | iOS only: wait until Apple finishes processing the build for TestFlight. |
+```text
+--platform <platform>     Target store: ios uploads an .ipa to App      positional
+                          Store Connect, android an .aab to
+                          Google Play.
+                          ios | android
+
+--action <action>         Upload a build, or list the builds in         positional
+                          the store.
+                          default: upload
+                          upload | list
+
+--file <file>             The .ipa or .aab to upload.
+                          default: the newest store build of uno build
+
+--bundle-id <id>          iOS: bundle ID of the app.
+                          default: the one of the project
+
+--package <name>          Android: package name of the app.
+                          default: the one of the project
+
+--issuer-id <id>          iOS: issuer ID of the App Store Connect
+                          API key.
+                          default: the key of the team of the .ipa or app
+
+--service-account <key>   Android: Google service account key.
+                          default: the first one that can access the app
+
+--wait                    iOS only: wait until Apple has processed
+                          the build for TestFlight.
+                          default: false
+```
+
+Positional options can be given without their flag: `uno submit ios list` is `uno submit --platform ios --action list`.
 
 ## Examples
 

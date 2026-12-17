@@ -12,10 +12,14 @@ uno symbolicate [options]
 
 ## Options
 
-| Flag | Default | Description |
-| --- | --- | --- |
-| `--file` | `""` | Path to the stack trace or log file. Reads from `stdin` when omitted. |
-| `--sourcemap` | Native bundle source map | Path to the `.map` file. Defaults to the native bundle's source map from `uno.config.json`. |
+```text
+--file <file>             Stack trace or log file.
+                          default: standard input
+
+--sourcemap <file>        The .map file.
+                          default: the source map of the native bundle
+                          in uno.config.json
+```
 
 ## Examples
 

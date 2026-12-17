@@ -12,10 +12,16 @@ uno bundle [platform] [options]
 
 ## Options
 
-| Flag | Positional | Default | Description |
-| --- | --- | --- | --- |
-| `--platform` | Yes | `"all"` | Target to bundle: `all` (web and native), `web`, or `native`. |
-| `--config` | No | `"uno.config.json"` | Path to the project config file. |
+```text
+--platform <platform>     What to bundle: all is web and native.        positional
+                          default: all
+                          all | web | native
+
+--config <file>           Project config file.
+                          default: uno.config.json
+```
+
+Positional options can be given without their flag: `uno bundle web` is `uno bundle --platform web`.
 
 ## Examples
 

@@ -10,17 +10,20 @@ title: Introduction
 
 ## Installation
 
-Install globally to use the `uno` binary anywhere:
+Install the CLI globally:
 
 ```bash
 npm install -g @uno.build/cli
 ```
 
-Or run commands on demand with `npx`:
+This adds the `uno` command to your `PATH`, so you can run it from any folder:
 
 ```bash
-npx @uno.build/cli --version
+uno --version
+uno create --title "My Game"
 ```
+
+Run `uno` with no command to open its interactive TUI in the current folder, or `uno --help` to list every command.
 
 ## Agent Skill
 

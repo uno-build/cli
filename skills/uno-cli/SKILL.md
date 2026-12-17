@@ -9,7 +9,7 @@ description: Create, run, bundle, build, sign, and publish uno apps for Web, iOS
 
 ## Rules for agents and scripts
 
-- Every command is non-interactive and emits **NDJSON** (one JSON object per line) to `stdout`. Commands never prompt for input and never emit ANSI colors.
+- Every command is non-interactive and emits **NDJSON** (one JSON object per line) to `stdout` whenever `stdout` is not a terminal (pipes, scripts, CI, agents). In a terminal, `uno` prints the same events as colored text for people instead. Set `UNO_OUTPUT=ndjson` to force NDJSON, or `UNO_OUTPUT=human` to force text. Commands never prompt for input.
 - The final event is always `{"type":"result","data":...}` (exit code `0`) or `{"type":"error","code":...,"message":...}` (exit code `1` for runtime failures, `2` for usage/argument errors).
 - Run `uno <command> --help` to inspect the exact flags, defaults, and allowed options of any command as structured JSON.
 - Positional arguments are supported for common options (for example, `uno run ios` or `uno build android release aab`).
@@ -18,6 +18,7 @@ description: Create, run, bundle, build, sign, and publish uno apps for Web, iOS
 
 ## Commands
 
+- `uno`: open the interactive TUI in the current folder (needs a terminal; without one it prints the help).
 - `uno doctor`: verify iOS (Xcode) and Android (SDK/Gradle) build environment.
 - `uno create`: scaffold a new project (`--title`, `--engine`, `--ui`, `--app-id`, `--dir`).
 - `uno devices`: list iOS simulators, Android emulators, and connected devices.
@@ -32,5 +33,16 @@ description: Create, run, bundle, build, sign, and publish uno apps for Web, iOS
 
 ## References
 
-- Command reference: [create](commands/create.mdx), [run](commands/run.mdx), [build](commands/build.mdx), [bundle](commands/bundle.mdx), [submit](commands/submit.mdx), [credentials](commands/credentials.mdx), [app-id](commands/app-id.mdx), [builds](commands/builds.mdx), [devices](commands/devices.mdx), [doctor](commands/doctor.mdx), [symbolicate](commands/symbolicate.mdx)
-- Automation: [NDJSON Output](ndjson-output.mdx)
+- [`uno`](commands/uno.mdx)
+- [`uno create`](commands/create.mdx)
+- [`uno run`](commands/run.mdx)
+- [`uno build`](commands/build.mdx)
+- [`uno bundle`](commands/bundle.mdx)
+- [`uno submit`](commands/submit.mdx)
+- [`uno credentials`](commands/credentials.mdx)
+- [`uno app-id`](commands/app-id.mdx)
+- [`uno builds`](commands/builds.mdx)
+- [`uno devices`](commands/devices.mdx)
+- [`uno doctor`](commands/doctor.mdx)
+- [`uno symbolicate`](commands/symbolicate.mdx)
+- [NDJSON Output](ndjson-output.mdx)

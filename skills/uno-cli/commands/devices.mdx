@@ -12,9 +12,14 @@ uno devices [platform]
 
 ## Options
 
-| Flag | Positional | Default | Description |
-| --- | --- | --- | --- |
-| `--platform` | Yes | `"all"` | Filter by platform: `all` (iOS and Android), `ios`, or `android`. |
+```text
+--platform <platform>     Filter by platform: all is iOS and            positional
+                          Android.
+                          default: all
+                          all | ios | android
+```
+
+Positional options can be given without their flag: `uno devices ios` is `uno devices --platform ios`.
 
 ## Examples
 
