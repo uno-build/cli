@@ -1,0 +1,78 @@
+---
+title: Project structure
+---
+
+[`uno create`](./commands/create.mdx) makes a project with this structure. The code of the app is in `src/`, the files it loads in `assets/`, and the native projects of each platform in `platforms/`; [`uno.config.json`](./config.mdx) ties them together.
+
+```text
+my-game/
+├─ src/                  the code of the app
+│  └─ main.ts            the entry, which the bundles start from
+├─ assets/               images, models, fonts and sounds the app loads
+├─ platforms/
+│  ├─ ios/               the Xcode project of the iOS app
+│  ├─ android/           the Gradle project of the Android app
+│  └─ web/               the page of the web app
+├─ dist/                 what uno makes: bundles and builds
+├─ uno.config.json       the configuration of the project
+├─ package.json
+├─ tsconfig.json
+└─ .gitignore
+```
+
+## src
+
+The TypeScript of the app. The bundles start from the file in the [`entry`](./config.mdx#entry) of `uno.config.json`, `src/main.ts`, and take what it imports. The files that `uno create` writes next to it depend on the engine and the UI framework you choose.
+
+The same code runs on iOS, Android and the web: `uno bundle` makes one bundle for the native apps and another for the web, with the options of [`bundles`](./config.mdx#bundles). When a file has a version for one of them, the bundle takes it instead: the native bundle takes `screen.native.ts` over `screen.ts`, and the web bundle `screen.web.ts`.
+
+## assets
+
+The files the app loads at run time, like images, 3D models, fonts and sounds. They are copied as they are into the app: into the site on the web, into the app bundle on iOS and into the APK on Android. The folder is the [`assets`](./config.mdx#assets) of `uno.config.json`.
+
+## platforms
+
+The native project of each platform, which `uno build` and `uno run` build. They are part of your project: commit them, and change them when the app needs it, like its icon or a native module of your own.
+
+### ios
+
+The Xcode project of the iOS app.
+
+- `App.xcodeproj` is the project, with the bundle ID of the app, which [`uno app-id`](./commands/app-id.mdx) changes.
+- `main.mm` starts the uno runtime with the bundle, and is where native modules of your own are registered.
+- `Info.plist`, `LaunchScreen.storyboard` and `Assets.xcassets` are the app's settings, launch screen and icon.
+- `uno.sh` runs the build phases of uno when Xcode builds the app: they bundle the code, copy the assets and the config into the app, and write its `title`, `version`, `build` and `orientation`.
+
+You can open `App.xcodeproj` in Xcode and build it there, too. uno writes two files here that are not committed: `uno.xcframework`, a link to the runtime, and `.xcode.env.local`, where node and uno are on your Mac.
+
+### android
+
+The Gradle project of the Android app.
+
+- `app/build.gradle` reads `uno.config.json`, with the application ID of the app, which [`uno app-id`](./commands/app-id.mdx) changes.
+- `app/src/main/java` has `MainActivity`, which starts the uno runtime with the bundle, and an example native module, `MyModule`.
+- `app/src/main/cpp` has the C++ of the app, for native modules in C++.
+- `app/src/main/res` has the app's icon and resources, and `AndroidManifest.xml` its settings.
+
+You can open `platforms/android` in Android Studio and build it there, too. Gradle writes `build/`, `.gradle/` and `local.properties`, which are not committed.
+
+### web
+
+The page of the web app: `index.html`, which loads the web bundle, and `icon.png`, its icon. `uno build --platform web` copies them to the root of the site, and `uno run --platform web` serves them.
+
+## dist
+
+The folder [`dist`](./config.mdx#dist) of `uno.config.json`, where uno writes everything it makes:
+
+- `dist/bundle/`, the bundles and their source maps.
+- `dist/builds/`, a folder for each build of `uno build`, which [`uno builds`](./commands/builds.mdx) lists and [`uno submit`](./commands/submit.mdx) uploads from.
+- `dist/run/`, the builds of `uno run`.
+
+It is not committed, and it can be deleted: uno makes it again. Deleting it deletes the builds of `uno build` too.
+
+## Files of the root
+
+- `uno.config.json` is the configuration of the project: see [uno.config.json](./config.mdx).
+- `package.json` has the packages of the app: `@uno.build/runtime`, `@uno.build/ui` and the ones of its engine and UI framework. The version of `@uno.build/runtime` is the version of the native runtime the apps are built with.
+- `tsconfig.json` sets up TypeScript for uno, like the paths of the `uno` imports.
+- `.gitignore` leaves out `node_modules/`, `dist/` and the files that uno, Xcode and Gradle write in `platforms/`.

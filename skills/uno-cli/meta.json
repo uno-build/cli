@@ -4,9 +4,12 @@
   "icon": "Terminal",
   "pages": [
     "index",
+    "project-structure",
     "config",
-    "uno-home",
+    "---Commands---",
     "...commands",
+    "---Advanced---",
+    "uno-home",
     "ndjson-output"
   ]
 }

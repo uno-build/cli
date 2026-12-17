@@ -33,8 +33,8 @@ description: Create, run, bundle, build, sign, and publish uno apps for Web, iOS
 
 ## References
 
+- [Project structure](project-structure.mdx)
 - [`uno.config.json`](config.mdx)
-- [`~/.uno`](uno-home.mdx)
 - [`uno`](commands/uno.mdx)
 - [`uno create`](commands/create.mdx)
 - [`uno run`](commands/run.mdx)
@@ -47,4 +47,5 @@ description: Create, run, bundle, build, sign, and publish uno apps for Web, iOS
 - [`uno devices`](commands/devices.mdx)
 - [`uno doctor`](commands/doctor.mdx)
 - [`uno symbolicate`](commands/symbolicate.mdx)
+- [`~/.uno`](uno-home.mdx)
 - [NDJSON Output](ndjson-output.mdx)
