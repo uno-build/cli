@@ -56,7 +56,7 @@ The `error` event includes a machine-readable `code`:
 
 Extract the final `result` payload with `jq`:
 
-```bash
+```bash command
 uno build web | jq -r 'select(.type == "result") | .data'
 ```
 
