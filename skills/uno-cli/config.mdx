@@ -1,0 +1,182 @@
+---
+title: uno.config.json
+---
+
+`uno.config.json`, at the root of the project, is where a uno project is configured: its name and version, where its code and assets are, and how it is bundled. [`uno create`](./commands/create.mdx) writes it, and almost every other command reads it.
+
+Commands that take `--config` read another file instead. Paths in the file are relative to the project root.
+
+## id
+
+The identifier of the project. uno keeps the credentials of the project under it, in `~/.uno/credentials`, so the title and the app IDs can change without losing them.
+
+`uno create` writes a random UUID. Don't change it: with another `id`, the project no longer finds its credentials.
+
+```json
+{
+    "id": "5c472df0-16a3-42ba-ae8b-39be95dff43e"
+}
+```
+
+## title
+
+**Required.** The name of the app, as it shows under its icon. `uno build` writes it into the app: `CFBundleDisplayName` on iOS and `android:label` on Android.
+
+```json
+{
+    "title": "My Game"
+}
+```
+
+The app ID is not here: the bundle ID of iOS and the application ID of Android live in the native projects, and [`uno app-id`](./commands/app-id.mdx) reads and changes them.
+
+## version
+
+The version of the app, the one people see in the stores.
+
+- It must be up to three numbers separated by periods, like `1.2.3`. iOS takes no prerelease or build suffix, so `1.0.0-beta.1` fails.
+- `uno build` writes it into the app: `CFBundleShortVersionString` on iOS and `versionName` on Android.
+- The bundles get it too, as `App.version` of `@uno.build/runtime`.
+
+```json
+{
+    "version": "1.2.3"
+}
+```
+
+## build
+
+The build number of the app: `CFBundleVersion` on iOS and `versionCode` on Android.
+
+- It must be a whole number from `1` to `2100000000`.
+- The stores take each build number once, so it must be greater for each upload.
+- `uno build --build-number` overrides it for one build, without changing the file.
+
+```json
+{
+    "build": 12
+}
+```
+
+## entry
+
+**Required.** The source file the bundles start from, the main module of the app.
+
+```json
+{
+    "entry": "src/main.ts"
+}
+```
+
+## assets
+
+A folder of files the app loads at run time, like images, models and sounds. It is copied as it is into the app: into the site on the web, into the app bundle on iOS and into the APK on Android.
+
+```json
+{
+    "assets": "assets/"
+}
+```
+
+## dist
+
+**Required.** The folder uno writes to:
+
+- the bundles, at the `output` of each one in [`bundles`](#bundles);
+- the builds of `uno build`, one folder each in `dist/builds`, which [`uno builds`](./commands/builds.mdx) lists and [`uno submit`](./commands/submit.mdx) uploads from;
+- the builds of `uno run`, in `dist/run`.
+
+```json
+{
+    "dist": "dist/"
+}
+```
+
+## transforms
+
+The bundler transforms that the UI framework and the engine of the project need. `uno create` writes the ones its choices need.
+
+- `solid`, `vue` and `react` compile the components of their framework. A project takes at most one of them.
+- `typegpu` compiles the shaders of TypeGPU.
+
+```json
+{
+    "transforms": ["react", "typegpu"]
+}
+```
+
+## orientation
+
+The orientations the app may run in on iOS and Android. It defaults to `any`.
+
+- `any`: portrait and both landscapes.
+- `portrait`, `portrait-primary`: portrait.
+- `portrait-secondary`: portrait, upside down.
+- `landscape`, `landscape-primary`: landscape, with the home button or bar on the right.
+- `landscape-secondary`: landscape, with the home button or bar on the left.
+
+```json
+{
+    "orientation": "landscape"
+}
+```
+
+## bundles
+
+**Required.** How the app is bundled: `bundles.native` for the iOS and Android apps, and `bundles.web` for the web. Each one is an object with the fields below.
+
+```json
+{
+    "bundles": {
+        "native": { "output": "bundle/native.js", "format": "esm", "minify": true, "hermes": true },
+        "web": { "output": "bundle/web.js", "format": "esm", "minify": true }
+    }
+}
+```
+
+### output
+
+**Required.** The bundle file, relative to [`dist`](#dist). Its source map goes next to it, with `.map` added; [`uno symbolicate`](./commands/symbolicate.mdx) uses the one of `bundles.native`.
+
+### format
+
+The module format of the bundle: `esm` or `cjs`. It defaults to `esm`.
+
+### minify
+
+**Required.** `true` to minify the bundle, `false` to leave it readable.
+
+### hermes
+
+`true` to compile the native bundle to Hermes bytecode, a `.hbc` file next to it, which the app loads instead of the JavaScript. It defaults to `false`.
+
+## Example
+
+This is what `uno create` writes:
+
+```json
+{
+    "id": "5c472df0-16a3-42ba-ae8b-39be95dff43e",
+    "title": "My Game",
+    "version": "1.0.0",
+    "build": 1,
+    "entry": "src/main.ts",
+    "assets": "assets/",
+    "dist": "dist/",
+    "transforms": ["react"],
+    "orientation": "any",
+    "bundles": {
+        "native": {
+            "output": "bundle/native.js",
+            "format": "esm",
+            "minify": true,
+            "hermes": true
+        },
+        "web": {
+            "output": "bundle/web.js",
+            "format": "esm",
+            "minify": true
+        }
+    }
+}
+```

@@ -4,6 +4,7 @@
   "icon": "Terminal",
   "pages": [
     "index",
+    "config",
     "...commands",
     "ndjson-output"
   ]

@@ -14,7 +14,7 @@ description: Create, run, bundle, build, sign, and publish uno apps for Web, iOS
 - Run `uno <command> --help` to inspect the exact flags, defaults, and allowed options of any command as structured JSON.
 - Positional arguments are supported for common options (for example, `uno run ios` or `uno build android release aab`).
 - Credentials are stored in `~/.uno/credentials` and managed with `uno credentials`.
-- Project build and bundle settings live in `uno.config.json` at the project root.
+- Project settings live in `uno.config.json` at the project root, which almost every command reads: see [uno.config.json](config.mdx).
 
 ## Commands
 
@@ -33,11 +33,12 @@ description: Create, run, bundle, build, sign, and publish uno apps for Web, iOS
 
 ## References
 
+- [`uno.config.json`](config.mdx)
 - [`uno`](commands/uno.mdx)
 - [`uno create`](commands/create.mdx)
 - [`uno run`](commands/run.mdx)
-- [`uno build`](commands/build.mdx)
 - [`uno bundle`](commands/bundle.mdx)
+- [`uno build`](commands/build.mdx)
 - [`uno submit`](commands/submit.mdx)
 - [`uno credentials`](commands/credentials.mdx)
 - [`uno app-id`](commands/app-id.mdx)
