@@ -13,7 +13,7 @@ description: Create, run, bundle, build, sign, and publish uno apps for Web, iOS
 - The final event is always `{"type":"result","data":...}` (exit code `0`) or `{"type":"error","code":...,"message":...}` (exit code `1` for runtime failures, `2` for usage/argument errors).
 - Run `uno <command> --help` to inspect the exact flags, defaults, and allowed options of any command as structured JSON.
 - Positional arguments are supported for common options (for example, `uno run ios` or `uno build android release aab`).
-- Credentials are stored in `~/.uno/credentials` and managed with `uno credentials`.
+- Credentials are stored in `~/.uno/credentials` and managed with `uno credentials`; see [~/.uno](uno-home.mdx) for everything uno keeps there.
 - Project settings live in `uno.config.json` at the project root, which almost every command reads: see [uno.config.json](config.mdx).
 
 ## Commands
@@ -34,6 +34,7 @@ description: Create, run, bundle, build, sign, and publish uno apps for Web, iOS
 ## References
 
 - [`uno.config.json`](config.mdx)
+- [`~/.uno`](uno-home.mdx)
 - [`uno`](commands/uno.mdx)
 - [`uno create`](commands/create.mdx)
 - [`uno run`](commands/run.mdx)

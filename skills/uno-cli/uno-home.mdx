@@ -1,0 +1,46 @@
+---
+title: ~/.uno
+---
+
+`~/.uno` is the folder in your home where uno keeps what is shared by all your projects: the signing and store credentials, the native runtime it downloads, and the list of projects it knows. Nothing installs it: each command creates what it needs there the first time it needs it.
+
+```text
+~/.uno/
+├─ credentials/        the files of the credentials
+├─ credentials.json    what each credential is
+├─ credentials.lock    only while a command writes credentials.json
+├─ projects.json       the projects uno knows
+└─ runtime/            the native runtime, by version
+   └─ 0.1.0/
+      ├─ ios/          uno.xcframework
+      └─ android/      maven/
+```
+
+The internal layout of `~/.uno` is not stable and can change in any version of uno. Use the commands, like [`uno credentials`](./commands/credentials.mdx), instead of reading or editing its files.
+
+## credentials
+
+The keystores, certificates, provisioning profiles and keys that sign the apps and upload them to the stores. [`uno credentials`](./commands/credentials.mdx) creates, imports, exports and removes them, and [`uno build`](./commands/build.mdx) and [`uno submit`](./commands/submit.mdx) use them.
+
+- `credentials/` has the files themselves, each one named by its SHA-256. Only your user can open the folder.
+- `credentials.json` says what each file is: its type, the project it belongs to and what uno knows of it, like its team or when it expires. Only your user can read it.
+- `credentials.lock` exists only while a command writes `credentials.json`, so that two commands at once don't lose each other's changes.
+
+Credentials of a project, like the Android keystore or the iOS provisioning profiles, belong to it by the [`id` of its `uno.config.json`](./config.mdx#id). Credentials of the account, like Apple certificates and App Store Connect API keys, are shared by all your projects.
+
+## projects.json
+
+The projects uno knows: the folder, `id` and `title` of each one, and when the TUI last opened it. [`uno create`](./commands/create.mdx) adds the project it creates, and [`uno`](./commands/uno.mdx) adds each project it opens and lists the recent ones on its start screen.
+
+## runtime
+
+The native runtime of uno, which [`uno build`](./commands/build.mdx) and [`uno run`](./commands/run.mdx) put into the iOS and Android apps. uno downloads it from the releases of `uno-build/runtime` the first time a project needs a version, the one of `@uno.build/runtime` in the project, and then uses that copy.
+
+- `runtime/<version>/ios/` has `uno.xcframework`.
+- `runtime/<version>/android/` has the Maven repository of the Android library.
+
+## Deleting and backing up
+
+- `runtime/` can be deleted to free space. uno downloads each version again when a project needs it.
+- `projects.json` can be deleted. The TUI forgets its recent projects, and the projects themselves are not touched.
+- `credentials/` and `credentials.json` must **not** be deleted, and should be backed up. Some are slow or hard to make again: without the upload keystore of an app on Google Play, you have to ask Google to reset its upload key before you can upload an update. Back up both together, or export each credential with `uno credentials --action export`.
