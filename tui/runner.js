@@ -95,7 +95,8 @@ export class Command extends EventEmitter {
         this.#push(`$ ${this.text}`, "command")
         const child = spawn(process.execPath, [UNO, ...this.args], {
             cwd: this.cwd,
-            env: { ...process.env, ...this.#env },
+            // NDJSON, the events this reads, whatever stdout is (see bin/uno.js).
+            env: { ...process.env, ...this.#env, UNO_OUTPUT: "ndjson" },
             detached: this.#detached,
             stdio: ["ignore", "pipe", "pipe"],
         })

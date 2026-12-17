@@ -80,6 +80,31 @@ describe('uno', () => {
         )
     })
 
+    test('UNO_OUTPUT=human prints the events as text, with the same exit codes', () => {
+        const run = (args) =>
+            spawnSync(process.execPath, [UNO, ...args], {
+                cwd: dir,
+                encoding: 'utf8',
+                env: { ...process.env, UNO_OUTPUT: 'human', NO_COLOR: '1' },
+            })
+        const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+        const shown = run(['--version'])
+        assert.equal(shown.status, 0)
+        assert.equal(shown.stdout, `version  ${version}\n`)
+        const unknown = run(['nope'])
+        assert.equal(unknown.status, 2)
+        assert.match(unknown.stdout, /^✖ Unknown command: nope\n/)
+        const help = run(['doctor', '--help'])
+        assert.equal(help.status, 0)
+        assert.match(help.stdout, /^command +uno doctor\n/)
+    })
+
+    test('UNO_OUTPUT=ndjson keeps the NDJSON', () => {
+        const { code, events } = uno(['--version'], { env: { ...process.env, UNO_OUTPUT: 'ndjson' } })
+        assert.equal(code, 0)
+        assert.equal(events[0].type, 'result')
+    })
+
     test('without a terminal, no command is the help', () => {
         const { code, events } = uno([])
         assert.equal(code, 0)

@@ -10,6 +10,17 @@ import { theme } from "./theme.js"
 
 export { formatBytes }
 
+// The colour of each kind of line, for its pieces without one of their own: what was run, what the
+// command prints, its notes, warnings, what went well and errors.
+export const KIND_COLORS = {
+    command: theme.text.tertiary,
+    out: theme.text.secondary,
+    note: theme.text.tertiary,
+    warn: theme.status.warning,
+    success: theme.status.success,
+    error: theme.status.danger,
+}
+
 const muted = (text) => ({ text, fg: theme.text.tertiary })
 const guide = (text) => ({ text, fg: theme.text.disabled })
 const plain = (text) => ({ text })

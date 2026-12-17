@@ -4,23 +4,13 @@ import { openBrowser } from "../../lib/browser.js"
 import { copyToClipboard, holdSelection } from "../clipboard.js"
 import { useFocusVisible } from "../focus.js"
 import { boxOf, isInside, useMouse } from "../mouse.js"
+import { KIND_COLORS } from "../events.js"
 import { palette, theme } from "../theme.js"
 import { Rule } from "./Rule.jsx"
 import { Selectable, SelectionGroup } from "./Selectable.jsx"
 
 const WHEEL_STEP = 3
 const SELECTION = palette.brand[800]
-
-// The colour of each kind of line, for its pieces without one of their own (see events.js): what
-// was run, what the command prints, its notes, warnings, what went well and errors.
-const KIND_COLORS = {
-    command: theme.text.tertiary,
-    out: theme.text.secondary,
-    note: theme.text.tertiary,
-    warn: theme.status.warning,
-    success: theme.status.success,
-    error: theme.status.danger,
-}
 
 // The lines of a log, in their colours (see events.js), under a row with its `title`, in white,
 // its `version` after it, in grey and not bold, like the system of a device, its `note` after it, in grey, and `right` on the right, a text in grey or an element, like a
