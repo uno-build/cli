@@ -1,5 +1,5 @@
 {
-    "name": "uno.build",
+    "name": "@uno.build/cli",
     "version": "1.0.0",
     "description": "Uno build CLI",
     "license": "ISC",

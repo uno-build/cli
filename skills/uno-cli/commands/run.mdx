@@ -1,0 +1,32 @@
+---
+title: uno run
+---
+
+Builds the app, installs it on a simulator, emulator, or device, launches it, and streams its console output.
+
+## Usage
+
+```bash
+uno run [platform] [options]
+```
+
+## Options
+
+| Flag | Positional | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--platform` | Yes | No | — | Target platform: `web`, `ios`, `android`. |
+| `--build` | No | No | `""` | Existing build ID (from [`uno builds`](./builds.mdx)) to install and run without rebuilding. |
+| `--device` | No | No | — | Target simulator, emulator, or device (from [`uno devices`](./devices.mdx)). |
+| `--team` | No | No | — | Apple team ID used to sign iOS device builds. |
+| `--config` | No | No | `"uno.config.json"` | Path to the project config file. |
+| `--timeout` | No | No | `""` | Seconds after which the app closes and `uno run` exits. |
+| `--exit-on-error` | No | No | `false` | Close the app and exit on the first runtime error (or bundle failure on Web). |
+
+## Examples
+
+```bash
+uno run web
+uno run ios --device "iPhone 16 Pro"
+uno run android --timeout 20 --exit-on-error
+uno run --build 20261203-141205-ios
+```

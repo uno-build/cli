@@ -1,0 +1,52 @@
+---
+title: NDJSON Output & Automation
+---
+
+Every `uno` command writes **NDJSON** (newline-delimited JSON, one event object per line) to `stdout`. Commands are strictly non-interactive: they never prompt for input and never emit ANSI escape sequences. `stderr` is reserved for unexpected CLI crashes.
+
+## Event Types
+
+Each line is a JSON object with a `type` field. Events emitted inside a running step include a `parent` field matching that step's `id`.
+
+| Type | Fields | Description |
+| --- | --- | --- |
+| `step` | `id`, `title`, `status` (`"start" \| "done" \| "fail"`), `parent?` | Lifecycle of a long-running task. |
+| `exec` | `command`, `args`, `parent?` | External tool being executed (e.g. `xcodebuild`, `gradle`). |
+| `artifact` | `file`, `size`, `gzip?`, `modules?`, `parent?` | File written by a step. |
+| `output` | `source`, `stream` (`"stdout" \| "stderr"`), `text`, `parent?` | Output line from an external tool. |
+| `log` | `level`, `text`, `stack?`, `source?: { file, line, column }` | Console output from the running app (`uno run`). |
+| `info` | `text`, `parent?` | Informational note. |
+| `warn` | `text`, `hint?`, `parent?` | Non-fatal warning. |
+| `url` | `kind` (`"local" \| "network"`), `url` | URL where the app is served (`uno run web`). |
+| `result` | `data` | Final event on success. |
+| `error` | `code`, `message`, `hint?`, `...details` | Final event on failure. |
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Success (`result` event emitted). |
+| `1` | Command failed during execution (`error` event emitted). |
+| `2` | Usage error: unknown command, invalid flag, or missing/invalid argument (`error` event emitted). |
+
+## Error Codes
+
+The `error` event includes a machine-readable `code`:
+
+- `usage`: Unknown command, unknown flag, or unexpected positional argument.
+- `missing_arg`: Required argument was not provided.
+- `invalid_arg`: Argument value is not valid for the option.
+- `arg_not_applicable`: Flag does not apply to the chosen platform or action.
+- `invalid_config`: `uno.config.json` is missing required fields or has invalid values.
+- `failed`: Runtime or external tool failure.
+- `internal`: Unexpected internal CLI error.
+
+## Parsing in Scripts & CI
+
+Extract the final `result` payload with `jq`:
+
+```bash
+uno build web | jq -r 'select(.type == "result") | .data'
+```
+
+`uno` handles `EPIPE` cleanly, so piping to tools like `head` exits without crashing.

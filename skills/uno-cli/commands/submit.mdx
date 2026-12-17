@@ -1,0 +1,33 @@
+---
+title: uno submit
+---
+
+Uploads a build to App Store Connect (TestFlight) or Google Play, or lists the builds currently on the store.
+
+## Usage
+
+```bash
+uno submit [platform] [action] [options]
+```
+
+## Options
+
+| Flag | Positional | Default | Description |
+| --- | --- | --- | --- |
+| `--platform` | Yes | — | Target store: `ios` (`.ipa` to App Store Connect) or `android` (`.aab` to Google Play). |
+| `--action` | Yes | `"upload"` | Action: `upload` (upload a build) or `list` (list store builds). |
+| `--file` | No | Newest store build | Path to the `.ipa` or `.aab` to upload. |
+| `--bundle-id` | No | Project bundle ID | iOS app bundle identifier. |
+| `--package` | No | Project package name | Android application package name. |
+| `--issuer-id` | No | `""` | iOS: App Store Connect API key issuer ID (defaults to the key matching the `.ipa` or app). |
+| `--service-account` | No | `""` | Android: Google service account key to use (defaults to the first one that can access the app). |
+| `--wait` | No | `false` | iOS only: wait until Apple finishes processing the build for TestFlight. |
+
+## Examples
+
+```bash
+uno submit ios --wait
+uno submit ios list
+uno submit android
+uno submit android list
+```

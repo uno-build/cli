@@ -1,0 +1,6 @@
+{
+  "title": "cli",
+  "root": true,
+  "icon": "Terminal",
+  "pages": ["index", "ndjson-output", "commands"]
+}

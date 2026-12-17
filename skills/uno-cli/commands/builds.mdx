@@ -1,0 +1,27 @@
+---
+title: uno builds
+---
+
+Lists builds produced by [`uno build`](./build.mdx) for the current project (newest first), or deletes a build and its artifacts.
+
+## Usage
+
+```bash
+uno builds [action] [platform] [options]
+```
+
+## Options
+
+| Flag | Positional | Default | Description |
+| --- | --- | --- | --- |
+| `--action` | Yes | `"list"` | Action: `list` or `delete`. |
+| `--id` | No | — | Build ID to delete (for example, `20261203-141205-ios`). Required for `delete`. |
+| `--platform` | Yes | `"all"` | Filter `list` by platform: `all`, `ios`, `android`, or `web`. |
+
+## Examples
+
+```bash
+uno builds
+uno builds list ios
+uno builds delete --id 20261203-141205-ios
+```

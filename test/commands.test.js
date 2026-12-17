@@ -59,6 +59,16 @@ describe('uno', () => {
         assert.equal(events.length, 1)
         assert.equal(events[0].type, 'result')
         assert.ok(events[0].data.commands.includes('uno devices'))
+        assert.ok(events[0].data.args.some((arg) => arg.flag === '--version'))
+    })
+
+    test('--version is a result with the version of package.json', () => {
+        const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+        for (const flag of ['--version', '-v']) {
+            const { code, events } = uno([flag])
+            assert.equal(code, 0)
+            assert.deepEqual(events, [{ type: 'result', data: { version } }])
+        }
     })
 
     test('an unknown command is a usage error with exit code 2', () => {

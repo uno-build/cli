@@ -1,0 +1,26 @@
+---
+title: uno bundle
+---
+
+Bundles the app using the options in `uno.config.json`. Its `result` event returns the resolved options and generated bundles.
+
+## Usage
+
+```bash
+uno bundle [platform] [options]
+```
+
+## Options
+
+| Flag | Positional | Default | Description |
+| --- | --- | --- | --- |
+| `--platform` | Yes | `"all"` | Target to bundle: `all` (web and native), `web`, or `native`. |
+| `--config` | No | `"uno.config.json"` | Path to the project config file. |
+
+## Examples
+
+```bash
+uno bundle
+uno bundle web
+uno bundle native --config uno.config.json
+```

@@ -1,0 +1,26 @@
+---
+title: uno symbolicate
+---
+
+Maps bundled JavaScript positions in a stack trace or log back to original source files using the bundle's source map.
+
+## Usage
+
+```bash
+uno symbolicate [options]
+```
+
+## Options
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--file` | `""` | Path to the stack trace or log file. Reads from `stdin` when omitted. |
+| `--sourcemap` | Native bundle source map | Path to the `.map` file. Defaults to the native bundle's source map from `uno.config.json`. |
+
+## Examples
+
+```bash
+uno symbolicate --file crash.log
+cat crash.log | uno symbolicate
+uno symbolicate --file crash.log --sourcemap dist/native/bundle.js.map
+```

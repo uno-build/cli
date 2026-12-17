@@ -1,0 +1,28 @@
+---
+title: uno create
+---
+
+Creates a new uno project. Its `result` event returns the resolved options, the project `id`, and its directory.
+
+## Usage
+
+```bash
+uno create --title "My Game" [engine] [ui] [options]
+```
+
+## Options
+
+| Flag | Positional | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--title` | No | Yes | `"My Game"` | The title of the project. |
+| `--dir` | No | No | — | Target directory for the project. |
+| `--app-id` | No | No | Provisional | iOS bundle ID and Android application ID. Can be changed later with [`uno app-id`](./app-id.mdx). |
+| `--engine` | Yes | No | `"three"` | Rendering engine: `babylon`, `babylon-lite`, `pixi3d`, `playcanvas`, `three`, `typegpu`, `vanilla`. |
+| `--ui` | Yes | No | `"plain"` | UI framework: `plain`, `react`, `solid`, `vue`. |
+
+## Examples
+
+```bash
+uno create --title "Space Runner" --engine three --ui react --dir space-runner
+uno create --title "Minimal Demo" vanilla plain --app-id com.example.minimal
+```

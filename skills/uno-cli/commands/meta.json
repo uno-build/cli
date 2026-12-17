@@ -1,0 +1,16 @@
+{
+  "title": "Commands",
+  "pages": [
+    "create",
+    "run",
+    "build",
+    "bundle",
+    "submit",
+    "credentials",
+    "app-id",
+    "builds",
+    "devices",
+    "doctor",
+    "symbolicate"
+  ]
+}

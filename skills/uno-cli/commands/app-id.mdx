@@ -1,0 +1,27 @@
+---
+title: uno app-id
+---
+
+Reads the project's app identifier (iOS bundle ID and Android application ID), or updates it with `--set`.
+
+## Usage
+
+```bash
+uno app-id [options]
+```
+
+## Options
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--set` | `""` | New app ID to set (for example, `com.example.mygame`). |
+| `--team` | `""` | Apple team ID in which to register the bundle ID using the stored API key (defaults to the only configured team key). |
+| `--dir` | `"."` | Project directory. |
+
+## Examples
+
+```bash
+uno app-id
+uno app-id --set com.example.mygame
+uno app-id --set com.example.mygame --team ABC123XYZ9
+```

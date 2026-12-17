@@ -34,6 +34,22 @@ function printHelp() {
             description:
                 'Without a command, in a terminal, uno opens its TUI in the current folder. "uno <command> --help" gives the options of each command.',
             commands: commands().map((name) => `uno ${name}`),
+            args: [
+                {
+                    name: 'help',
+                    flag: '--help',
+                    short: '-h',
+                    description: 'Gives this help.',
+                    type: 'boolean',
+                },
+                {
+                    name: 'version',
+                    flag: '--version',
+                    short: '-v',
+                    description: 'Gives the version of uno.',
+                    type: 'boolean',
+                },
+            ],
         },
     })
 }

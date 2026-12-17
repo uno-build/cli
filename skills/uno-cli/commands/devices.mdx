@@ -1,0 +1,25 @@
+---
+title: uno devices
+---
+
+Lists the simulators, emulators, and connected devices accepted by [`uno run --device`](./run.mdx).
+
+## Usage
+
+```bash
+uno devices [platform]
+```
+
+## Options
+
+| Flag | Positional | Default | Description |
+| --- | --- | --- | --- |
+| `--platform` | Yes | `"all"` | Filter by platform: `all` (iOS and Android), `ios`, or `android`. |
+
+## Examples
+
+```bash
+uno devices
+uno devices ios
+uno devices android
+```
