@@ -29,13 +29,37 @@ function commands() {
     })
 }
 
-function printHelp() {
+// The description of a command, which its --help gives: each script runs at once, so it takes
+// about as long as the slowest one.
+function describe(name) {
+    const [script, scriptArgs] = resolveCommand(name.split(' '))
+    return new Promise((resolve) => {
+        const child = spawn(process.execPath, [script, ...scriptArgs, '--help'], {
+            stdio: ['ignore', 'pipe', 'ignore'],
+            env: { ...process.env, UNO_OUTPUT: 'ndjson' },
+        })
+        let description = null
+        eachLine(child.stdout, (text) => {
+            try {
+                const event = JSON.parse(text)
+                if (event.type === 'result') description = event.data?.description ?? null
+            } catch {}
+        })
+        child.on('error', () => resolve(null))
+        child.on('close', () => resolve(description))
+    })
+}
+
+async function printHelp() {
+    const names = commands()
+    const descriptions = await Promise.all(names.map(describe))
     emit('result', {
         data: {
             command: 'uno',
+            version: `uno/${version()} ${process.platform}-${process.arch} node-${process.version}`,
             description:
                 'Without a command, in a terminal, uno opens its TUI in the current folder. "uno <command> --help" gives the options of each command.',
-            commands: commands().map((name) => `uno ${name}`),
+            commands: names.map((name, i) => ({ command: `uno ${name}`, description: descriptions[i] })),
             args: [
                 {
                     name: 'help',
@@ -54,6 +78,10 @@ function printHelp() {
             ],
         },
     })
+}
+
+function version() {
+    return JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version
 }
 
 // Whether to print text for people instead of NDJSON.
@@ -131,12 +159,11 @@ async function main() {
     const printer = human() ? await humanOutput(args) : null
     if (printer) setOutput(printer)
     if (args.length === 0 || args[0] === '-h' || args[0] === '--help') {
-        printHelp()
+        await printHelp()
         return
     }
     if (args[0] === '-v' || args[0] === '--version') {
-        const { version } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-        emit('result', { data: { version } })
+        emit('result', { data: { version: version() } })
         return
     }
     const [script, scriptArgs] = resolveCommand(args)

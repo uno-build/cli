@@ -58,7 +58,8 @@ describe('uno', () => {
         assert.equal(code, 0)
         assert.equal(events.length, 1)
         assert.equal(events[0].type, 'result')
-        assert.ok(events[0].data.commands.includes('uno devices'))
+        const devices = events[0].data.commands.find((entry) => entry.command === 'uno devices')
+        assert.match(devices.description, /^Lists the simulators/)
         assert.ok(events[0].data.args.some((arg) => arg.flag === '--version'))
     })
 
@@ -96,7 +97,10 @@ describe('uno', () => {
         assert.match(unknown.stdout, /^✖ Unknown command: nope\n/)
         const help = run(['doctor', '--help'])
         assert.equal(help.status, 0)
-        assert.match(help.stdout, /^command +uno doctor\n/)
+        assert.match(help.stdout, /\nUSAGE\n {2}\$ uno doctor\n/)
+        const commands = run(['--help'])
+        assert.match(commands.stdout, /^VERSION\n {2}uno\/.*\n\nUSAGE\n {2}\$ uno \[COMMAND\]\n/)
+        assert.match(commands.stdout, /\n {2}doctor +Checks that the environment/)
     })
 
     test('UNO_OUTPUT=ndjson keeps the NDJSON', () => {

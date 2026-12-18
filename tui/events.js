@@ -419,12 +419,108 @@ function restLines(event, skip, indent) {
     return keysOf(rest).length ? objectLines(rest, indent, indent) : []
 }
 
+// Words joined by separator, in lines of width at most: text cut between words, or the options
+// of a flag between them.
+function wrap(text, width, words = String(text).split(/\s+/).filter(Boolean), separator = " ") {
+    const lines = []
+    let current = ""
+    for (const word of words) {
+        if (current && current.length + separator.length + word.length > width) {
+            lines.push(current)
+            current = word
+        } else current = current ? `${current}${separator}${word}` : word
+    }
+    return current ? [...lines, current] : [""]
+}
+
+const sentence = (text) => (/[.!?:)]$/.test(text) ? text : `${text}.`)
+// The first sentence of a description, for the list of commands.
+const firstSentence = (text) => (text ? (String(text).match(/^.*?[.!?](?=\s|$)/)?.[0] ?? text) : "")
+const helpValue = (value) => (typeof value === "string" && (value === "" || /\s/.test(value)) ? JSON.stringify(value) : String(value))
+
+// The usage of a command, which --help gives, in sections with their title in bold: the first
+// sentence of its description, how to run it with every flag, its flags, each with what it is
+// (required, …), its default and its options, and its whole description. uno alone lists the
+// commands instead.
+function usageLines(data) {
+    if (Array.isArray(data.commands)) return commandsLines(data)
+    const title = (text) => line("out", { text, bold: true })
+    const args = data.args ?? []
+    const choices = (arg) => (Array.isArray(arg.options) && arg.type !== "boolean" ? arg.options.map((option) => String(option.value)).join("|") : null)
+    // How each flag is written: --flag alone for a boolean, --flag=<option> with options, and else
+    // --flag=<value>; in the usage, each with its options, and in brackets unless it is required.
+    const shorts = args.some((arg) => arg.short)
+    const flagText = (arg) =>
+        `${arg.short ? `${arg.short}, ` : shorts ? "    " : ""}${arg.flag}${arg.type === "boolean" ? "" : choices(arg) ? "=<option>" : "=<value>"}`
+    const usageText = (arg) => {
+        const text = `${arg.short ?? arg.flag}${arg.type === "boolean" ? "" : ` ${choices(arg) ?? "<value>"}`}`
+        return arg.required ? text : `[${text}]`
+    }
+    const width = Math.max(...args.map((arg) => flagText(arg).length)) + 2
+    const describe = 100 - width - 2
+    const flagLines = args.flatMap((arg) => {
+        const tags = [arg.required && "required", arg.positional && "positional", arg.conditional && "conditional"].filter(Boolean)
+        const text = `${sentence(arg.description ?? "")}${tags.length ? ` [${tags.join(", ")}]` : ""}`
+        const notes = [
+            ...(arg.default !== undefined ? [`<default: ${helpValue(arg.default)}>`] : []),
+            ...(choices(arg) ? [`<options: ${choices(arg)}>`] : []),
+        ]
+        return [
+            ...wrap(text, describe).map((part, i) => line("out", "  ", i === 0 ? { text: flagText(arg).padEnd(width), bold: true } : " ".repeat(width), part)),
+            ...notes.flatMap((note) => wrap(null, describe, note.split("|"), "|").map((part) => line("out", "  ", " ".repeat(width), muted(part)))),
+        ]
+    })
+    const usage = wrap(null, 96, [`$ ${data.command}`, ...args.map(usageText)]).map((part, i) => line("out", i ? "    " : "  ", part))
+    const sections = [
+        ["USAGE", usage],
+        args.length && ["FLAGS", flagLines],
+        data.description && ["DESCRIPTION", wrap(data.description, 98).map((part) => line("out", `  ${part}`))],
+    ].filter(Boolean)
+    return [
+        ...(data.description ? [line("out", firstSentence(data.description)), line("out", "")] : []),
+        ...sections.flatMap(([name, rows], i) => [...(i ? [line("out", "")] : []), title(name), ...rows]),
+    ]
+}
+
+// The help of uno alone, in sections with their title in bold: its version, how to run it, its
+// commands with the first sentence of each, and its flags.
+function commandsLines(data) {
+    const title = (text) => line("out", { text, bold: true })
+    const entries = data.commands.map((entry) =>
+        typeof entry === "string"
+            ? { name: entry.replace(/^uno /, ""), description: "" }
+            : { name: entry.command.replace(/^uno /, ""), description: firstSentence(entry.description) },
+    )
+    const options = (data.args ?? []).map((arg) => ({
+        name: `${arg.short ? `${arg.short}, ` : ""}${arg.flag}`,
+        description: sentence(arg.description ?? ""),
+    }))
+    const width = Math.max(...[...entries, ...options].map((entry) => entry.name.length)) + 2
+    const table = (rows) =>
+        rows.flatMap((row) =>
+            wrap(row.description, 100 - width - 2).map((part, i) =>
+                line("out", "  ", i === 0 ? row.name.padEnd(width) : " ".repeat(width), part),
+            ),
+        )
+    const sections = [
+        data.version && ["VERSION", [line("out", `  ${data.version}`)]],
+        ["USAGE", [line("out", "  $ uno [COMMAND]")]],
+        data.description && ["DESCRIPTION", wrap(data.description, 98).map((part) => line("out", `  ${part}`))],
+        ["COMMANDS", table(entries)],
+        options.length && ["OPTIONS", table(options)],
+    ].filter(Boolean)
+    return sections.flatMap(([name, rows], i) => [...(i ? [line("out", "")] : []), title(name), ...rows])
+}
+
+const isUsage = (data) => isObject(data) && typeof data.command === "string" && /^uno\b/.test(data.command) && Array.isArray(data.args)
+
 // The result of a command as lines: those that say what it made, for the commands it knows (see
 // RESULTS), and under them the whole of its data, but the fields they say all of; by its arguments,
 // with its paths from cwd, the folder it ran in. A result of another shape than the lines know,
 // from another version of uno, is the whole of its data alone.
 export function resultLines(args, data, cwd) {
     if (data === null || data === undefined) return []
+    if (isUsage(data)) return usageLines(data)
     let said = { lines: [], shown: [] }
     try {
         if (RESULTS[args[0]]) said = { shown: [], ...RESULTS[args[0]](data, cwd, args) }
