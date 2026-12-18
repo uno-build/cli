@@ -33,6 +33,17 @@ const LOOKS = {
         hover: { bg: palette.ink[600], fg: theme.text.primary },
         active: { bg: palette.ink[500], fg: theme.text.primary },
     },
+    // On the orange update banner: the action and the compact × next to it.
+    inverse: {
+        idle: { bg: palette.black, fg: theme.highlight },
+        hover: { bg: palette.ink[800], fg: theme.highlight },
+        active: { bg: palette.ink[700], fg: theme.highlight },
+    },
+    dismiss: {
+        idle: { bg: theme.highlight, fg: palette.black },
+        hover: { bg: palette.ink[800], fg: theme.highlight },
+        active: { bg: palette.black, fg: theme.highlight },
+    },
     tinted: {
         idle: { bg: palette.brand[900], fg: palette.brand[200] },
         hover: { bg: palette.brand[800], fg: palette.brand[100] },
@@ -134,7 +145,7 @@ export function Button({
             </Box>
         )
     }
-    if (variant === "tinted" || variant === "danger") {
+    if (variant === "tinted" || variant === "danger" || variant === "dismiss") {
         // As wide as its label and a cell on each side, also in a column.
         return (
             <Box ref={ref} flexShrink={0} alignSelf="flex-start" backgroundColor={look.bg}>
@@ -147,7 +158,7 @@ export function Button({
     }
     // --brand-ring is the brand itself, which does not show over the brand fill of a primary
     // button: there the focus takes the colour of the label.
-    const ring = variant === "primary" ? look.fg : theme.brand.ring
+    const ring = variant === "primary" || variant === "inverse" ? look.fg : theme.brand.ring
     const text = (
         <Text color={look.fg} bold={variant === "primary"}>
             {label}

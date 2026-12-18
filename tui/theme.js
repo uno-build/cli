@@ -19,6 +19,7 @@ export const palette = {
     mist: "#E3E4FD",
     // Not of the design system: the highlight, the warnings, and the URLs, a blue apart from the cyan
     // and from the brand of the links.
+    black: "#000000",
     orange: "#FBC366",
     yellow: "#FFEA3D",
     blue: "#5AB8FF",

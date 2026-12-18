@@ -119,18 +119,31 @@ async function humanOutput(args) {
 // Runs a script and exits with its code. Ctrl+C reaches the script too, which closes the way it
 // is meant to, so uno waits for it instead of ending before it. For people, its NDJSON goes
 // through the printer, and NDJSON is what it gets told to print whatever stdout is.
-function runAndExit(args, printer) {
-    process.on('SIGINT', () => {})
+function runAndExit(args, printer, restart) {
+    const ignoreInterrupt = () => {}
+    process.on('SIGINT', ignoreInterrupt)
+    const stdio = ['inherit', printer ? 'pipe' : 'inherit', 'inherit']
+    if (restart) stdio.push('ipc')
     const child = spawn(process.execPath, args, {
-        stdio: ['inherit', printer ? 'pipe' : 'inherit', 'inherit'],
+        stdio,
         env: { ...process.env, UNO_OUTPUT: 'ndjson' },
     })
+    let restartDir
+    if (restart) {
+        child.on('message', (message) => {
+            if (typeof message?.restart === 'string') restartDir = message.restart
+        })
+    }
     if (printer) eachLine(child.stdout, printer.printLine)
     child.on('error', (error) => {
         emit('error', { code: 'internal', message: error.message })
         process.exit(1)
     })
-    child.on('close', (code, signal) => process.exit(code ?? (signal ? 128 + signalNumber(signal) : 1)))
+    child.on('close', (code, signal) => {
+        process.off('SIGINT', ignoreInterrupt)
+        if (code === 0 && restartDir) return restart(restartDir)
+        process.exit(code ?? (signal ? 128 + signalNumber(signal) : 1))
+    })
 }
 
 function signalNumber(signal) {
@@ -138,9 +151,9 @@ function signalNumber(signal) {
 }
 
 // The TUI is JSX, which tui/jsx.js compiles while Node loads it; it runs in the folder given.
-function openTui() {
+function openTui(dir = process.cwd()) {
     const loader = pathToFileURL(join(TUI_DIR, 'jsx.js')).href
-    runAndExit(['--import', loader, join(TUI_DIR, 'main.jsx'), process.cwd()])
+    runAndExit(['--import', loader, join(TUI_DIR, 'main.jsx'), dir], null, openTui)
 }
 
 function resolveCommand([command, subcommand, ...rest]) {

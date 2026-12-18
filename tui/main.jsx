@@ -48,6 +48,7 @@ import {
     panelHeight,
 } from './components/Session.jsx'
 import { Tab, Tabs } from './components/Tab.jsx'
+import { UpdateBanner, useUpdate } from './components/UpdateBanner.jsx'
 import { FocusVisibility } from './focus.js'
 import { MouseContext, createMouseInput } from './mouse.js'
 import { toOptions } from '../lib/args.js'
@@ -688,15 +689,26 @@ function App() {
     // Whether a dialog is open, over the screen or over Account.
     const [screenModal, setScreenModal] = useState(false)
     const [accountModal, setAccountModal] = useState(false)
+    const update = useUpdate()
+    const { installing = false, restarting = false } = update ?? {}
+    const updating = installing || restarting
+    const covered = Boolean(logs) || updating
+    const modal = account ? accountModal : screenModal
 
-    const quit = () => {
-        if (quitting) return
-        setQuitting(true)
-        Promise.all([...Runner.all].map((runner) => runner.stopAll())).then(() => exit())
-    }
+    // Let npm finish replacing the package if Ctrl+C arrives during an update. Otherwise,
+    // show the result briefly and let the driver reopen the current project after Ink exits.
+    useEffect(() => {
+        if (installing) return
+        if (quitting) {
+            Promise.all([...Runner.all].map((runner) => runner.stopAll())).then(() => exit())
+        } else if (restarting) {
+            const timer = setTimeout(() => exit({ restart: dir }), 700)
+            return () => clearTimeout(timer)
+        }
+    }, [quitting, installing, restarting, dir, exit])
 
     useInput((input, key) => {
-        if (key.ctrl && input === 'c') quit()
+        if (key.ctrl && input === 'c') setQuitting(true)
     })
 
     const open = (projectDir) => {
@@ -713,8 +725,8 @@ function App() {
     // The bar at the bottom takes the margin under it (see BAR_ROWS).
     const width = Math.max(0, columns - SCREEN_MARGIN * 2)
     const height = Math.max(0, rows - SCREEN_MARGIN)
-    // The screens take what the bar leaves.
-    const screenHeight = Math.max(0, height - BAR_ROWS)
+    // The screens take what the command bar and the optional update banner leave.
+    const screenHeight = Math.max(0, height - BAR_ROWS - (update ? 1 : 0))
     const logsHeight = panelHeight(height, screenHeight)
 
     return (
@@ -727,6 +739,14 @@ function App() {
         >
             <Box width={width} height={height} flexDirection="column" overflow="hidden">
                 <FocusVisibility />
+                {update && (
+                    <UpdateBanner
+                        update={update}
+                        width={width}
+                        inert={quitting || modal || Boolean(logs)}
+                        quitting={quitting}
+                    />
+                )}
                 <Box width={width} height={screenHeight} flexShrink={0} flexDirection="column">
                     {isProject(dir) ? (
                         <ProjectScreen
@@ -735,7 +755,7 @@ function App() {
                             width={width}
                             height={screenHeight}
                             quitting={quitting}
-                            covered={account || Boolean(logs)}
+                            covered={account || covered}
                             onAccount={(to) => setAccount(to ?? {})}
                             onModal={setScreenModal}
                             onLogs={(initial) => setLogs({ initial })}
@@ -747,7 +767,7 @@ function App() {
                             width={width}
                             height={screenHeight}
                             quitting={quitting}
-                            covered={account || Boolean(logs)}
+                            covered={account || covered}
                             onAccount={() => setAccount({})}
                             onOpen={open}
                             onModal={setScreenModal}
@@ -760,7 +780,7 @@ function App() {
                             width={width}
                             height={screenHeight}
                             quitting={quitting}
-                            covered={Boolean(logs)}
+                            covered={covered}
                             onModal={setAccountModal}
                             onClose={() => {
                                 setAccount(false)
@@ -772,7 +792,7 @@ function App() {
                 <CommandBar
                     open={Boolean(logs)}
                     onToggle={(initial) => setLogs(logs ? null : { initial })}
-                    inert={quitting || (account ? accountModal : screenModal)}
+                    inert={quitting || modal || updating}
                 />
                 {logs && (
                     <SessionPanel
@@ -785,7 +805,7 @@ function App() {
                 )}
                 {/* Over the bar, or over the panel while it is open, over everything. */}
                 <SelectionToast
-                    top={Math.max(0, screenHeight - (logs ? logsHeight : 0) - 1)}
+                    top={Math.max(0, height - BAR_ROWS - (logs ? logsHeight : 0) - 1)}
                     width={width}
                 />
             </Box>
@@ -1498,4 +1518,8 @@ const app = render(
     { alternateScreen: true, stdin: mouse.stdin, exitOnCtrlC: false, incrementalRendering: true },
 )
 mouse.enable()
-app.waitUntilExit().finally(mouse.disable)
+app.waitUntilExit()
+    .finally(mouse.disable)
+    .then((result) => {
+        if (result?.restart && process.connected) process.send(result)
+    })
