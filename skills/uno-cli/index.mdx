@@ -4,9 +4,9 @@ title: Introduction
 
 ## Requirements
 
-- **Node.js 22 or newer** (`node >= 22`)
-- **iOS builds (macOS only)**: Xcode and Xcode Command Line Tools
-- **Android builds**: Android SDK, platform tools (`adb`), and Java/Gradle toolchain
+- **[Node.js](https://nodejs.org/en/download)** 22 or newer (`node >= 22`)
+- **iOS builds (macOS only)**: [Xcode](https://apps.apple.com/app/xcode/id497799835) and [Xcode Command Line Tools](https://developer.apple.com/xcode/resources/)
+- **Android builds**: [Android SDK](https://developer.android.com/studio), [platform tools](https://developer.android.com/tools/releases/platform-tools) (`adb`), and a [JDK](https://adoptium.net/) 17 or newer
 
 ## Installation
 
@@ -16,14 +16,13 @@ Install the CLI globally:
 npm install -g @uno.build/cli
 ```
 
-This adds the `uno` command to your `PATH`, so you can run it from any folder:
+Run `uno` with no command to open its interactive TUI in the current folder:
 
 ```bash command
-uno --version
-uno create --title "My Game"
+uno
 ```
 
-Run `uno` with no command to open its interactive TUI in the current folder, or `uno --help` to list every command.
+Or run `uno --help` to list its commands and use the CLI directly, without the TUI.
 
 ## Agent Skill
 
