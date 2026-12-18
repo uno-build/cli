@@ -6,6 +6,8 @@ import { checkForUpdate, installUpdate } from '../update.js'
 import { Button } from './Button.jsx'
 import { Spinner } from './DeviceList.jsx'
 
+export const UPDATE_BANNER_ROWS = 3
+
 // Lives above the screens, so opening a project neither repeats the check nor undoes ×.
 export function useUpdate() {
     const [update, setUpdate] = useState(null)
@@ -71,8 +73,9 @@ export function UpdateBanner({ update, width, inert, quitting }) {
     const running = useSession().some((command) => command.running)
     return (
         <Box
-            height={1}
+            height={UPDATE_BANNER_ROWS}
             flexShrink={0}
+            paddingY={1}
             paddingLeft={2}
             gap={1}
             backgroundColor={theme.highlight}

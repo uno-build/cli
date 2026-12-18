@@ -48,7 +48,7 @@ import {
     panelHeight,
 } from './components/Session.jsx'
 import { Tab, Tabs } from './components/Tab.jsx'
-import { UpdateBanner, useUpdate } from './components/UpdateBanner.jsx'
+import { UPDATE_BANNER_ROWS, UpdateBanner, useUpdate } from './components/UpdateBanner.jsx'
 import { FocusVisibility } from './focus.js'
 import { MouseContext, createMouseInput } from './mouse.js'
 import { toOptions } from '../lib/args.js'
@@ -726,7 +726,7 @@ function App() {
     const width = Math.max(0, columns - SCREEN_MARGIN * 2)
     const height = Math.max(0, rows - SCREEN_MARGIN)
     // The screens take what the command bar and the optional update banner leave.
-    const screenHeight = Math.max(0, height - BAR_ROWS - (update ? 1 : 0))
+    const screenHeight = Math.max(0, height - BAR_ROWS - (update ? UPDATE_BANNER_ROWS : 0))
     const logsHeight = panelHeight(height, screenHeight)
 
     return (
