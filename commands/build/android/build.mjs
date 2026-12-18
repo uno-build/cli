@@ -39,6 +39,7 @@ import { projectId } from '../../../lib/credentials.js'
 import { CommandError, emit, emitExec, fail, run, step } from '../../../lib/output.js'
 import { loadUnoConfig } from '../../bundle/config.mjs'
 import { bundleNative, ensureRuntime, exec, homePath, readRuntimeVersion } from '../native.mjs'
+import { jdk, jdkTool } from './jdk.mjs'
 import { androidSdk } from './sdk.mjs'
 import { releaseKey, signAab, signApk } from './sign.mjs'
 
@@ -51,7 +52,7 @@ const PROJECT_DIR = path.join(cwd, 'platforms/android')
 // The Maven repository of build.uno:runtime of the release given, which the zip of the release has as maven/. The jar
 // tool of the JDK, which Gradle needs anyway, extracts it on any system.
 function ensureRuntimeRepository(version) {
-    const jar = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin/jar') : 'jar'
+    const jar = jdkTool('jar')
     return ensureRuntime({
         version,
         platform: 'android',
@@ -71,7 +72,7 @@ function gradle(args, sdk, log_path) {
     return new Promise((resolve, reject) => {
         const child = spawn(command, command_args, {
             cwd: PROJECT_DIR,
-            env: { ...process.env, ANDROID_HOME: sdk },
+            env: { ...process.env, ANDROID_HOME: sdk, ...(jdk.home && { JAVA_HOME: jdk.home }) },
             shell: process.platform === 'win32',
             stdio: ['ignore', 'pipe', 'pipe'],
         })
@@ -190,6 +191,12 @@ async function main() {
         })
     }
     const sdk = androidSdk()
+    if (jdk.available === false) {
+        fail('Could not find both java.exe and jar.exe for the Android build.', {
+            code: 'not_installed',
+            hint: 'Set JAVA_HOME to a JDK 17 or newer, such as the jbr folder of Android Studio, then restart uno.',
+        })
+    }
     const what = {
         variant: options.release ? 'release' : 'debug',
         format: options.format,

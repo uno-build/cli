@@ -14,6 +14,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { TYPES, credentialOfFile, savedKeystore } from '../../../lib/credentials.js'
 import { CommandError, emitExec, fail } from '../../../lib/output.js'
 import { homePath } from '../native.mjs'
+import { jdkTool } from './jdk.mjs'
 
 // The variable the tools read the password from.
 export const PASSWORD_VAR = 'UNO_KEYSTORE_SECRET'
@@ -70,11 +71,6 @@ export function runTool(command, args, password, env = {}, { announce = false } 
             )
         })
     })
-}
-
-// A tool of the JDK: the one of JAVA_HOME, as Gradle takes, or else the one of the PATH.
-export function jdkTool(name) {
-    return process.env.JAVA_HOME ? executable(path.join(process.env.JAVA_HOME, 'bin'), name) : name
 }
 
 // The newest build-tools of the SDK that has apksigner, whose zipalign goes with it.

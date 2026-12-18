@@ -22,9 +22,9 @@ import {
 } from '../../../lib/credentials.js'
 import { emit, fail } from '../../../lib/output.js'
 import { readProjects } from '../../../lib/projects.js'
+import { jdkTool } from '../../build/android/jdk.mjs'
 import {
     PASSWORD_VAR,
-    jdkTool,
     onlyKey,
     keystoreOpens,
     keystorePassword,
