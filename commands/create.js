@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { CommandError, fail, parseFlags, resolveArgs, run } from '../lib/args.js'
+import { npmCommand } from '../lib/npm.js'
 import { emitExec, step } from '../lib/output.js'
 import { rememberProject } from '../lib/projects.js'
 import { slug } from '../lib/text.js'
@@ -125,7 +126,11 @@ function generatedFiles(dirs, args, id) {
 function npm(dir, args) {
     emitExec('npm', args)
     return new Promise((resolvePromise, reject) => {
-        const child = spawn('npm', args, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] })
+        const child = spawn(...npmCommand(args), {
+            cwd: dir,
+            stdio: ['ignore', 'pipe', 'pipe'],
+            windowsHide: true,
+        })
         let stdout = ''
         let output = ''
         child.stdout.on('data', (data) => {

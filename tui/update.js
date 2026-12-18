@@ -6,6 +6,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import semver from 'semver'
+import { npmCommand } from '../lib/npm.js'
 
 const ROOT = join(import.meta.dirname, '..')
 const manifest = (dir) => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
@@ -35,10 +36,7 @@ const run = promisify(execFile)
 // The only variable argument is the package from our own manifest at a validated version.
 async function runNpm(args) {
     const options = { cwd: homedir(), timeout: 120_000, windowsHide: true }
-    const { stdout } =
-        process.platform === 'win32'
-            ? await run('cmd.exe', ['/d', '/c', 'npm', ...args], options)
-            : await run('npm', args, options)
+    const { stdout } = await run(...npmCommand(args), options)
     return stdout.trim()
 }
 
