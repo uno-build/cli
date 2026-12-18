@@ -1,39 +1,37 @@
 // The events of the commands as text for a terminal, for uno run by hand (see tui/print.js).
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { colorDepth, createPrinter, lineText } from '../tui/print.js'
+import { createPrinter, lineText, useColor } from '../tui/print.js'
 import { line } from '../tui/events.js'
 
 // Prints the events, as NDJSON lines, and returns what it wrote.
-function printed(events, { args = ['bundle'], depth = 0 } = {}) {
+function printed(events, { args = ['bundle'], color = false } = {}) {
     let out = ''
-    const printLine = createPrinter({ args, cwd: '/project', depth, write: (text) => (out += text) })
+    const printLine = createPrinter({ args, cwd: '/project', color, write: (text) => (out += text) })
     for (const event of events) printLine(typeof event === 'string' ? event : JSON.stringify(event))
     return out
 }
 
-describe('colorDepth', () => {
-    test('none with NO_COLOR, without a terminal and on a dumb one', () => {
-        assert.equal(colorDepth({ env: { NO_COLOR: '1' }, tty: true }), 0)
-        assert.equal(colorDepth({ env: {}, tty: false }), 0)
-        assert.equal(colorDepth({ env: { TERM: 'dumb' }, tty: true }), 0)
-    })
-
-    test('24 bits when COLORTERM says so, and else 256 colours', () => {
-        assert.equal(colorDepth({ env: { COLORTERM: 'truecolor' }, tty: true }), 24)
-        assert.equal(colorDepth({ env: {}, tty: true }), 8)
+describe('useColor', () => {
+    test('not with NO_COLOR, without a terminal nor on a dumb one', () => {
+        assert.equal(useColor({ env: { NO_COLOR: '1' }, tty: true }), false)
+        assert.equal(useColor({ env: {}, tty: false }), false)
+        assert.equal(useColor({ env: { TERM: 'dumb' }, tty: true }), false)
+        assert.equal(useColor({ env: {}, tty: true }), true)
     })
 })
 
 describe('lineText', () => {
     test('is the text alone without colours', () => {
-        assert.equal(lineText(line('success', '✔ ', { text: 'Done', bold: true }), 0), '✔ Done')
+        assert.equal(lineText(line('success', '✔ ', { text: 'Done', bold: true }), false), '✔ Done')
     })
 
-    test('paints each piece, in the colour of its kind when it has none', () => {
-        const text = lineText(line('error', 'boom'), 24)
-        assert.match(text, /^\x1b\[38;2;\d+;\d+;\d+mboom\x1b\[0m$/)
-        assert.match(lineText(line('error', 'boom'), 8), /^\x1b\[38;5;\d+mboom\x1b\[0m$/)
+    test('keeps the colour of the terminal for text, and the basic colours of ANSI for the rest', () => {
+        assert.equal(lineText(line('out', 'text'), true), 'text')
+        assert.equal(lineText(line('error', 'boom'), true), '\x1b[31mboom\x1b[0m')
+        assert.equal(lineText(line('note', 'hint'), true), '\x1b[2mhint\x1b[0m')
+        assert.equal(lineText(line('out', { text: 'Title', bold: true }), true), '\x1b[1mTitle\x1b[0m')
+        assert.equal(lineText(line('out', { text: 'https://uno.build', href: 'https://uno.build' }), true), '\x1b[36mhttps://uno.build\x1b[0m')
     })
 })
 
@@ -56,7 +54,7 @@ describe('createPrinter', () => {
                 { type: 'step', id: '1', title: 'Copying', status: 'start' },
                 { type: 'step', id: '1', title: 'Copying', status: 'done' },
             ],
-            { depth: 8 },
+            { color: true },
         )
         assert.equal(out.split('\x1b[1A\r\x1b[2K').length, 2)
     })
