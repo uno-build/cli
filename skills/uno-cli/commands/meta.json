@@ -8,10 +8,10 @@
     "build",
     "submit",
     "credentials",
-    "app-id",
     "builds",
     "devices",
     "doctor",
-    "symbolicate"
+    "symbolicate",
+    "app-id"
   ]
 }

@@ -2,8 +2,9 @@
 // lines as the log of the TUI (see events.js), in colours of the terminal (see lineText), written as they come. bin/uno.js
 // uses it when stdout is a terminal, or with UNO_OUTPUT=human; anything else, like a pipe, an agent
 // or the TUI, gets the NDJSON as it is.
+import path from "node:path"
 import { parseEvent } from "../lib/output.js"
-import { KIND_COLORS, eventLines, line, resultLines, stepLine } from "./events.js"
+import { KIND_COLORS, eventLines, line, resultLines, shellQuote, stepLine } from "./events.js"
 import { theme } from "./theme.js"
 
 const RESET = "\x1b[0m"
@@ -82,6 +83,16 @@ export function createPrinter({ args = [], cwd = process.cwd(), write, color = u
         const indent = indentOf(event.parent)
         const lines = event.type === "result" ? resultLines(args, event.data, cwd) : eventLines(event, cwd)
         for (const shown of lines) print(shown, indent)
+        if (event.type === "result" && args[0] === "create" && event.data?.dir) {
+            const relative = path.relative(cwd, event.data.dir)
+            const dir = /^[~-]/.test(relative) ? `./${relative}` : relative
+            const command = (text) => line("out", "  ", { text: "$", fg: theme.text.tertiary }, " ", text)
+            print(line("out"))
+            print(line("out", dir ? "Open your project folder and launch the uno TUI" : "Launch the uno TUI"))
+            print(line("out"))
+            if (dir) print(command(`cd ${shellQuote(dir)}`))
+            print(command("uno"))
+        }
         if (lines.length) lastStart = null
     }
 }

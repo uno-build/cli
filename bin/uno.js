@@ -21,7 +21,7 @@ const TUI_DIR = join(ROOT, 'tui')
 // run-ios.js of run.js, and else a command with a dash in its name, like app-id.js.
 // The commands in the order of the docs (skills/uno-cli/commands/meta.json, which a test checks),
 // and any other one after them, by name.
-const ORDER = ['create', 'run', 'bundle', 'build', 'submit', 'credentials', 'app-id', 'builds', 'devices', 'doctor', 'symbolicate']
+const ORDER = ['create', 'run', 'bundle', 'build', 'submit', 'credentials', 'builds', 'devices', 'doctor', 'symbolicate', 'app-id']
 
 function commands() {
     const names = readdirSync(COMMANDS_DIR)

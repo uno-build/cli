@@ -36,6 +36,14 @@ describe('lineText', () => {
 })
 
 describe('createPrinter', () => {
+    test('uno create ends with commands for the actual project folder', () => {
+        const events = [{ type: 'result', data: { title: 'My Game', dir: '/project/My Game' } }]
+        const args = ['create']
+        const ending = "\n\nOpen your project folder and launch the uno TUI\n\n  $ cd 'My Game'\n  $ uno\n"
+        assert.ok(printed(events, { args }).endsWith(ending))
+        assert.ok(printed(events, { args, color: true }).endsWith(ending.replaceAll('$', '\x1b[2m$\x1b[0m')))
+    })
+
     test('a step is a line as it starts and one as it ends, with what goes on inside it further in', () => {
         const out = printed([
             { type: 'step', id: '1', title: 'Bundling', status: 'start' },

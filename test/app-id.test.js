@@ -100,6 +100,17 @@ describe('the app id', () => {
         assert.match(readFileSync(pbxproj, 'utf8'), /\$\(BASE\)\.tests/)
     })
 
+    test('uno app-id shows manual changes and provisional status per platform', () => {
+        const cwd = project('different')
+        const file = join(cwd, 'platforms/ios/App.xcodeproj/project.pbxproj')
+        writeFileSync(file, readFileSync(file, 'utf8').replaceAll('uno.build.game', 'com.example.game'))
+        const result = spawnSync(process.execPath, [UNO, 'app-id'], {
+            cwd, encoding: 'utf8', env: { ...process.env, UNO_OUTPUT: 'human', NO_COLOR: '1' },
+        })
+        assert.equal(result.status, 0, result.stderr)
+        assert.equal(result.stdout, 'iOS bundle ID           com.example.game\nAndroid application ID  uno.build.game  (provisional)\n')
+    })
+
     test('uno app-id says it, and --set takes only a real one', () => {
         const root = project('said')
         assert.deepEqual(uno(['app-id'], { cwd: root }).data, {

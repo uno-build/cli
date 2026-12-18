@@ -26,10 +26,10 @@ description: Create, run, bundle, build, sign, and publish uno apps for Web, iOS
 - `uno bundle`: bundle JS/TS and WGSL shaders for `web`, `native`, or `all`.
 - `uno build`: produce distributable Web, iOS (`.ipa` / `.app`), or Android (`.apk` / `.aab`) builds.
 - `uno builds`: list or delete builds produced by `uno build`.
-- `uno app-id`: read or update the iOS bundle ID and Android application ID (`--set`, `--team`).
 - `uno credentials`: manage keystores, Google service account keys, Apple certificates, provisioning profiles, and App Store Connect API keys.
 - `uno submit`: upload builds to App Store Connect (TestFlight) or Google Play, or list store builds.
 - `uno symbolicate`: map bundle stack trace positions back to original sources using source maps.
+- `uno app-id`: read or update the iOS bundle ID and Android application ID (`--set`, `--team`).
 
 ## References
 
@@ -42,10 +42,10 @@ description: Create, run, bundle, build, sign, and publish uno apps for Web, iOS
 - [`uno build`](commands/build.mdx)
 - [`uno submit`](commands/submit.mdx)
 - [`uno credentials`](commands/credentials.mdx)
-- [`uno app-id`](commands/app-id.mdx)
 - [`uno builds`](commands/builds.mdx)
 - [`uno devices`](commands/devices.mdx)
 - [`uno doctor`](commands/doctor.mdx)
 - [`uno symbolicate`](commands/symbolicate.mdx)
+- [`uno app-id`](commands/app-id.mdx)
 - [`~/.uno`](uno-home.mdx)
 - [NDJSON Output](ndjson-output.mdx)

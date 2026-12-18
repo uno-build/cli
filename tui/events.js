@@ -5,6 +5,7 @@
 // colours: the look is all here.
 import { homedir } from "node:os"
 import path from "node:path"
+import { isProvisional } from "../lib/provisional.js"
 import { formatBytes } from "../lib/text.js"
 import { theme } from "./theme.js"
 
@@ -284,7 +285,12 @@ const RESULTS = {
                   shown: ["appId", "previous", "platforms", "apple"],
               }
             : {
-                  lines: [line("info", `App id ${data.appId}`, muted(data.provisional ? "  provisional" : ""))],
+                  lines: [
+                      ["iOS bundle ID", data.ios],
+                      ["Android application ID", data.android],
+                  ].filter(([, id]) => id).map(([label, id]) =>
+                      line("out", muted(label.padEnd(24)), { text: id, bold: true }, isProvisional(id) && muted("  (provisional)")),
+                  ),
                   shown: ["appId", "ios", "android", "provisional"],
               },
     bundle: (data, cwd) => ({
