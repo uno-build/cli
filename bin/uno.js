@@ -19,14 +19,21 @@ const TUI_DIR = join(ROOT, 'tui')
 
 // A script with a dash is a subcommand when the part before it is a command of its own, like
 // run-ios.js of run.js, and else a command with a dash in its name, like app-id.js.
+// The commands in the order of the docs (skills/uno-cli/commands/meta.json, which a test checks),
+// and any other one after them, by name.
+const ORDER = ['create', 'run', 'bundle', 'build', 'submit', 'credentials', 'app-id', 'builds', 'devices', 'doctor', 'symbolicate']
+
 function commands() {
     const names = readdirSync(COMMANDS_DIR)
         .filter((file) => file.endsWith('.js'))
         .map((file) => file.slice(0, -3))
-    return names.map((name) => {
-        const [parent] = name.split('-')
-        return name.includes('-') && names.includes(parent) ? name.replace('-', ' ') : name
-    })
+    const rank = (name) => (ORDER.includes(name) ? ORDER.indexOf(name) : ORDER.length)
+    return names
+        .map((name) => {
+            const [parent] = name.split('-')
+            return name.includes('-') && names.includes(parent) ? name.replace('-', ' ') : name
+        })
+        .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
 }
 
 // The description of a command, which its --help gives: each script runs at once, so it takes

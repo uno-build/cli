@@ -63,6 +63,15 @@ describe('uno', () => {
         assert.ok(events[0].data.args.some((arg) => arg.flag === '--version'))
     })
 
+    test('--help lists the commands in the order of the docs', () => {
+        const { pages } = JSON.parse(readFileSync(new URL('../skills/uno-cli/commands/meta.json', import.meta.url), 'utf8'))
+        const { events } = uno(['--help'])
+        assert.deepEqual(
+            events[0].data.commands.map((entry) => entry.command),
+            pages.filter((page) => page !== 'uno').map((page) => `uno ${page}`),
+        )
+    })
+
     test('--version is a result with the version of package.json', () => {
         const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
         for (const flag of ['--version', '-v']) {
