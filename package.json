@@ -13,6 +13,9 @@
     "bin": {
         "uno": "bin/uno.js"
     },
+    "publishConfig": {
+        "access": "public"
+    },
     "files": [
         "bin",
         "commands",
