@@ -18,12 +18,13 @@
 //
 // Usage: node commands/run/web.mjs [--site <dir>] [--config <file>] [--timeout <seconds>] [--exit-on-error]
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, rm, symlink } from 'node:fs/promises'
+import { mkdir, readdir, rm } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { parseArgs } from 'node:util'
 import { gzipSync } from 'node:zlib'
 import { context } from 'esbuild'
+import { linkSiteEntry } from './web-site.mjs'
 import { openBrowser } from '../../lib/browser.js'
 import { emit, fail, run, step } from '../../lib/output.js'
 import { loadUnoConfig, resolveBundleArgs } from '../bundle/config.mjs'
@@ -48,8 +49,7 @@ async function linkSite(uno_config, site_dir) {
         if (existsSync(assets_path)) links.push([assets_path, 'assets'])
     }
     for (const [from, file] of links) {
-        // A junction on Windows, which needs no rights to make, for a folder.
-        await symlink(from, path.join(site_dir, file), 'junction')
+        await linkSiteEntry(from, path.join(site_dir, file))
     }
 }
 
