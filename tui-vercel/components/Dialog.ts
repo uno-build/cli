@@ -6,6 +6,7 @@ import {
     inset,
     split,
     widthOf,
+    wrap,
     type Frame,
     type Key,
     type Rect,
@@ -49,8 +50,10 @@ export function dialog(
         },
         (root) =>
             Dialog.Content(root, rect, (part) => {
-                const area = inset(part.rect, [1, 2])
-                const [header, , content, , footer] = split(area, 'rows', [1, 1, -1, 1, 1])
+                const padding = opts.height + 8 <= rect.rows ? 1 : 0
+                const gap = opts.height + 6 <= rect.rows ? 1 : 0
+                const area = inset(part.rect, [padding, 2])
+                const [header, , content, , footer] = split(area, 'rows', [1, gap, -1, gap, 1])
                 label(frame, header, opts.title, theme.text.primary, bg, true)
                 label(
                     frame,
@@ -85,23 +88,37 @@ export function question(
         description: string
         answers?: [string, string][]
         initial?: string
+        placeholder?: string
         draft?: string
         onEdit?: (value: string) => void
         items?: Choice[]
+        warning?: string
+        busy?: string
+        failure?: string
         error?: string
         onAnswer: (value: string) => void
         cancel: () => void
     },
 ) {
     const { items, initial, answers = [] } = opts
-    const hint =
-        (items
-            ? 'Enter choose'
-            : initial
-              ? 'Enter accept · Tab edit the default'
-              : 'Enter accept') +
-        ' · Esc ' +
-        (answers.length ? 'back' : 'close')
+    const status = opts.busy ?? opts.failure
+    const escape = answers.length ? 'Esc back' : 'Esc close'
+    const hint = status
+        ? escape
+        : (items
+              ? 'Enter choose'
+              : initial
+                ? 'Enter accept · Tab edit the default'
+                : 'Enter accept') +
+          ' · ' +
+          escape
+    const offset = opts.gutter + 4
+    const width = Math.min(76, frame.rect.columns - 6) - 6 - offset
+    const description = wrap(opts.description, width)
+    const warning = opts.warning && !status ? wrap(opts.warning, width) : []
+    const errors = opts.error ? wrap(opts.error, width) : []
+    const info = status ? wrap(status, width) : []
+    const fieldRows = status ? info.length : items ? Math.min(items.length, 8) : 1
     let editDefault: (() => void) | undefined
     dialog(
         frame,
@@ -110,9 +127,10 @@ export function question(
             hint,
             height:
                 answers.length * 2 +
-                1 +
-                (items ? Math.min(items.length, 8) : 1) +
-                (opts.error ? 1 : 0),
+                description.length +
+                warning.length +
+                fieldRows +
+                errors.length,
             keys(key) {
                 if (key.name !== 'tab' || !editDefault) return false
                 editDefault()
@@ -120,11 +138,14 @@ export function question(
             },
         },
         (area) => {
-            const offset = opts.gutter + 4
             const bg = theme.bg.raised
+            // In a short terminal, give the prompt and the editable field
+            // priority over the trail of previously answered questions.
+            const needed =
+                description.length + warning.length + (status ? info.length : 1) + errors.length
             const visible = Math.min(
                 answers.length,
-                Math.max(0, Math.floor((area.rows - 2 - (opts.error ? 1 : 0)) / 2)),
+                Math.max(0, Math.floor((area.rows - needed) / 2)),
             )
             for (let i = 0; i < visible; i++) {
                 const [badge, value] = answers[answers.length - visible + i]
@@ -137,7 +158,7 @@ export function question(
                 )
                 label(frame, row(area, i * 2, offset), value, theme.text.secondary, bg)
             }
-            const y = visible * 2
+            let y = visible * 2
             label(
                 frame,
                 row(area, y, 1),
@@ -146,13 +167,34 @@ export function question(
                 bg,
                 true,
             )
-            label(frame, row(area, y, offset), opts.description, theme.text.primary, bg, true)
-            const field = {
-                ...row(area, y + 1, offset),
-                rows: area.rows - y - 1 - (opts.error ? 1 : 0),
+            for (const line of description)
+                label(frame, row(area, y++, offset), line, theme.text.primary, bg, true)
+            if (status) {
+                for (const line of info)
+                    label(
+                        frame,
+                        row(area, y++, offset),
+                        line,
+                        opts.failure ? theme.status.danger : theme.text.secondary,
+                        bg,
+                    )
+                return
             }
-            if (opts.error)
-                label(frame, row(area, area.rows - 1, offset), opts.error, theme.status.danger, bg)
+            for (const line of warning.slice(0, Math.max(0, area.rows - y - 1 - errors.length)))
+                label(frame, row(area, y++, offset), line, theme.status.warning, bg)
+            const errorRows = Math.min(errors.length, area.rows - y - 1)
+            const field = {
+                ...row(area, y, offset),
+                rows: area.rows - y - errorRows,
+            }
+            for (let i = 0; i < errorRows; i++)
+                label(
+                    frame,
+                    row(area, area.rows - errorRows + i, offset),
+                    errors[i],
+                    theme.status.danger,
+                    bg,
+                )
             const id = opts.id + '-' + opts.badge
             if (items) {
                 Listbox.Root(
@@ -196,7 +238,7 @@ export function question(
                         id,
                         label: opts.description,
                         autoFocus: true,
-                        placeholder: initial,
+                        placeholder: initial || opts.placeholder,
                         defaultValue: opts.draft,
                         onValueChange: opts.onEdit,
                         onSubmit(value) {

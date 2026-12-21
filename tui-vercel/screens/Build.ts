@@ -1,6 +1,6 @@
 import { relative } from 'node:path'
 import { inset, widthOf, type Rect, type Frame } from 'tui'
-import { listBuilds } from '../../lib/builds.js'
+import { installTarget, listBuilds } from '../../lib/builds.js'
 import { dateText } from '../../tui/events.js'
 import { theme } from '../../tui/theme.js'
 import { storeKeyPlace } from '../../tui/places.js'
@@ -10,6 +10,7 @@ import { createTable, type RecordRow } from '../components/Table.ts'
 import { tabs } from '../components/Tabs.ts'
 import type { Selection } from '../components/Selectable.ts'
 import { storeTabs, type Navigation } from '../state/navigation.ts'
+import type { Install } from '../state/run.ts'
 
 interface Build {
     id: string
@@ -68,18 +69,34 @@ function record(build: Build, dir: string, submit: boolean): RecordRow {
     }
 }
 
-// This stage is read-only. Only local manifests are loaded. Store access and
-// signing stay in the existing CLI until their own workflows are migrated.
-export function createBuilds(dir: string | undefined, nav: Navigation, selection: Selection) {
+// Run can open an existing artifact without building or signing it again.
+export function createBuilds(
+    dir: string | undefined,
+    nav: Navigation,
+    selection: Selection,
+    run: (build: Install) => void,
+) {
     const builds = createTable(),
         submits = createTable()
     let history: Build[] = []
+    let records: RecordRow[] = []
     function refresh() {
         history = dir ? listBuilds(dir) : []
+        records = history.map((build) => {
+            const row = record(build, dir!, false)
+            if (!row.failed) {
+                const { platform, kinds } = installTarget(build)
+                if (kinds)
+                    row.action = {
+                        label: 'Run',
+                        press: () => run({ id: build.id, platform, kinds }),
+                    }
+            }
+            return row
+        })
     }
     function build(frame: Frame, body: Rect, more: () => void) {
         const area = inset(body, [body.rows < 7 ? 0 : 1, 2])
-        const records = history.map((b) => record(b, dir!, false))
         let end = builds(frame, area, selection, records)
         if (!records.length) {
             const heading = 'Nothing is built yet'

@@ -50,9 +50,9 @@ export function createView(
     const selection = createSelection(copy)
     const log = createLog(copy)
     const session = createSession(copy)
-    const run = createRun(project, log)
+    const run = createRun(project, log, nav, selection)
     const welcome = project.welcome ? createWelcome(project, log, selection, open) : null
-    const builds = createBuilds(project.dir, nav, selection)
+    const builds = createBuilds(project.dir, nav, selection, run.install)
     const modal = () => Boolean(guide || welcome?.modal || run.modal)
     const activeLog = () => (session.open ? session.log : log)
 
@@ -79,7 +79,7 @@ export function createView(
             else return false
         } else if (!session.open && !nav.account && !welcome && nav.tab === 'run') {
             if (key.text === 'r') run.action()
-            else if (key.text === 'd' && project.scan) project.scan()
+            else if (key.text === 'd' && project.execute) void run.scan()
             else return false
         } else return false
         return true
@@ -251,6 +251,7 @@ export function createView(
         },
         close() {
             closing = true
+            run.cancel()
         },
     }
 }

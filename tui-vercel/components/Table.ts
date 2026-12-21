@@ -3,12 +3,13 @@ import { theme } from '../../tui/theme.js'
 import { label, row, rule } from './Layout.ts'
 import type { Selection } from './Selectable.ts'
 import { createList } from './ScrollView.ts'
-import { keyboardFocus } from './Button.ts'
+import { button, keyboardFocus } from './Button.ts'
 
 export interface RecordRow {
     cells: string[]
     detail: string
     failed?: boolean
+    action?: { label: string; press: () => void }
 }
 
 // Status stays on the left. The other fields are right-grouped, with the
@@ -102,13 +103,25 @@ export function createTable() {
                         bg,
                     )
                     fields(rect, record.cells, bg, record.failed)
+                    const action = record.action
+                    const room = action ? widthOf(action.label) + 4 : 0
                     selection.cell(
                         frame,
-                        row(rect, 1, 3),
+                        row(rect, 1, 3, rect.columns - 3 - room),
                         record.detail,
                         record.failed ? theme.status.danger : theme.text.tertiary,
                         bg,
                     )
+                    if (action)
+                        button(
+                            frame,
+                            row(rect, 1, rect.columns - room + 1),
+                            id + '-action-' + i,
+                            action.label,
+                            action.press,
+                            'tinted',
+                            { focusable: i === selected },
+                        )
                 },
             },
         )

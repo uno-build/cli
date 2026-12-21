@@ -9,9 +9,11 @@ import { createQRCode } from './components/QRCode.ts'
 import { createLog } from './components/LogView.ts'
 import { createSelection } from './components/Selectable.ts'
 import { createWelcome } from './screens/Welcome.ts'
-import { theme } from '../tui/theme.js'
+import { palette, theme } from '../tui/theme.js'
 import { createView } from './app.ts'
 import { Command } from '../tui/runner.js'
+import { ARGS as RUN_ARGS } from '../commands/run/args.mjs'
+import { setImmediate } from 'node:timers/promises'
 import { demoProject, openProject, type LogLine } from './state/project.ts'
 
 function setup(t: TestContext) {
@@ -138,6 +140,8 @@ test('a replaced step is rewrapped and styled, including after a resize', (t) =>
         app.resize(columns, rows)
         const link = app.find(href)!
         assert.equal(app.cell(link.x, link.y).link, href)
+        app.input('\x1b[<35;' + (link.x + 1) + ';' + (link.y + 1) + 'M')
+        assert.equal(app.cell(link.x, link.y).fg, palette.mist.toLowerCase())
         assert.ok(app.find('↑ Logs'))
     }
     app.resize(25, 8)
@@ -146,34 +150,17 @@ test('a replaced step is rewrapped and styled, including after a resize', (t) =>
     assert.ok(app.find(href))
 })
 
-test('device scan uses Uno identifiers and leaves physical iOS signing to Ink', async (t) => {
-    const devices = [
-        { platform: 'ios', kind: 'simulator', name: 'Simulator', udid: 'abc' },
-        { platform: 'ios', kind: 'device', name: 'Phone', udid: 'def' },
-        { platform: 'android', kind: 'device', name: 'Tablet', udid: 'ghi' },
-    ]
-    const start = t.mock.method(Command.prototype, 'start', function (this: Command) {
-        assert.deepEqual(this.args, ['devices'])
-        this.ingest(JSON.stringify({ type: 'result', data: { devices } }))
-        queueMicrotask(() => this.emit('close'))
-        return this
-    })
-    const project = openProject(process.cwd(), () => {})
-    t.after(() => project.close())
-    project.scan!()
-    project.scan!()
-    assert.equal(project.scanning, true)
-    await Promise.resolve()
-    assert.equal(start.mock.callCount(), 1)
-    assert.equal(project.scanning, false)
-    assert.deepEqual(
-        project.targets.map((target) => target.args),
-        [
-            ['run', '--platform', 'web'],
-            ['run', '--platform', 'ios', '--device', 'abc'],
-            ['run', '--platform', 'android', '--device', 'ghi'],
-        ],
-    )
+test('dragging above the log scrolls and includes the newly revealed line in the selection', (t) => {
+    const { app, copies, drag, lines, refresh } = setup(t)
+    lines.splice(0, lines.length, ...Array.from({ length: 30 }, (_, i) => line('entry ' + (i + 1))))
+    refresh()
+    const first = app.screen().findIndex((s) => s.includes('entry '))
+    const x = app.screen()[first].indexOf('entry ')
+    const number = Number(app.screen()[first].match(/entry (\d+)/)![1])
+    drag(x + 7, first, x, first - 1)
+    app.press('c')
+    assert.deepEqual(copies, ['entry ' + (number - 1) + '\nentry ' + number])
+    assert.ok(app.find('paused'))
 })
 
 function fixture(t: TestContext, welcome = false) {
@@ -477,4 +464,311 @@ test('QR sizes preserve the quiet zone and never clip', () => {
     assert.equal(app.cell(4, 2).text, '█')
     app.resize(28, 15)
     assert.ok(app.screen().every((s) => !s))
+})
+
+const simulator = {
+    platform: 'ios',
+    kind: 'simulator',
+    name: 'Simulator',
+    udid: 'abc',
+    os: '18.2.1',
+    booted: true,
+}
+const phone = { platform: 'ios', kind: 'device', name: 'Phone', udid: 'def', os: '17.6' }
+const tablet = { platform: 'android', kind: 'device', name: 'Tablet', udid: 'ghi', os: '14' }
+
+// Exercise the real runner and the question flow. Only replace the child process
+// boundary and the query to Xcode, so no signing or installation reaches a device.
+function runFixture(t: TestContext) {
+    const screen = fixture(t)
+    const calls: Command[] = []
+    function finish(command: Command, data?: object, error?: string) {
+        if (error) command.ingest(JSON.stringify({ type: 'error', message: error }))
+        if (data) command.ingest(JSON.stringify({ type: 'result', data }))
+        command.status = error ? 'failed' : data ? 'exited' : 'stopped'
+        command.ended = Date.now()
+        command.emit('change')
+        command.emit('close')
+    }
+    t.mock.method(Command.prototype, 'start', function (this: Command) {
+        calls.push(this)
+        this.started = Date.now()
+        this.ingest('log for ' + this.args.join(' '))
+        this.emit('change')
+        return this
+    })
+    t.mock.method(Command.prototype, 'stop', function (this: Command) {
+        this.status = 'stopping'
+        this.emit('status')
+        this.emit('change')
+        finish(this)
+    })
+    const teams = t.mock.method(RUN_ARGS.team, 'options', () => [
+        { value: 'FREE', label: 'Personal', hint: '(FREE, free)' },
+        { value: 'TEAM', label: 'Studio', hint: '(TEAM)' },
+    ])
+    async function flush() {
+        await setImmediate()
+        screen.app.frame.redraw()
+        screen.app.settle()
+    }
+    async function complete(data?: object, error?: string) {
+        finish(calls.at(-1)!, data, error)
+        await flush()
+    }
+    async function choose(platform: string) {
+        screen.click('+ Run')
+        screen.click(platform)
+        assert.deepEqual(calls.at(-1)?.args, ['devices', '--platform', platform.toLowerCase()])
+        assert.ok(screen.app.find('Looking for devices'))
+        await complete({ devices: [simulator, phone, tablet] })
+    }
+    function bundle(id: string) {
+        const folder = join(screen.dir, 'platforms/ios/App.xcodeproj')
+        mkdirSync(folder, { recursive: true })
+        writeFileSync(join(folder, 'project.pbxproj'), 'PRODUCT_BUNDLE_IDENTIFIER = ' + id + ';')
+    }
+    function build(id: string, extra: object, artifact?: string) {
+        const folder = join(screen.dir, 'dist/builds', id)
+        mkdirSync(folder, { recursive: true })
+        writeFileSync(join(folder, 'build.json'), JSON.stringify({ id, status: 'built', ...extra }))
+        if (artifact) writeFileSync(join(folder, artifact), '')
+    }
+    function install() {
+        const y = screen.app.screen().findIndex((line, i) => i > 4 && line.includes('Run'))
+        assert.ok(y >= 0, screen.app.screen().join('\n'))
+        screen.app.click(screen.app.screen()[y].lastIndexOf('Run'), y)
+    }
+    return { ...screen, calls, complete, flush, choose, teams, bundle, build, install }
+}
+
+test('device discovery is scoped by platform, never runs a stale device and keeps prior logs', async (t) => {
+    const { app, project, calls, complete, choose, click, teams } = runFixture(t)
+    app.press('d')
+    app.press('d')
+    assert.deepEqual(
+        calls.map((c) => c.args),
+        [['devices']],
+    )
+    await complete({ devices: [simulator, phone, tablet] })
+    assert.ok(app.find('3 mobile targets found'))
+    assert.equal(project.targets.length, 0)
+    await choose('iOS')
+    assert.ok(app.find('Simulator (simulator, 18.2.1, booted)'))
+    assert.equal(app.find('Tablet'), null)
+    click('Simulator')
+    assert.deepEqual(calls.at(-1)?.args, ['run', '--platform', 'ios', '--device', 'abc'])
+    assert.ok(app.find('iOS 18.2'))
+    await choose('Android')
+    assert.ok(app.find('Tablet (device, Android 14)'))
+    click('Tablet')
+    assert.deepEqual(calls.at(-1)?.args, ['run', '--platform', 'android', '--device', 'ghi'])
+    assert.equal(teams.mock.callCount(), 0)
+    click('+ Run')
+    click('iOS')
+    await complete({ devices: [] })
+    assert.ok(app.find('There is no iOS simulator'))
+    app.press('escape')
+    app.press('escape')
+    assert.equal(project.targets.length, 2)
+    assert.ok(app.find('Simulator (Simulator)'))
+    assert.ok(app.find('log for run'))
+})
+
+test('physical iOS signs with the selected team and persists an app id before running', async (t) => {
+    const { app, dir, calls, bundle, choose, click, complete, project } = runFixture(t)
+    bundle('uno.build.orbital')
+    await choose('iOS')
+    click('Phone')
+    assert.ok(app.find('Which team should sign it?'))
+    assert.ok(app.find('Personal (FREE, free)'))
+    click('Studio')
+    assert.ok(app.find('com.example.orbital'))
+    assert.ok(app.find('It cannot change once the app is published.'))
+    app.press('enter')
+    assert.ok(app.find('app-id is required'))
+    app.resize(60, 13)
+    app.type('bad')
+    app.press('enter')
+    assert.ok(app.find('com.example.mygame)'))
+    app.resize(80, 24)
+    for (let i = 0; i < 3; i++) app.press('backspace')
+    app.type('uno.build.mine')
+    app.press('enter')
+    assert.ok(app.find('provisional app ids'))
+    assert.equal(calls.length, 1)
+    app.press('escape')
+    click('Studio')
+    app.type('com.example.orbit')
+    app.press('enter')
+    assert.deepEqual(calls.at(-1)?.args, [
+        'app-id',
+        '--set',
+        'com.example.orbit',
+        '--team',
+        'TEAM',
+        '--dir',
+        dir,
+    ])
+    assert.equal(calls.at(-1)?.cwd, dir)
+    app.press('enter')
+    assert.equal(calls.length, 2)
+    await complete(undefined, 'Another team owns this app id')
+    assert.equal(project.targets.length, 0)
+    assert.ok(app.find('Another team owns this app id'))
+    assert.ok(app.find('com.example.orbit'))
+    app.type('al')
+    app.press('enter')
+    assert.equal(calls.at(-1)?.args[2], 'com.example.orbital')
+    await complete({ appId: 'com.example.orbital' })
+    const args = ['run', '--platform', 'ios', '--device', 'def', '--team', 'TEAM']
+    assert.deepEqual(calls.at(-1)?.args, args)
+    assert.equal(project.targets.length, 1)
+    await complete(undefined, 'Could not install')
+    click('Retry')
+    assert.deepEqual(calls.at(-1)?.args, args)
+    assert.equal(calls.filter((c) => c.args[0] === 'app-id').length, 2)
+})
+
+test('a configured iPhone skips app id registration, a missing team allows stepping back', async (t) => {
+    const { app, calls, bundle, choose, click, teams } = runFixture(t)
+    bundle('com.example.app')
+    teams.mock.mockImplementationOnce(() => {
+        throw new Error('Add an account in Xcode')
+    })
+    await choose('iOS')
+    click('Phone')
+    assert.ok(app.find('Add an account in Xcode'))
+    app.press('escape')
+    click('Phone')
+    click('Personal')
+    assert.deepEqual(calls.at(-1)?.args, [
+        'run',
+        '--platform',
+        'ios',
+        '--device',
+        'def',
+        '--team',
+        'FREE',
+    ])
+    assert.equal(calls.length, 2)
+})
+
+test('Esc cancels discovery or a pending registration, and stale completions cannot launch', async (t) => {
+    const { app, calls, bundle, choose, click, flush, project } = runFixture(t)
+    bundle('uno.build.game')
+    click('+ Run')
+    click('Android')
+    app.press('escape')
+    assert.equal(calls[0].status, 'stopped')
+    app.press('escape')
+    await choose('iOS')
+    click('Phone')
+    click('Studio')
+    app.type('com.example.game')
+    app.press('enter')
+    app.press('escape')
+    assert.equal(calls.at(-1)?.status, 'stopped')
+    await flush()
+    assert.ok(app.find('Which team should sign it?'))
+    assert.equal(project.targets.length, 0)
+})
+
+test('a saved site launches directly and repeated Run replaces the command for its target', (t) => {
+    const { app, click, calls, project, build, install } = runFixture(t)
+    build('web1', { platform: 'web', dir: 'site' }, 'site')
+    click('Build')
+    install()
+    assert.deepEqual(calls[0].args, ['run', '--build', 'web1', '--platform', 'web'])
+    assert.ok(app.find('Web · Browser'))
+    app.press('r')
+    app.press('r')
+    assert.deepEqual(calls[1].args, calls[0].args)
+    click('+ Run')
+    click('› Web')
+    assert.equal(calls[1].status, 'stopped')
+    assert.deepEqual(calls[2].args, ['run', '--platform', 'web'])
+    assert.equal(project.targets.length, 1)
+    assert.equal(project.targets[0].status, 'running')
+})
+
+test('saved builds use compatible devices only and never prompt for signing again', async (t) => {
+    const { app, click, complete, calls, teams, build, install, bundle } = runFixture(t)
+    bundle('uno.build.game')
+    build('ios1', { platform: 'ios', distribution: 'ad-hoc', ipa: 'test.ipa' }, 'test.ipa')
+    click('Build')
+    install()
+    assert.ok(app.find('uno run --build ios1'))
+    assert.deepEqual(calls[0].args, ['devices', '--platform', 'ios'])
+    await complete({ devices: [simulator, phone] })
+    assert.equal(app.find('Simulator'), null)
+    click('Phone')
+    assert.deepEqual(calls[1].args, [
+        'run',
+        '--build',
+        'ios1',
+        '--platform',
+        'ios',
+        '--device',
+        'def',
+    ])
+    assert.equal(teams.mock.callCount(), 0)
+    assert.ok(app.find('iOS 17.6'))
+})
+
+test('store builds, missing artifacts and failed builds have no Run action', (t) => {
+    const { app, click, build } = runFixture(t)
+    build('a', { platform: 'android', aab: 'store.aab' }, 'store.aab')
+    build('b', { platform: 'android', apk: 'missing.apk' })
+    build('c', { platform: 'web', dir: 'site', status: 'failed' }, 'site')
+    app.resize(120, 40)
+    click('Build')
+    assert.equal(
+        app
+            .screen()
+            .slice(5)
+            .some((s) => s.includes('Run')),
+        false,
+    )
+})
+
+test('APK history supports emulators and devices, and Esc returns to the build list', async (t) => {
+    const { app, click, calls, complete, install, build } = runFixture(t)
+    build('android1', { platform: 'android', signing: 'debug', apk: 'app.apk' }, 'app.apk')
+    click('Build')
+    install()
+    assert.deepEqual(calls[0].args, ['devices', '--platform', 'android'])
+    await complete({ devices: [] })
+    assert.ok(app.find('There is no Android emulator'))
+    app.press('escape')
+    assert.ok(app.find('app.apk'))
+    install()
+    await complete({
+        devices: [tablet, { ...tablet, kind: 'emulator', name: 'Pixel', udid: 'emu' }],
+    })
+    assert.ok(app.find('Tablet (device, Android 14)'))
+    assert.ok(app.find('Pixel (emulator, Android 14)'))
+    app.press('down')
+    app.press('enter')
+    assert.deepEqual(calls[2].args, [
+        'run',
+        '--build',
+        'android1',
+        '--platform',
+        'android',
+        '--device',
+        'emu',
+    ])
+    assert.ok(app.find('Pixel (Emulator)'))
+})
+
+test('closing a project stops outstanding discovery and will not launch a target', async (t) => {
+    const { project, click, calls, flush } = runFixture(t)
+    click('+ Run')
+    click('Android')
+    await project.close()
+    await flush()
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].status, 'stopped')
+    assert.equal(project.targets.length, 0)
 })

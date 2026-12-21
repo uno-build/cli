@@ -23,7 +23,9 @@ export function provisionalAppId(dir, platform) {
 // folder the TUI is in when it is asked, has the provisional one on the platform of args, or the one
 // given. team(args) is the team of Apple that signs what it is asked for, which the app id is
 // registered in, or undefined when it is not known.
-export function appIdArg(needs, { dir, platform, team = () => undefined } = {}) {
+// A caller that owns a cancellable dialog can run the command in its own session.
+export function appIdArg(needs, options = {}) {
+    const { dir, platform, team = () => undefined, execute = runUno } = options
     return {
         ...APP_ID_ARGS.set,
         description: 'The app id for the App Store and Google Play',
@@ -41,7 +43,7 @@ export function appIdArg(needs, { dir, platform, team = () => undefined } = {}) 
             text: 'Setting it, and asking Apple whether it is free',
             run: async (id, args) => {
                 const signer = team(args)
-                await runUno([
+                await execute([
                     'app-id',
                     '--set',
                     id,

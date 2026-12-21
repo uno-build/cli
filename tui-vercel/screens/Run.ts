@@ -6,13 +6,11 @@ import { centered, label, panes, row } from '../components/Layout.ts'
 import { createLog } from '../components/LogView.ts'
 import { createList } from '../components/ScrollView.ts'
 import { spinner } from '../components/Session.ts'
+import { createRunDialog, platforms } from '../state/run.ts'
+import type { Navigation } from '../state/navigation.ts'
+import type { Selection } from '../components/Selectable.ts'
 import type { Project, Target } from '../state/project.ts'
 
-const platforms = [
-    { value: 'web', label: 'Web' },
-    { value: 'ios', label: 'iOS' },
-    { value: 'android', label: 'Android' },
-]
 const title = (t: Target) => platforms.find((p) => p.value === t.platform)!.label
 const subtitle = (t: Target) => (t.label === title(t) ? t.detail : t.label + ' (' + t.detail + ')')
 const version = (t: Target) => (t.os ? ' ' + t.os.split('.').slice(0, 2).join('.') : '')
@@ -24,36 +22,33 @@ const actions: Record<string, string> = {
     exited: 'Start',
 }
 
-export function createRun(project: Project, log: ReturnType<typeof createLog>) {
+export function createRun(
+    project: Project,
+    log: ReturnType<typeof createLog>,
+    nav: Navigation,
+    selection: Selection,
+) {
     const list = createList()
     const demo = !project.dir
-    let selected = project.targets[0].key
-    let platform: string | undefined
-    let draft: string | undefined
+    let selected = project.targets[0]?.key
     let confirm: Target | undefined
-    let choosing = false
-    const visible = () => project.targets.filter((t) => demo || t.status !== 'idle')
-    const current = (items = visible()) => items.find((t) => t.key === selected) ?? items.at(-1)
+    const chooser = createRunDialog(project, (spec) => {
+        selected = spec.key
+        nav.tab = 'run'
+        project.start(spec)
+    })
+    const current = () => project.targets.find((t) => t.key === selected) ?? project.targets.at(-1)
 
     function cancel() {
-        choosing = false
-        platform = undefined
-        draft = undefined
         confirm = undefined
-    }
-    function start(target: Target) {
-        cancel()
-        selected = target.key
-        if (target.status !== 'running') project.toggle(target)
+        chooser.cancel()
     }
     function action(target = current()) {
-        if (!target) {
-            choosing = true
-            return
-        }
-        if (target.status === 'running') project.toggle(target)
+        if (!target) return chooser.open()
+        selected = target.key
+        if (target.status === 'running') project.stop(target)
         else if (target.status === 'idle') confirm = target
-        else if (target.status !== 'stopping') start(target)
+        else if (target.status !== 'stopping') project.start(target)
     }
     function choose(frame: Frame) {
         if (confirm) {
@@ -72,74 +67,38 @@ export function createRun(project: Project, log: ReturnType<typeof createLog>) {
                     label(
                         frame,
                         row(area),
-                        (demo ? 'Simulate output for ' : 'Run on ') + target.label + '?',
+                        'Simulate output for ' + target.label + '?',
                         theme.text.primary,
                         theme.bg.raised,
                         true,
                     )
-                    button(frame, row(area, 2), 'confirm-run', 'Run', () => start(target))
+                    button(frame, row(area, 2), 'confirm-run', 'Run', () => {
+                        cancel()
+                        project.start(target)
+                    })
                     button(frame, row(area, 2, 9), 'cancel', 'Cancel', cancel, 'secondary')
                 },
             )
             return
         }
-        if (!choosing) return
-        const base = {
+        const step = chooser.current
+        if (!step) return
+        question(frame, {
+            ...step,
             id: 'run-dialog',
             title: 'Run',
-            note: 'uno run',
+            note: chooser.note,
             gutter: 8,
-            draft,
-            onEdit(value: string) {
-                draft = value
+            answers: chooser.answers,
+            cancel: chooser.back,
+            onEdit(value) {
+                step.draft = value
+                step.error = undefined
             },
-        }
-        if (!platform) {
-            question(frame, {
-                ...base,
-                badge: 'Platform',
-                description: 'Which platform should we run?',
-                items: platforms,
-                cancel,
-                onAnswer(value) {
-                    if (value === 'web') start(project.targets[0])
-                    else {
-                        platform = value
-                        draft = undefined
-                        project.scan?.()
-                    }
-                },
-            })
-            return
-        }
-        const targets = project.targets.filter((t) => t.platform === platform)
-        const back = () => {
-            draft = platform
-            platform = undefined
-        }
-        if (project.scanning || !targets.length) {
-            dialog(frame, { ...base, height: 2, hint: 'Esc back', cancel: back }, (area) => {
-                label(
-                    frame,
-                    area,
-                    project.scanning
-                        ? 'Looking for devices…'
-                        : 'No matching devices. ' + project.notice,
-                    theme.text.secondary,
-                    theme.bg.raised,
-                )
-            })
-            return
-        }
-        question(frame, {
-            ...base,
-            badge: 'Device',
-            description: 'Where should it run?',
-            answers: [['Platform', title(targets[0])]],
-            items: targets.map((t) => ({ value: t.key, label: subtitle(t), hint: version(t) })),
-            cancel: back,
             onAnswer(value) {
-                start(targets.find((t) => t.key === value)!)
+                if (step.busy || step.failure) return
+                step.draft = value
+                step.accept?.(value)
             },
         })
     }
@@ -147,8 +106,8 @@ export function createRun(project: Project, log: ReturnType<typeof createLog>) {
     function draw(frame: Frame, area: Rect) {
         const body = inset(area, [1, 2])
         const [left, right] = panes(frame, body, Math.min(34, body.columns - 30))
-        const targets = visible()
-        const target = current(targets)
+        const targets = project.targets
+        const target = current()
         const amount = Math.max(1, Math.floor((left.rows - 1) / 3))
         const rows = Math.min(left.rows - 1, Math.min(amount, targets.length) * 3)
         list(
@@ -163,17 +122,20 @@ export function createRun(project: Project, log: ReturnType<typeof createLog>) {
                 count: targets.length,
                 index: target ? targets.indexOf(target) : 0,
                 autoFocus: demo,
+                onScroll: selection.clear,
                 choose(i) {
+                    selection.clear()
                     selected = targets[i].key
                 },
                 draw(rect, i, bg) {
                     const item = targets[i]
                     const running = item.status === 'running'
-                    const dot = running
-                        ? theme.highlight
-                        : item.status === 'failed'
-                          ? theme.status.danger
-                          : theme.text.disabled
+                    const dot =
+                        running || item.status === 'stopping'
+                            ? theme.highlight
+                            : item.status === 'failed'
+                              ? theme.status.danger
+                              : theme.text.disabled
                     label(frame, row(rect, 0, 0, 1), running ? spinner(frame.time) : '•', dot, bg)
                     const name = title(item)
                     label(frame, row(rect, 0, 2), name, theme.text.primary, bg, item === target)
@@ -184,7 +146,20 @@ export function createRun(project: Project, log: ReturnType<typeof createLog>) {
                         theme.text.tertiary,
                         bg,
                     )
-                    label(frame, row(rect, 1, 2), subtitle(item), theme.text.tertiary, bg)
+                    const select = () => {
+                        selected = item.key
+                        frame.focus('targets')
+                    }
+                    selection.cell(
+                        frame,
+                        row(rect, 1, 2),
+                        subtitle(item),
+                        theme.text.tertiary,
+                        bg,
+                        false,
+                        subtitle(item),
+                        select,
+                    )
                     const caption = actions[item.status]
                     if (caption)
                         button(
@@ -199,12 +174,9 @@ export function createRun(project: Project, log: ReturnType<typeof createLog>) {
                 },
             },
         )
-        const add = () => {
-            choosing = true
-        }
+        const add = () => chooser.open()
         button(frame, row(left, rows), 'run', '+ Run', add, 'tinted', { autoFocus: !demo })
-        if (project.scan && project.notice && project.notice !== initialNotice)
-            label(frame, row(left, rows + 2), project.notice, theme.text.tertiary)
+        if (chooser.notice) label(frame, row(left, rows + 2), chooser.notice, theme.text.tertiary)
         log.draw(frame, right, target ?? { key: 'empty', lines: [] }, {
             header(rect) {
                 const name = target ? title(target) : 'Logs'
@@ -234,13 +206,15 @@ export function createRun(project: Project, log: ReturnType<typeof createLog>) {
             },
         })
     }
-    const initialNotice = project.notice
     return {
         draw,
         choose,
         action,
+        scan: chooser.scan,
+        install: chooser.open,
+        cancel,
         get modal() {
-            return choosing || Boolean(confirm)
+            return Boolean(chooser.current || confirm)
         },
     }
 }

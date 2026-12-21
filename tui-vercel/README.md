@@ -23,8 +23,10 @@ npm run tui:vercel -- --demo
 
 ## Current scope
 
-- **Run** starts real commands. Choosing Web starts the local server and opens the browser. Choosing iOS or Android runs `uno devices` and lists iOS simulators, Android emulators or connected Android devices. The session panel lets you inspect individual commands and stop a running one.
-- **Build and Submit** show local build history and eligible store artifacts. The account menu shows the credential sections and Cloud. Use `npm run tui -- ./my-game` for builds, uploads, credentials and physical iOS signing.
+- **Run** starts real commands. Web starts the local server and opens the browser. iOS and Android each scan for compatible simulators, emulators and connected devices. Choosing an active target in **+ Run** restarts it. Its existing log stays visible. The session panel lets you inspect and stop individual commands.
+- **Physical iOS devices** require an Xcode team. If the project still has a provisional app ID, Run asks for the final ID before signing. Submitting it runs `uno app-id --set` in the project, updating the native projects and registering the ID with Apple when a matching team key is available. If validation or registration fails, correct the ID in the same dialog.
+- **Build history** offers Run for existing websites, simulator apps, installable IPAs and APKs. This uses `uno run --build` with the saved artifact and skips signing. Store-only packages and missing files have no Run button.
+- **Submit** shows eligible local builds. The account menu shows the credential sections and Cloud. Use `npm run tui -- ./my-game` to create builds, upload them or manage credentials.
 - **Demo** simulates command output in memory and skips project registration, device discovery and update checks.
 
 ## Controls
@@ -54,4 +56,4 @@ npm --prefix tui-vercel run typecheck
 npm --prefix tui-vercel test
 ```
 
-The tests use `createTestApp`, temporary project files and simulated device discovery. They run without a terminal, mobile SDKs or a browser.
+The tests use `createTestApp`, temporary project files and simulated commands for device discovery, signing and installation. They run without a terminal, mobile SDKs, Apple accounts or a browser.

@@ -8,7 +8,6 @@ import {
     textIndexAt,
     wrapTextRows,
     type Frame,
-    type Mouse,
     type Rect,
     type TextRow,
 } from 'tui'
@@ -95,18 +94,25 @@ export function createLog(copy: (value: string) => void) {
             .join('\n')
     }
 
-    function point(rect: Rect, mouse: Mouse): Point | undefined {
+    function point(rect: Rect, mouse: { x: number; y: number }): Point | undefined {
         const y = Math.max(0, Math.min(rect.rows - 1, mouse.y - rect.y))
         const row = rows[Math.min(offset + y, rows.length - 1)]
         if (!row) return
         return { line: row.line, index: textIndexAt(row.line.plain, row, mouse.x - rect.x) }
     }
 
-    function linkAt(p: Point) {
+    // Empty space after a wrapped line must not activate a link on the next row.
+    function linkAt(rect: Rect, mouse: { x: number; y: number }) {
+        if (!inside(rect, mouse) || inside(bar, mouse)) return
+        const row = rows[offset + mouse.y - rect.y]
+        if (!row) return
+        const index = textIndexAt(row.line.plain, row, mouse.x - rect.x)
+        if (index >= row.end) return
         let start = 0
-        for (const piece of p.line.pieces) {
+        for (const piece of row.line.pieces) {
             start += piece.text.length
-            if (start > p.index) return piece.href
+            if (start > index && piece.href) return { line: row.line, href: piece.href }
+            if (start > index) return
         }
     }
 
@@ -155,7 +161,7 @@ export function createLog(copy: (value: string) => void) {
                         return true
                     }
                     selection = undefined
-                    const link = linkAt(start)
+                    const link = linkAt(rect, press)
                     capturePointer(
                         frame,
                         (event) => {
@@ -165,14 +171,20 @@ export function createLog(copy: (value: string) => void) {
                                 mouse.action === 'release' &&
                                 !selection &&
                                 link &&
-                                /^https?:\/\//i.test(link) &&
+                                /^https?:\/\//i.test(link.href) &&
                                 inside(rect, mouse)
                             ) {
-                                const end = point(rect, mouse)
-                                if (end && end.line === start.line && linkAt(end) === link)
-                                    openBrowser(link)
+                                const end = linkAt(rect, mouse)
+                                if (end?.line === link.line && end.href === link.href)
+                                    openBrowser(link.href)
                             }
                             if (mouse.action !== 'drag') return true
+                            // Extend the selection by a row when dragging past either edge.
+                            if (mouse.y < rect.y || mouse.y >= rect.y + rect.rows) {
+                                const delta = mouse.y < rect.y ? -1 : 1
+                                offset = Math.max(0, Math.min(limit, offset + delta))
+                                top = offset === limit ? undefined : rows[offset]
+                            }
                             const end = point(rect, mouse)
                             if (end) selection = [start, end]
                             frame.redraw()
@@ -256,6 +268,7 @@ export function createLog(copy: (value: string) => void) {
                             )
                         }
                     }
+                    const hover = linkAt(body, frame.pointer)
                     for (let i = 0; i < body.rows && offset + i < rows.length; i++) {
                         const row = rows[offset + i]
                         const n = bounds ? lines.indexOf(row.line) : -1
@@ -271,7 +284,16 @@ export function createLog(copy: (value: string) => void) {
                                 : n === bounds.end.row
                                   ? bounds.end.index
                                   : Infinity
-                        drawRow(frame, body, body.y + i, row, from, to, bg)
+                        drawRow(
+                            frame,
+                            body,
+                            body.y + i,
+                            row,
+                            from,
+                            to,
+                            bg,
+                            hover?.line === row.line ? hover.href : undefined,
+                        )
                     }
                 }),
         )
@@ -306,6 +328,7 @@ function drawRow(
     from: number,
     to: number,
     bg: string,
+    hover?: string,
 ) {
     let x = rect.x
     let at = 0
@@ -316,7 +339,11 @@ function drawRow(
         while (start < end) {
             const marked = start >= from && start < to
             const next = Math.min(end, start < from ? from : marked ? to : end)
-            const color = piece.href ? palette.blue : (piece.fg ?? KIND_COLORS[row.line.kind])
+            const color = piece.href
+                ? piece.href === hover
+                    ? palette.mist
+                    : palette.blue
+                : (piece.fg ?? KIND_COLORS[row.line.kind])
             x = text(
                 frame,
                 x,
