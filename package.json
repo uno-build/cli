@@ -29,7 +29,8 @@
     "scripts": {
         "test": "node --test",
         "install-local": "T=$(npm pack --silent) && npm install -g \"./$T\" && rm \"$T\"",
-        "tui": "node --import ./tui/jsx.js tui/main.jsx"
+        "tui": "node --import ./tui/jsx.js tui/main.jsx",
+        "tui:vercel": "node tui-vercel/main.ts"
     },
     "dependencies": {
         "esbuild": "^0.27.7",
