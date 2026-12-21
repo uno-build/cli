@@ -3,10 +3,14 @@ import {
     Input,
     Listbox,
     center,
+    clusterAt,
+    clusterEnd,
     inset,
     split,
+    text,
     widthOf,
     wrap,
+    type Color,
     type Frame,
     type Key,
     type Rect,
@@ -16,13 +20,15 @@ import { style } from '../theme.ts'
 import { button } from './Button.ts'
 import { label, row } from './Layout.ts'
 
+type Hint = [key: string, action: string]
+
 export function dialog(
     frame: Frame,
     opts: {
         id: string
         title: string
         note: string
-        hint: string
+        hints: Hint[]
         height: number
         cancel: () => void
         keys?: (key: Key) => boolean
@@ -35,6 +41,7 @@ export function dialog(
         Math.min(frame.rect.rows, opts.height + 8),
     )
     const bg = theme.bg.raised
+    const border = style(theme.border.strong, bg)
     Dialog.Root(
         frame,
         {
@@ -42,8 +49,8 @@ export function dialog(
             open: true,
             label: opts.title,
             glyphs: { border: 'single' },
-            style: style(theme.text.secondary, bg),
-            theme: { border: style(theme.border.strong, bg) },
+            style: border,
+            theme: { border },
             onOpenChange(open) {
                 if (!open) opts.cancel()
             },
@@ -68,9 +75,25 @@ export function dialog(
                     bg,
                 )
                 body(content)
-                label(frame, footer, opts.hint, theme.text.tertiary, bg)
+                const muted = style(theme.text.tertiary, bg)
+                const shortcut = style(theme.text.secondary, bg)
+                let x = footer.x
+                for (const [key, action] of opts.hints) {
+                    if (x > footer.x) x = text(frame, x, footer.y, ' · ', muted, footer)
+                    x = text(frame, x, footer.y, key, shortcut, footer)
+                    x = text(frame, x, footer.y, ' ' + action, muted, footer)
+                }
             }),
     )
+}
+
+function drawPlaceholder(frame: Frame, field: Rect, value: string, focused: boolean) {
+    const bg = theme.bg.raised
+    // Ink uses the first character as a block cursor until the user starts editing.
+    const end = focused ? clusterEnd(clusterAt(value, 0)) : 0
+    const cursor = { inverse: true, bg: bg as Color }
+    const x = text(frame, field.x, field.y, value.slice(0, end), cursor, field)
+    text(frame, x, field.y, value.slice(end), style(theme.text.tertiary, bg), field)
 }
 
 export interface Choice {
@@ -107,16 +130,13 @@ export function question(
 ) {
     const { items, initial, answers = [] } = opts
     const status = opts.busy ?? opts.failure
-    const escape = answers.length ? 'Esc back' : 'Esc close'
-    const hint = status
-        ? escape
-        : (items
-              ? 'Enter choose'
-              : initial
-                ? 'Enter accept · Tab edit the default'
-                : 'Enter accept') +
-          ' · ' +
-          escape
+    const hints: Hint[] = []
+    if (!status) {
+        hints.push(['Enter', items ? 'choose' : 'accept'])
+        if (!items && initial) hints.push(['Tab', 'edit the default'])
+        if (opts.browse) hints.push(['Ctrl+O', 'browse'])
+    }
+    hints.push(['Esc', answers.length ? 'back' : 'close'])
     const offset = opts.gutter + 4
     const width = Math.min(76, frame.rect.columns - 6) - 6 - offset
     const description = wrap(opts.description, width)
@@ -131,7 +151,7 @@ export function question(
         frame,
         {
             ...opts,
-            hint,
+            hints,
             height:
                 answers.length * 2 +
                 description.length +
@@ -231,6 +251,8 @@ export function question(
                 )
             const id = opts.id + '-' + opts.badge
             if (items) {
+                const padding = 2
+                const activeBg = palette.brand[950]
                 Listbox.Root(
                     frame,
                     {
@@ -241,28 +263,30 @@ export function question(
                             value: item.value,
                             label: item.label + (item.hint ? ' ' + item.hint : ''),
                         })),
-                        spacing: { padding: 2 },
+                        spacing: { padding },
                         wheelAsArrows: true,
                         defaultHighlighted: opts.draft ?? initial,
                         onHighlight: opts.onEdit,
                         onValueChange: opts.onAnswer,
                         style: style(theme.text.secondary, bg),
-                        theme: { highlight: style(theme.text.primary, palette.brand[950], true) },
+                        theme: { highlight: style(theme.text.primary, activeBg, true) },
                         glyphs: { check: '' },
                     },
                     (root) => {
                         Listbox.Content(root, field)
-                        const index =
-                            items.findIndex((item) => item.value === root.api.current()) -
-                            root.state.offset
-                        if (index >= 0 && index < field.rows)
-                            label(
-                                frame,
-                                row(field, index, 0, 1),
-                                '›',
-                                theme.brand.text,
-                                palette.brand[950],
-                            )
+                        const index = items.findIndex((item) => item.value === root.api.current())
+                        const y = index - root.state.offset
+                        if (y < 0 || y >= field.rows) return
+                        // Listbox's root style overrides the highlight's foreground and weight.
+                        label(frame, row(field, y, 0, 1), '›', theme.brand.text, activeBg)
+                        label(
+                            frame,
+                            row(field, y, padding, field.columns - 2 * padding),
+                            items[index].label,
+                            theme.text.primary,
+                            activeBg,
+                            true,
+                        )
                     },
                 )
             } else {
@@ -297,7 +321,13 @@ export function question(
                             )
                             field.columns -= 12
                         }
-                        if (!opts.secret) Input.Field(root, field)
+                        const placeholder = root.props.placeholder
+                        if (!opts.secret && placeholder && !root.state.value.get()) {
+                            Input.Field(root, field, (part) => {
+                                part.state.offset = 0
+                                drawPlaceholder(frame, field, placeholder, part.focused)
+                            })
+                        } else if (!opts.secret) Input.Field(root, field)
                         else
                             Input.Field(root, field, (part) => {
                                 // Never draw the original text, including on paste and while editing.

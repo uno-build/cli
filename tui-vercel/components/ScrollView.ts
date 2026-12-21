@@ -25,6 +25,9 @@ export function createList() {
             loop?: boolean
             autoFocus?: boolean
             raised?: boolean
+            // Group titles and separators occupy space but aren't navigation targets.
+            skip?: (index: number) => boolean
+            highlightOnFocus?: boolean
             draw: (rect: Rect, index: number, bg: string, focused: boolean) => void
         },
     ) {
@@ -50,7 +53,7 @@ export function createList() {
                 autoFocus: options.autoFocus,
                 keys(key) {
                     if (options.keys?.(key)) return true
-                    const next = nav.moveIndex(count, index, key)
+                    const next = nav.moveIndex(count, index, key, options.skip)
                     if (next !== null) {
                         choose(next)
                         return true
@@ -79,7 +82,11 @@ export function createList() {
                     if (mouse.action !== 'press' || mouse.button !== 'left') return false
                     const y = mouse.y - rect.y
                     const next = first + Math.floor(y / step)
-                    if (y % step < height && next < Math.min(first + fits, count)) {
+                    if (
+                        y % step < height &&
+                        next < Math.min(first + fits, count) &&
+                        !options.skip?.(next)
+                    ) {
                         choose(next)
                         if (activate) {
                             const item = { ...row(rect, y - (y % step)), rows: height }
@@ -102,20 +109,12 @@ export function createList() {
                     const y = (i - first) * step
                     const item = { ...row(rect, y), rows: Math.min(height, rect.rows - y) }
                     const chosen = i === index
-                    const bg =
-                        chosen && focused
-                            ? palette.brand[raised ? 900 : 950]
-                            : chosen && !activate
-                              ? raised
-                                  ? palette.ink[600]
-                                  : theme.bg.overlay
-                              : inside(item, frame.pointer)
-                                ? raised
-                                    ? theme.bg.overlay
-                                    : theme.bg.raised
-                                : raised
-                                  ? theme.bg.raised
-                                  : theme.bg.page
+                    let bg = raised ? theme.bg.raised : theme.bg.page
+                    if (chosen && focused) bg = palette.brand[raised ? 900 : 950]
+                    else if (chosen && !activate && !options.highlightOnFocus)
+                        bg = raised ? palette.ink[600] : theme.bg.overlay
+                    else if (!options.skip?.(i) && inside(item, frame.pointer))
+                        bg = raised ? theme.bg.overlay : theme.bg.raised
                     paint(frame, item, style(theme.text.primary, bg))
                     options.draw(item, i, bg, chosen && focused)
                 }

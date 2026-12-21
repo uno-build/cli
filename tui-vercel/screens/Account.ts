@@ -1,6 +1,7 @@
+import { basename } from 'node:path'
 import { center, inset, widthOf, type Frame, type Rect } from 'tui'
 import { certificateUrl, profileUrl } from '../../lib/apple.js'
-import { openBrowser } from '../../lib/browser.js'
+import { credentialGuide } from './CredentialGuide.ts'
 import {
     CERTIFICATE_KINDS,
     DISTRIBUTION_LABELS,
@@ -30,7 +31,7 @@ import type { Project } from '../state/project.ts'
 const icon = new URL('../../tui/assets/cloud.png', import.meta.url)
 const columns: Record<Section, [string, number][]> = {
     profiles: [
-        ['Profile', 15],
+        ['Profile', 11],
         ['Expires', 10],
         ['Devices', 7],
         ['Team', 10],
@@ -54,7 +55,7 @@ const columns: Record<Section, [string, number][]> = {
         ['Upload key SHA-256', 95],
     ],
     serviceAccountKeys: [
-        ['Service account', 32],
+        ['Service account', 15],
         ['Key id', 12],
         ['Added', 10],
     ],
@@ -65,6 +66,8 @@ interface Cell {
     value?: string
     color?: string
     url?: string
+    bold?: boolean
+    warning?: string
 }
 
 function appleId(
@@ -84,7 +87,8 @@ function appleId(
             ? { text: 'No .p12', color: theme.status.warning }
             : { text: status === 'no_key' ? 'No key' : '–', color: theme.text.disabled }
     return {
-        text: id + (missing ? ' · No .p12' : ''),
+        text: id,
+        warning: missing ? ' · No .p12' : undefined,
         value: id,
         url: type === 'certificate' ? certificateUrl(id) : profileUrl(id),
     }
@@ -92,6 +96,7 @@ function appleId(
 
 function cells(section: Section, item: Credential): Cell[] {
     const date = (value?: string) => ({ text: value ? dateText(value, { time: false }) : '–' })
+    const empty = { text: '–', value: '', color: theme.text.disabled }
     switch (section) {
         case 'profiles': {
             const distribution = item.distribution ?? ''
@@ -99,12 +104,10 @@ function cells(section: Section, item: Credential): Cell[] {
             return [
                 { text: labels[distribution] ?? distribution },
                 date(item.expires),
-                {
-                    text: ['app-development', 'ad-hoc'].includes(distribution)
-                        ? String(item.devices?.length ?? 0)
-                        : '–',
-                },
-                { text: item.team ?? '–' },
+                ['app-development', 'ad-hoc'].includes(distribution)
+                    ? { text: String(item.devices?.length ?? 0) }
+                    : empty,
+                item.team ? { text: item.team } : empty,
                 appleId('profile', item.appleId, item.status),
                 appleId(
                     'certificate',
@@ -126,13 +129,13 @@ function cells(section: Section, item: Credential): Cell[] {
         case 'apiKeys':
             return [
                 { text: item.keyId ?? '–', url: TEAM_KEYS_PAGE },
-                { text: item.team ?? '–' },
+                item.team ? { text: item.team } : empty,
                 { text: item.issuerId ?? '–' },
                 date(item.created),
             ]
         case 'serviceAccountKeys':
             return [
-                { text: item.email ?? '–', color: theme.highlight },
+                { text: item.email ?? '–', color: theme.highlight, bold: true },
                 {
                     text: item.keyId?.slice(0, 12) ?? '–',
                     value: item.keyId,
@@ -148,69 +151,68 @@ function cells(section: Section, item: Credential): Cell[] {
     }
 }
 
-// Let fingerprints and account names take the available space. Keep the two
-// Apple status columns visible before dropping other details in narrow windows.
-function layout(section: Section, width: number) {
+// Keep Export and Remove beside their credential. On small screens reduce
+// detail before clipping either action or the two Apple status columns.
+function layout(section: Section, width: number, rows: Entry[]) {
     const fields = columns[section].map(([title, size], index) => ({ title, size, index }))
+    if (section === 'serviceAccountKeys')
+        for (const { item } of rows)
+            fields[0].size = Math.max(fields[0].size, widthOf(item?.email ?? ''))
+    const available = width - 17
+    let gap = 3
+    const total = () => fields.reduce((sum, field) => sum + field.size + gap, 0)
     if (section === 'profiles') {
-        if (width < 86) fields[5].size = 14
-        if (width < 77) fields.splice(2, 1)
-        if (width < 68) fields.splice(2, 1)
-        if (width < 56) fields.splice(1, 1)
-    } else {
-        const flexible =
-            section === 'serviceAccountKeys' ? 0 : section === 'apiKeys' ? 2 : fields.length - 1
-        const fixed = fields.reduce((sum, field, i) => sum + (i === flexible ? 0 : field.size), 0)
-        fields[flexible].size = Math.max(6, width - fixed - 2 * (fields.length - 1))
+        if (total() > available) fields[5].size = 14
+        for (const index of [2, 3, 1]) {
+            if (total() <= available) break
+            fields.splice(
+                fields.findIndex((field) => field.index === index),
+                1,
+            )
+        }
     }
+    // On small terminals a key's identity matters more than when it was added.
+    if (section === 'serviceAccountKeys' && available < 48) fields.pop()
+    if (section === 'apiKeys' && available < 46) fields.pop()
+    if (section === 'certificates' && available < 46) fields.pop()
+    const flexible =
+        section === 'serviceAccountKeys'
+            ? fields[0]
+            : section === 'apiKeys'
+              ? fields[2]
+              : fields.at(-1)!
+    if (total() - flexible.size + Math.min(flexible.size, 12) > available) gap = 1
+    flexible.size -= Math.max(0, total() - available)
     let x = 0
-    return fields.map((field) => {
+    const positioned = fields.map((field) => {
         const column = { ...field, x }
-        x += field.size + 2
+        x += field.size + gap
         return column
     })
+    return { fields: positioned, actions: x }
 }
 
-function instructions(frame: Frame, area: Rect, section: Section) {
-    const lines: [string, string?][] =
-        section === 'apiKeys'
-            ? [
-                  [
-                      'No keys yet. Open App Store Connect → Users and Access.',
-                      'https://appstoreconnect.apple.com',
-                  ],
-                  ['Choose Integrations → App Store Connect API → Team Keys.', TEAM_KEYS_PAGE],
-                  ['Generate an Admin key and download its .p8 file.'],
-                  ['Keep a copy. Apple lets you download it only once.'],
-              ]
-            : section === 'serviceAccountKeys'
-              ? [
-                    [
-                        'Open Google Cloud → IAM & Admin → Service Accounts.',
-                        'https://console.cloud.google.com',
-                    ],
-                    ['Create an account and copy its email.'],
-                    ['Under Manage keys, create and download a JSON key.'],
-                    ['Enable the Google Play Android Developer API.'],
-                    [
-                        'Open Play Console → Users and permissions.',
-                        'https://play.google.com/console',
-                    ],
-                    ['Invite the email for Releases, Draft apps and Store presence.'],
-                ]
-              : [
-                    [
-                        section === 'certificates'
-                            ? 'No certificates yet. Xcode can still sign device builds.'
-                            : 'No projects yet.',
-                    ],
-                ]
-    for (const [i, [text, url]] of lines.entries()) {
-        if (i >= area.rows) break
-        if (url)
-            button(frame, row(area, i), 'instructions-' + i, text, () => openBrowser(url), 'link')
-        else label(frame, row(area, i), text, theme.text.tertiary)
-    }
+type Line = 'space' | 'rule' | { header: Entry } | { entry: Entry; index: number }
+
+function tableLines(rows: Entry[], height: number) {
+    const lines: Line[] = ['space']
+    rows.forEach((entry, index) => {
+        const previous = rows[index - 1]
+        if (entry.owner !== previous?.owner || entry.team !== previous?.team) {
+            if (index) lines.push('space', 'rule', 'space')
+            lines.push({ header: entry }, 'space')
+        } else if (!entry.item) lines.push('space')
+        lines.push({ entry, index })
+    })
+    lines.push('space')
+    // Keep a project and its actions together when the padding alone causes overflow.
+    const compact = height < 5 || (lines.length > height && rows.length <= height)
+    const visible = compact ? lines.filter((line) => line !== 'space') : lines
+    const positions: number[] = []
+    visible.forEach((line, y) => {
+        if (typeof line !== 'string' && 'entry' in line) positions.push(y)
+    })
+    return { lines: visible, positions }
 }
 
 export function createAccount(project: Project, nav: Navigation, selection: Selection) {
@@ -269,24 +271,18 @@ export function createAccount(project: Project, nav: Navigation, selection: Sele
         }
         const { rows, busy, message, note, disabled } = state.read(section)
         const grouped = section === 'keystores' || section === 'profiles'
-        const fields = layout(section, content.columns - 2)
         const extra =
             message?.hint || message?.exported?.passwordFile || message?.exported?.issuerId
-        const footer = busy || message || note ? (!busy && extra && content.rows >= 5 ? 2 : 1) : 0
-        const room = content.rows - footer - (grouped ? 0 : 1)
-        const top = room >= 5 ? 2 : 0
-        if (top) {
-            for (const { title, x, size } of fields)
-                selection.cell(
-                    frame,
-                    row(content, 0, x + 1, size),
-                    title.toUpperCase(),
-                    theme.text.tertiary,
-                )
-            rule(frame, row(content, 1))
-        }
-        const height = room - top
-        const bodyRect = { ...content, y: content.y + top, rows: height }
+        const breakLink =
+            message?.place &&
+            widthOf(message.text) + widthOf(message.place.label) + 2 > content.columns
+        const footer =
+            busy || message || note
+                ? !busy && (extra || breakLink) && content.rows >= 5
+                    ? 2
+                    : 1
+                : 0
+        const room = content.rows - footer
         function add(rect: Rect, entry?: Entry, focusable = true) {
             const create = grouped || section === 'certificates'
             const suffix = entry?.owner?.id ?? section
@@ -302,7 +298,7 @@ export function createAccount(project: Project, nav: Navigation, selection: Sele
                 )
             button(
                 frame,
-                row(rect, 0, create ? 12 : 0),
+                row(rect, 0, create ? (grouped ? 12 : 11) : 0),
                 'import-' + suffix,
                 '+ Import',
                 () => state.start('import', entry),
@@ -311,123 +307,187 @@ export function createAccount(project: Project, nav: Navigation, selection: Sele
             )
         }
 
-        if (!rows.length) instructions(frame, bodyRect, section)
-        else {
+        let used = 0
+        if (!rows.length) {
+            const height = grouped ? room : Math.max(0, room - 1)
+            used = credentialGuide(frame, { ...content, rows: height }, section, selection)
+            if (!grouped) {
+                const y = Math.min(used + 1, room - 1)
+                add(row(content, y))
+                used = y + 1
+            }
+        } else {
+            const { fields, actions } = layout(section, content.columns, rows)
+            const top = room >= 6 ? 2 : 0
+            if (top) {
+                for (const { title, x, size } of fields)
+                    selection.cell(
+                        frame,
+                        row(content, 0, x, size),
+                        title.toUpperCase(),
+                        theme.text.tertiary,
+                    )
+                rule(frame, row(content, 1))
+            }
+            const bottom = grouped ? 0 : room >= 9 ? 3 : 1
+            const height = Math.max(1, room - top - bottom)
+            const { lines, positions } = tableLines(rows, height)
             selected = Math.min(selected, rows.length - 1)
-            const lines = height >= 2 ? 2 : 1
+            const bodyRect = {
+                ...content,
+                y: content.y + top,
+                rows: Math.min(height, lines.length),
+            }
             list(frame, bodyRect, {
                 id: 'credential-list-' + section,
-                index: selected,
-                count: rows.length,
-                height: lines,
+                index: positions[selected],
+                count: lines.length,
                 loop: false,
+                highlightOnFocus: true,
+                skip(i) {
+                    const line = lines[i]
+                    return typeof line === 'string' || 'header' in line
+                },
                 choose(i) {
-                    selected = i
+                    const line = lines[i]
+                    if (typeof line !== 'string' && 'entry' in line) selected = line.index
                     selection.clear()
                 },
                 onScroll: selection.clear,
                 draw(rect, i, bg) {
-                    const entry = rows[i]
-                    const { owner, item, team } = entry
-                    const focused = i === selected
-                    const name = owner?.name ?? team ?? ''
-                    const actions = row(rect, rect.rows - 1, 1)
-                    const end = actions.columns - 19
-                    if (item) {
-                        const values = cells(section, item)
-                        const line = row(rect, 0, 1, rect.rows === 1 ? end - 1 : rect.columns - 2)
-                        for (const { index, x, size } of fields) {
-                            const cell = values[index]
-                            const url = cell.url
-                            selection.cell(
-                                frame,
-                                row(line, 0, x, size),
-                                cell.value ?? cell.text,
-                                url ? theme.brand.text : (cell.color ?? theme.text.primary),
-                                bg,
-                                false,
-                                cell.text,
-                                url ? () => openBrowser(url) : undefined,
-                                !!url && focused,
-                            )
-                        }
-                        button(
-                            frame,
-                            row(actions, 0, end),
-                            'export-' + item.id,
-                            'Export',
-                            () => state.start('export', entry),
-                            'tinted',
-                            { disabled, focusable: focused },
-                        )
-                        button(
-                            frame,
-                            row(actions, 0, end + 9),
-                            'remove-' + item.id,
-                            'Remove',
-                            () => state.start('remove', entry),
-                            'danger',
-                            { disabled, focusable: focused },
-                        )
-                    } else if (owner?.id) add(actions, entry, focused)
-                    else
-                        label(
-                            frame,
-                            actions,
-                            'No id in uno.config.json for this project.',
-                            theme.status.warning,
-                            bg,
-                        )
-                    if (name && rect.rows > 1) {
-                        const info = row(rect, item ? 1 : 0, 1, item ? end - 1 : rect.columns - 2)
-                        selection.cell(frame, info, name, theme.highlight, bg, true)
-                        const path = owner?.path
-                        const rest = row(info, 0, widthOf(name) + 2)
-                        if (path && rest.columns > 0)
+                    const line = lines[i]
+                    if (line === 'space') return
+                    if (line === 'rule') return rule(frame, rect)
+                    if ('header' in line) {
+                        const { owner, team } = line.header
+                        const name = owner?.name ?? team?.name ?? team?.id ?? ''
+                        selection.cell(frame, rect, name, theme.highlight, bg, true)
+                        const rest = row(rect, 0, widthOf(name) + 2)
+                        if (owner?.path)
                             selection.cell(
                                 frame,
                                 rest,
-                                path,
-                                theme.text.secondary,
+                                owner.path,
+                                theme.text.primary,
                                 bg,
                                 false,
-                                pathLabel(path, rest.columns),
+                                pathLabel(owner.path, rest.columns),
+                            )
+                        else if (team?.name)
+                            selection.cell(frame, rest, team.id, theme.text.primary, bg)
+                        return
+                    }
+                    const { entry, index } = line
+                    const { owner, item } = entry
+                    const focusable = index === selected
+                    if (!item) {
+                        if (owner?.id) add(rect, entry, focusable)
+                        else
+                            selection.cell(
+                                frame,
+                                rect,
+                                'No id in its uno.config.json, which its credentials are kept by.',
+                                theme.status.warning,
+                                bg,
+                            )
+                        return
+                    }
+                    const values = cells(section, item)
+                    for (const { index, x, size } of fields) {
+                        const cell = values[index]
+                        const area = row(rect, 0, x, size)
+                        selection.cell(
+                            frame,
+                            area,
+                            cell.value ?? cell.text,
+                            cell.color ?? theme.text.secondary,
+                            bg,
+                            cell.bold,
+                            cell.text,
+                            cell.url,
+                            !!cell.url && focusable,
+                        )
+                        if (cell.warning)
+                            label(
+                                frame,
+                                row(area, 0, widthOf(cell.text)),
+                                cell.warning,
+                                theme.status.warning,
+                                bg,
                             )
                     }
+                    button(
+                        frame,
+                        row(rect, 0, actions),
+                        'export-' + item.id,
+                        'Export',
+                        () => state.start('export', entry),
+                        'tinted',
+                        { disabled, focusable },
+                    )
+                    button(
+                        frame,
+                        row(rect, 0, actions + 9),
+                        'remove-' + item.id,
+                        'Remove',
+                        () => state.start('remove', entry),
+                        'danger',
+                        { disabled, focusable },
+                    )
                 },
             })
+            used = top + bodyRect.rows
+            if (!grouped) {
+                if (bottom === 3) rule(frame, row(content, used))
+                used += bottom
+                add(row(content, used - 1))
+            }
         }
-        if (!grouped) add(row(content, room))
-        const status = row(content, content.rows - footer)
-        if (busy) label(frame, status, busy, theme.highlight)
+        const statusY = Math.min(used + 1, room)
+        const status = row(content, statusY)
+        if (busy) label(frame, status, busy, theme.text.tertiary)
         else if (message?.exported) {
             const { file, passwordFile, issuerId } = message.exported
-            function pathLine(rect: Rect, prefix: string, path: string) {
-                label(frame, rect, prefix, theme.status.success)
+            function pathLine(rect: Rect, prefix: string, path: string, password = false) {
+                label(frame, rect, prefix, password ? theme.text.tertiary : theme.status.success)
                 const rest = row(rect, 0, prefix.length)
                 selection.cell(
                     frame,
                     rest,
                     path,
-                    theme.brand.text,
+                    theme.text.primary,
                     theme.bg.page,
                     false,
-                    pathLabel(path, rest.columns),
+                    password ? basename(path) : pathLabel(path, rest.columns),
                     canReveal() ? () => reveal(path) : undefined,
                     canReveal(),
                 )
             }
-            pathLine(status, 'Exported to ', file)
+            pathLine(status, '✔ Exported to ', file)
             if (footer === 2) {
-                const extraLine = row(content, content.rows - 1)
-                if (passwordFile) pathLine(extraLine, 'Password file ', passwordFile)
-                else if (issuerId) selection.cell(frame, extraLine, 'Issuer ID ' + issuerId)
+                const extraLine = row(content, statusY + 1)
+                if (passwordFile) pathLine(extraLine, ' with its password in ', passwordFile, true)
+                else if (issuerId) {
+                    const full = ' Its issuer id, which import asks: ' + issuerId
+                    const text = widthOf(full) <= extraLine.columns ? full : 'Issuer ID ' + issuerId
+                    selection.cell(frame, extraLine, text, theme.text.tertiary)
+                }
             }
         } else if (message?.place) {
             const link = message.place.label
-            const x = Math.min(widthOf(message.text) + 1, status.columns - widthOf(link))
-            label(frame, row(status, 0, 0, x - 1), message.text, theme.status.warning)
-            button(frame, row(status, 0, x), 'required-key', link, state.openPlace, 'link')
+            const x =
+                footer === 2
+                    ? 0
+                    : Math.min(widthOf(message.text) + 1, status.columns - widthOf(link) - 1)
+            label(
+                frame,
+                row(status, 0, 0, x ? x - 1 : status.columns),
+                message.text,
+                theme.status.danger,
+            )
+            const line = row(content, statusY + footer - 1, x)
+            button(frame, line, 'required-key', link, state.openPlace, 'link')
+            label(frame, row(line, 0, widthOf(link)), '.', theme.status.danger)
         } else if (message || note) {
             selection.cell(
                 frame,
@@ -435,12 +495,14 @@ export function createAccount(project: Project, nav: Navigation, selection: Sele
                 message?.text ?? note!,
                 message?.error
                     ? theme.status.danger
-                    : note || message?.hint
-                      ? theme.status.warning
-                      : theme.status.success,
+                    : note
+                      ? theme.text.tertiary
+                      : message?.hint
+                        ? theme.status.warning
+                        : theme.status.success,
             )
             if (message?.hint && footer === 2)
-                selection.cell(frame, row(content, content.rows - 1), message.hint)
+                selection.cell(frame, row(content, statusY + 1), message.hint)
         }
     }
     return { draw, questions: state.questions, leave: state.leave, close: state.close }

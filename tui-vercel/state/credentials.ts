@@ -101,7 +101,7 @@ interface Owner {
 export interface Entry {
     owner?: Owner
     item?: Credential
-    team?: string
+    team?: { id: string; name?: string }
 }
 
 function entries(section: Section, data: Credential[], dir: string): Entry[] {
@@ -116,10 +116,7 @@ function entries(section: Section, data: Credential[], dir: string): Entry[] {
         return projectRows(data, dir).map((owner) => ({ owner, item: owner.key }))
     if (section === 'certificates')
         return certificateTeams(data).flatMap((team) =>
-            team.certificates.map((item: Credential) => ({
-                item,
-                team: team.name ? team.name + ' · ' + team.id : team.id,
-            })),
+            team.certificates.map((item: Credential) => ({ item, team })),
         )
     return data.map((item) => ({ item }))
 }
@@ -345,14 +342,14 @@ export function createCredentials(project: Project, nav: Navigation) {
             const keys = apiKeyOptions()
             if (keys.length) return prompt(createCertificateArgs(keys))
             message = {
-                text: 'To create a certificate, import a team key.',
+                text: 'To create a certificate you need an',
                 place: PLACES.appStoreConnectKey,
             }
         } else if (section === 'profiles') {
             const options = creatableDistributions(owner)
             if (options.length) return prompt(createProfileArgs(options, owner?.path, confirmId))
             message = {
-                text: 'To create a profile, create or import a certificate.',
+                text: 'To create a profile you need a certificate. Create or import one in',
                 place: PLACES.iosCertificates,
             }
         }

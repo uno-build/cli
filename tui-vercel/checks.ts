@@ -224,7 +224,7 @@ test('project layout matches Ink, including tabs, empty Run and command bar', (t
     click('Android')
     assert.ok(app.find('Keystores'))
     click('Google Service')
-    assert.ok(app.find('SERVICE ACCOUNT'))
+    assert.ok(app.find('Go to Google Cloud'))
     click('Cloud')
     assert.ok(app.find('Coming soon'))
     app.press('escape')
@@ -232,6 +232,27 @@ test('project layout matches Ink, including tabs, empty Run and command bar', (t
     const link = app.find('Go to Build')!
     app.click(link.x + 6, link.y)
     assert.ok(app.find('Nothing is built yet'))
+})
+
+test('question borders stay muted and only the active option uses primary text', (t) => {
+    const { app, click } = fixture(t)
+    click('+ Run')
+    for (const [columns, rows] of [
+        [80, 24],
+        [120, 36],
+    ]) {
+        app.resize(columns, rows)
+        const corner = app.find('┌')!
+        assert.equal(app.cell(corner.x, corner.y).fg, theme.border.strong.toLowerCase())
+        const { x, y } = app.find('› Web')!
+        assert.equal(app.cell(x + 2, y).fg, theme.text.primary.toLowerCase())
+        assert.ok(app.cell(x + 2, y).bold)
+        app.press('down')
+        assert.equal(app.cell(x + 2, y).fg, theme.text.secondary.toLowerCase())
+        assert.equal(app.cell(x + 2, y).bold, false)
+        assert.equal(app.cell(x + 2, y + 1).fg, theme.text.primary.toLowerCase())
+        app.press('up')
+    }
 })
 
 test('tab focus is underlined, hover changes color, releasing outside cancels a press', (t) => {
@@ -379,11 +400,35 @@ test('local build history, rectangular cell copying and credential navigation', 
     click('Play Store')
     assert.ok(app.find('Ready'))
     click('Import service account key')
-    assert.ok(app.find('SERVICE ACCOUNT'))
+    assert.ok(app.find('Go to Google Cloud'))
     click('+ Import')
     assert.ok(app.find('Import Google service account key'))
     app.press('escape')
-    assert.ok(app.find('SERVICE ACCOUNT'))
+    assert.ok(app.find('Go to Google Cloud'))
+})
+
+test('Create uses one background for the border, field and body and distinguishes defaults and keys', (t) => {
+    const { app, click } = fixture(t, true)
+    click('+ Create new project')
+    const cell = (value: string, offset = 0) => {
+        const point = app.find(value)
+        assert.ok(point, value)
+        return app.cell(point.x + offset, point.y)
+    }
+    const { x, y } = app.find('┌')!
+    assert.equal(app.cell(x + 1, y).bg, theme.bg.raised.toLowerCase())
+    assert.equal(app.cell(x, y + 1).bg, theme.bg.raised.toLowerCase())
+    for (const value of ['┌', '┘', 'Title', 'My Game', 'Enter accept'])
+        assert.equal(cell(value).bg, theme.bg.raised.toLowerCase(), value)
+    assert.ok(cell('My Game').inverse)
+    assert.equal(cell('My Game', 1).fg, theme.text.tertiary.toLowerCase())
+    for (const key of ['Enter', 'Tab', 'Esc'])
+        assert.equal(cell(key).fg, theme.text.secondary.toLowerCase(), key)
+    assert.equal(cell('accept').fg, theme.text.tertiary.toLowerCase())
+    app.press('tab')
+    assert.equal(cell('My Game').inverse, false)
+    assert.equal(cell('My Game').fg, theme.text.primary.toLowerCase())
+    assert.equal(cell('My Game').bg, theme.bg.raised.toLowerCase())
 })
 
 test('welcome dialog uses the shared create defaults, validates folders and steps back', (t) => {
@@ -1388,7 +1433,7 @@ test('Submit never requests a store without credentials or for a provisional pro
     click('Submit')
     click('Play Store')
     click('Google Service')
-    assert.ok(app.find('SERVICE ACCOUNT'))
+    assert.ok(app.find('Go to Google Cloud'))
     app.press('escape')
     click('App Store')
     assert.equal(calls.length, 0)
@@ -1510,10 +1555,82 @@ const savedProvision = {
     expires: '2099-01-01',
 }
 
+test('empty credential sections match Ink and long guides scroll above Import', (t) => {
+    const { app, click } = credentialFixture(t)
+    app.resize(120, 34)
+    click('☰')
+    for (const platform of ['iOS', 'Android']) {
+        click(platform)
+        assert.deepEqual(app.find('Orbital'), { x: 3, y: 13 })
+        assert.deepEqual(app.find('+ Create'), { x: 4, y: 15 })
+        assert.deepEqual(app.find('+ Import'), { x: 16, y: 15 })
+    }
+    click('iOS')
+    click('Certificates')
+    assert.equal(app.find('SHA-1'), null)
+    assert.deepEqual(app.find('No certificates:'), { x: 3, y: 10 })
+    assert.deepEqual(app.find('+ Import'), { x: 15, y: 12 })
+    click('App Store Connect API key')
+    assert.equal(app.find('ISSUER'), null)
+    assert.deepEqual(app.find('No keys yet.'), { x: 3, y: 10 })
+    assert.deepEqual(app.find('+ Import'), { x: 4, y: 16 })
+    const url = 'https://appstoreconnect.apple.com'
+    const link = app.find(url)!
+    assert.equal(app.cell(link.x, link.y).link, url)
+    assert.equal(app.cell(link.x, link.y).fg, palette.blue.toLowerCase())
+    assert.ok(app.cell(link.x, link.y).underline)
+    const admin = app.find('Admin')!
+    assert.equal(app.cell(admin.x, admin.y).fg, theme.text.primary.toLowerCase())
+    click('Android')
+    click('Google Service')
+    assert.equal(app.find('SERVICE ACCOUNT'), null)
+    assert.deepEqual(app.find('+ Import'), { x: 4, y: 19 })
+    app.resize(80, 24)
+    const action = app.find('+ Import')!
+    const first = app.find('Go to Google Cloud')!
+    app.wheel(first.x, first.y, 'down')
+    assert.equal(app.find('Go to Google Cloud'), null)
+    app.focus('guide-serviceAccountKeys/viewport')
+    app.press('end')
+    assert.ok(app.find('presence.'))
+    assert.deepEqual(app.find('+ Import'), action)
+    click('+ Import')
+    assert.ok(app.find('Import Google service account key'))
+})
+
+test('credentials group rows under one team and keep actions beside the selected record', async (t) => {
+    const certs = [
+        { ...signingCert, appleId: 'CERTABC123' },
+        { ...signingCert, id: 'cert2', kind: 'development', sha1: '0987654321', status: 'revoked' },
+    ]
+    const { app, click, complete } = credentialFixture(t, [teamKey, ...certs])
+    app.resize(120, 34)
+    click('☰')
+    click('Certificates')
+    await complete({ certificates: certs })
+    assert.deepEqual(app.find('KIND'), { x: 3, y: 10 })
+    assert.deepEqual(app.find('Studio  TEAM'), { x: 3, y: 13 })
+    assert.equal(app.screen().filter((line) => line.includes('Studio')).length, 1)
+    assert.deepEqual(app.find('Distribution'), { x: 3, y: 15 })
+    assert.deepEqual(app.find('Development'), { x: 3, y: 16 })
+    assert.deepEqual(app.find('Export'), { x: 92, y: 15 })
+    assert.deepEqual(app.find('+ Create'), { x: 4, y: 20 })
+    const id = app.find('CERTABC123')!
+    assert.ok(app.cell(id.x, id.y).underline)
+    assert.equal(app.cell(id.x, id.y).fg, palette.blue.toLowerCase())
+    for (const width of [120, 80, 60]) {
+        app.resize(width, 24)
+        for (const name of ['Distribution', 'Development']) {
+            const line = app.screen()[app.find(name)!.y]
+            assert.ok(line.includes('Export   Remove'), line)
+        }
+    }
+})
+
 test('credentials for a project without an id never offer to overwrite a key', (t) => {
     const { app, click } = fixture(t)
     click('☰')
-    assert.ok(app.find('No id in uno.config.json'))
+    assert.ok(app.find('No id in its uno.config.json'))
     assert.equal(app.find('+ Create'), null)
     click('Android')
     assert.equal(app.find('+ Import'), null)
@@ -1658,7 +1775,7 @@ test('a rejected App Store Connect key preserves its file and asks for corrected
     app.type('.')
     app.press('enter')
     await complete({ file, issuerId: issuer })
-    assert.ok(app.find('Issuer ID ' + issuer))
+    assert.ok(app.find('Its issuer id, which import asks: ' + issuer))
 })
 
 test('certificates select an Apple team and display revocation and offline warnings', async (t) => {
@@ -1684,7 +1801,7 @@ test('certificates select an Apple team and display revocation and offline warni
     calls[1].ingest(JSON.stringify({ type: 'warn', text: 'Could not reach Apple' }))
     await complete({ certificates: [{ ...signingCert, status: 'revoked' }] })
     assert.ok(app.find('Revoked'))
-    assert.ok(app.find('Studio · TEAM'))
+    assert.ok(app.find('Studio  TEAM'))
     assert.ok(app.find('Offline'))
     click('Remove')
     app.press('escape')
@@ -1852,8 +1969,10 @@ test('the credentials list scrolls by keyboard and removes only the confirmed ac
     app.resize(60, 13)
     app.focus('credential-list-serviceAccountKeys/body')
     app.press('end')
-    assert.ok(app.find('user7@example.com'))
-    click('Remove')
+    const last = app.find('user7@example.com')!
+    const remove = app.screen()[last.y].indexOf('Remove')
+    assert.ok(remove > last.x)
+    app.click(remove, last.y)
     assert.ok(app.find('user7@example.com'))
     app.press('down')
     app.press('enter')

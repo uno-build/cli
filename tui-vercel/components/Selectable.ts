@@ -1,5 +1,6 @@
 import { capturePointer, text, truncate, widthOf, type Frame, type Rect } from 'tui'
 import { palette, theme } from '../../tui/theme.js'
+import { openBrowser } from '../../lib/browser.js'
 import { style } from '../theme.ts'
 import { control } from './Button.ts'
 import { inside } from './Layout.ts'
@@ -41,10 +42,12 @@ export function createSelection(copy: (text: string) => void) {
         bg = theme.bg.page,
         bold = false,
         display = value,
-        activate?: () => void,
+        action?: (() => void) | string,
         focusable = false,
     ) {
         if (!rect.rows || !rect.columns || !display) return
+        const url = typeof action === 'string' ? action : undefined
+        const activate = typeof action === 'string' ? () => openBrowser(action) : action
         const shown = truncate(display, rect.columns)
         const area = { ...rect, columns: widthOf(shown) }
         const marked = picked.some(
@@ -95,11 +98,24 @@ export function createSelection(copy: (text: string) => void) {
                 },
             },
             ({ focused, hover }) => {
-                const color = hover && activate ? palette.brand[200] : fg
+                const color = url
+                    ? hover
+                        ? palette.mist
+                        : palette.blue
+                    : hover && activate
+                      ? palette.brand[200]
+                      : fg
                 const ink = marked
                     ? style(theme.text.primary, palette.brand[700], bold)
                     : style(color, bg, bold)
-                text(frame, area.x, area.y, shown, { ...ink, underline: focused }, area)
+                text(
+                    frame,
+                    area.x,
+                    area.y,
+                    shown,
+                    { ...ink, underline: focused || !!url, link: url },
+                    area,
+                )
             },
         )
     }

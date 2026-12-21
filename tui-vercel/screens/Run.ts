@@ -60,7 +60,10 @@ export function createRun(
                     title: 'Run',
                     note: 'uno run',
                     height: 3,
-                    hint: 'Enter run · Esc close',
+                    hints: [
+                        ['Enter', 'run'],
+                        ['Esc', 'close'],
+                    ],
                     cancel,
                 },
                 (area) => {
