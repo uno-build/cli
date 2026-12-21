@@ -47,14 +47,15 @@ const ABIS = ['arm64-v8a', 'armeabi-v7a', 'x86_64']
 const BOOTED = 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
 
 // Starts the emulator of the virtual device on the first port that no other one has, which gives its serial, and
-// returns a function that waits until it has booted and resolves with that serial.
+// returns a function that waits until it has booted and resolves with that serial. It draws with the GPU of the computer,
+// whatever the virtual device has: the automatic mode may pick a software renderer, too slow for the app.
 async function startEmulator(sdk, adb, name) {
     const serials = (await exec(adb, ['devices'])).match(/^emulator-\d+/gm) ?? []
     let port = 5554
     while (serials.includes(`emulator-${port}`)) port += 2
     const serial = `emulator-${port}`
     const emulator = path.join(sdk, 'emulator/emulator')
-    const emulator_args = ['-avd', name, '-port', String(port)]
+    const emulator_args = ['-avd', name, '-port', String(port), '-gpu', 'host']
     const child = spawn(emulator, emulator_args, {
         detached: true,
         stdio: 'ignore',
@@ -71,7 +72,7 @@ async function startEmulator(sdk, adb, name) {
             exited.then((reason) =>
                 fail(`The emulator of ${name} did not boot: ${reason}.`, {
                     code: 'launch_failed',
-                    hint: `Run "${emulator} -avd ${name}" to see why.`,
+                    hint: `Run "${emulator} -avd ${name} -gpu host" to see why. If it is the GPU, start it with -gpu auto and run the app on it.`,
                 }),
             ),
         ])
