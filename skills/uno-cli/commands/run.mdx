@@ -15,6 +15,8 @@ uno run [platform] [options]
 ```text
 --platform <platform>     Target platform.                              positional
                           web | ios | android
+                          default: the one of --build or --device,
+                          or else web
 
 --build <build-id>        Existing build to install and run, from
                           uno builds, without building again.
@@ -43,7 +45,7 @@ Positional options can be given without their flag: `uno run ios` is `uno run --
 
 ```bash command
 uno run web
-uno run ios --device "iPhone 16 Pro"
+uno run --device "iPhone 16 Pro"
 uno run android --timeout 20 --exit-on-error
 uno run --build 20261203-141205-ios
 ```

@@ -6,7 +6,7 @@
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { fail, parseFlags, resolveArgs, run } from '../lib/args.js'
-import { jdkTool } from './build/android/jdk.mjs'
+import { jdkRange, projectJdk } from './build/android/jdk.mjs'
 import { findAndroidSdk } from './build/android/sdk.mjs'
 
 function hasCommand(command, args = ['--version']) {
@@ -14,22 +14,16 @@ function hasCommand(command, args = ['--version']) {
     return !result.error && result.status === 0
 }
 
-// The Android Gradle plugin needs a JDK 17 or newer, which Gradle finds with JAVA_HOME or in the PATH.
-function javaVersion() {
-    const java = jdkTool('java')
-    const result = spawnSync(java, ['-version'], { encoding: 'utf8' })
-    return Number(/version "(\d+)/.exec(result.stderr ?? '')?.[1] ?? 0)
-}
-
 function androidChecks() {
     const sdk = findAndroidSdk()
+    const { home, newest, gradle } = projectJdk()
     return [
         ['Android SDK found, in ANDROID_HOME or its default folder', Boolean(sdk)],
         [
             'adb is available',
             Boolean(sdk) && hasCommand(join(sdk, 'platform-tools/adb'), ['version']),
         ],
-        ['A JDK 17 or newer is installed', javaVersion() >= 17 && hasCommand(jdkTool('jar'))],
+        [`A JDK ${jdkRange(newest)} is installed, for Gradle ${gradle ?? 'of the project'}`, Boolean(home)],
     ]
 }
 

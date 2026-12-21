@@ -19,7 +19,7 @@
 //
 // It bundles the code and downloads the runtime first, the AAR build.uno:runtime in a Maven repository of the cache
 // of ~/.uno/runtime, which the Gradle project takes from there, and then runs the Gradle wrapper of the project, whose
-// log it keeps in the build folder. It needs no Android Studio: a JDK, which Gradle finds with JAVA_HOME or in the PATH,
+// log it keeps in the build folder. It needs no Android Studio: a JDK that the Gradle of the project takes (see jdk.mjs),
 // and the Android SDK, in ANDROID_HOME or where the command-line tools install it by default. Gradle installs the
 // packages of the SDK that the build lacks, once their licenses are accepted. Gradle prints nothing: its log goes into
 // gradle.log, and when it fails, the error has what went wrong.
@@ -39,7 +39,7 @@ import { projectId } from '../../../lib/credentials.js'
 import { CommandError, emit, emitExec, fail, run, step } from '../../../lib/output.js'
 import { loadUnoConfig } from '../../bundle/config.mjs'
 import { bundleNative, ensureRuntime, exec, homePath, readRuntimeVersion } from '../native.mjs'
-import { jdk, jdkTool } from './jdk.mjs'
+import { jdkRange, jdkTool, projectJdk, rejection } from './jdk.mjs'
 import { androidSdk } from './sdk.mjs'
 import { releaseKey, signAab, signApk } from './sign.mjs'
 
@@ -72,7 +72,7 @@ function gradle(args, sdk, log_path) {
     return new Promise((resolve, reject) => {
         const child = spawn(command, command_args, {
             cwd: PROJECT_DIR,
-            env: { ...process.env, ANDROID_HOME: sdk, ...(jdk.home && { JAVA_HOME: jdk.home }) },
+            env: { ...process.env, ANDROID_HOME: sdk, JAVA_HOME: projectJdk().home },
             shell: process.platform === 'win32',
             stdio: ['ignore', 'pipe', 'pipe'],
         })
@@ -85,14 +85,20 @@ function gradle(args, sdk, log_path) {
         child.on('close', async (code) => {
             await writeFile(log_path, output)
             if (code === 0) return resolve()
-            const wrong = output.match(/\* What went wrong:\n([\s\S]*?)\n\* Try:/)
-            const reason = wrong ? wrong[1].trim() : output.trim().split('\n').slice(-10).join('\n')
+            const text = output.replaceAll('\r\n', '\n')
+            const wrong = text.match(/\* What went wrong:\n([\s\S]*?)\n\* Try:/)
+            const reason = wrong ? wrong[1].trim() : text.trim().split('\n').slice(-10).join('\n')
+            // Gradle cannot read the classes of a JDK newer than it: their major version is that of the JDK plus 44.
+            const major = reason.match(/Unsupported class file major version (\d+)/)?.[1]
+            const log_hint = `The whole log is in ${path.relative(cwd, log_path)}.`
             reject(
                 new CommandError(`Gradle failed with exit code ${code}.`, {
                     code: 'build_failed',
                     output: reason,
                     log: log_path,
-                    hint: `The whole log is in ${path.relative(cwd, log_path)}.`,
+                    hint: major
+                        ? `The Gradle of the project does not support JDK ${major - 44}. Set JAVA_HOME to a JDK 17 or 21, and check org.gradle.java.home in gradle.properties, then restart uno. ${log_hint}`
+                        : log_hint,
                 }),
             )
         })
@@ -114,6 +120,19 @@ function checkBuildGradle(build_number) {
         code: 'outdated_project',
         hint: "In its defaultConfig, replace the line of versionCode with `versionCode = (providers.gradleProperty('uno.build').getOrNull() ?: config.build ?: 1) as Integer`.",
     })
+}
+
+// Fails without a JDK that the Gradle of the project takes, and warns when it is not the one of JAVA_HOME or the PATH.
+function checkJdk() {
+    const { home, version, newest, rejected, gradle } = projectJdk()
+    const reason = rejected[0] && rejection(rejected[0], newest, gradle)
+    if (!home) {
+        fail(reason ? `${reason}.` : 'No JDK was found for the Android build.', {
+            code: 'not_installed',
+            hint: `Install a JDK ${jdkRange(newest)}, or set JAVA_HOME to one, then restart uno.`,
+        })
+    }
+    if (reason) emit('warn', { text: `${reason}: the build uses JDK ${version}, in ${homePath(home)}.` })
 }
 
 function usageError(message) {
@@ -191,12 +210,7 @@ async function main() {
         })
     }
     const sdk = androidSdk()
-    if (jdk.available === false) {
-        fail('Could not find both java.exe and jar.exe for the Android build.', {
-            code: 'not_installed',
-            hint: 'Set JAVA_HOME to a JDK 17 or newer, such as the jbr folder of Android Studio, then restart uno.',
-        })
-    }
+    checkJdk()
     const what = {
         variant: options.release ? 'release' : 'debug',
         format: options.format,
