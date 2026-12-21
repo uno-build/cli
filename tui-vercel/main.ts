@@ -58,6 +58,7 @@ function redraw() {
 }
 function close() {
     if (!closing) {
+        view.close()
         clearTimeout(timer)
         clearInterval(spinner)
         closing = Promise.resolve().then(async () => {
@@ -67,9 +68,8 @@ function close() {
     return closing
 }
 function quit() {
-    view.close()
-    app.redraw()
     void close().then(() => app.stop())
+    app.redraw()
 }
 process.on('exit', () => project.kill())
 const app = runApp({

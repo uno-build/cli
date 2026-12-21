@@ -52,8 +52,8 @@ export function createView(
     const session = createSession(copy)
     const run = createRun(project, log, nav, selection)
     const welcome = project.welcome ? createWelcome(project, log, selection, open) : null
-    const builds = createBuilds(project.dir, nav, selection, run.install)
-    const modal = () => Boolean(guide || welcome?.modal || run.modal)
+    const builds = createBuilds(project, nav, selection, run.install)
+    const modal = () => Boolean(guide || welcome?.modal || run.modal || builds.dialog.active)
     const activeLog = () => (session.open ? session.log : log)
 
     function keys(key: Key) {
@@ -142,10 +142,7 @@ export function createView(
                 if (tab !== 'run') builds.refresh()
             })
             if (nav.tab === 'run') run.draw(frame, panel)
-            else if (nav.tab === 'build')
-                builds.build(frame, panel, () => {
-                    guide = 'Build'
-                })
+            else if (nav.tab === 'build') builds.build(frame, panel)
             else builds.submit(frame, panel)
         }
     }
@@ -154,6 +151,7 @@ export function createView(
         if (!guide) {
             welcome?.create(frame)
             run.choose(frame)
+            builds.dialog.draw(frame)
             return
         }
         const command = 'npm run tui' + (project.dir ? ' -- ' + shellQuote(project.dir) : '')
@@ -252,6 +250,7 @@ export function createView(
         close() {
             closing = true
             run.cancel()
+            builds.dialog.close()
         },
     }
 }

@@ -1,3 +1,6 @@
+import { testHome } from './testHome.ts'
+import { ARGS as BUILD_ARGS } from '../commands/build/args.mjs'
+import { CREDENTIALS_FILE, TYPES } from '../lib/credentials.js'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { createTestApp } from 'tui'
@@ -336,7 +339,7 @@ test('the session traps input, restores focus, and stops only the selected run',
     assert.equal(app.find('Nothing is built yet'), null)
 })
 
-test('local history, rectangular cell copying and read-only handoff', (t) => {
+test('local build history, rectangular cell copying and credential navigation', (t) => {
     const { app, dir, click, copies } = fixture(t)
     const folder = join(dir, 'dist', 'builds', 'build-1')
     mkdirSync(folder, { recursive: true })
@@ -364,13 +367,16 @@ test('local history, rectangular cell copying and read-only handoff', (t) => {
     app.press('c')
     assert.deepEqual(copies, ['VERSION\tBUILD\n1.2.3\t12'])
     click('+ Build')
-    click('Copy command')
-    assert.equal(copies[1], 'npm run tui -- ' + dir)
+    assert.ok(app.find('Which platform should we build?'))
+    app.press('escape')
     click('Submit')
     click('Play Store')
     assert.ok(app.find('Local build'))
     click('Google Service')
     assert.ok(app.find('SERVICE ACCOUNT'))
+    click('+ Import')
+    click('Copy command')
+    assert.equal(copies[1], 'npm run tui -- ' + dir)
 })
 
 test('welcome dialog uses the shared create defaults, validates folders and steps back', (t) => {
@@ -732,6 +738,20 @@ test('store builds, missing artifacts and failed builds have no Run action', (t)
     )
 })
 
+test('dragging a truncated build path copies the full path without the file size', (t) => {
+    const { app, copies, build, click } = runFixture(t)
+    const apk = 'a-long-file-name-that-does-not-fit-in-a-narrow-terminal.apk'
+    build('copy1', { platform: 'android', format: 'apk', apk }, apk)
+    app.resize(60, 13)
+    click('Build')
+    const { x, y } = app.find(join('dist', 'builds'))!
+    app.input(`\x1b[<0;${x + 1};${y + 1}M`)
+    app.input(`\x1b[<32;${x + 6};${y + 1}M`)
+    app.input(`\x1b[<0;${x + 6};${y + 1}m`)
+    app.press('c')
+    assert.deepEqual(copies, [join('dist', 'builds', 'copy1', apk)])
+})
+
 test('APK history supports emulators and devices, and Esc returns to the build list', async (t) => {
     const { app, click, calls, complete, install, build } = runFixture(t)
     build('android1', { platform: 'android', signing: 'debug', apk: 'app.apk' }, 'app.apk')
@@ -771,4 +791,278 @@ test('closing a project stops outstanding discovery and will not launch a target
     assert.equal(calls.length, 1)
     assert.equal(calls[0].status, 'stopped')
     assert.equal(project.targets.length, 0)
+})
+
+function buildFixture(t: TestContext, credentials: object[] = []) {
+    const screen = runFixture(t)
+    const { dir, click } = screen
+    const id = '00000000-0000-4000-8000-000000000003'
+    writeFileSync(
+        join(dir, 'uno.config.json'),
+        JSON.stringify({ id, title: 'Orbital', dist: 'dist/' }),
+    )
+    assert.equal(CREDENTIALS_FILE, join(testHome, '.uno/credentials.json'))
+    mkdirSync(join(testHome, '.uno'), { recursive: true })
+    writeFileSync(
+        CREDENTIALS_FILE,
+        JSON.stringify(credentials.map((record) => ({ project: id, blob: 'fixture', ...record }))),
+    )
+    t.after(() => rmSync(CREDENTIALS_FILE, { force: true }))
+    t.mock.method(BUILD_ARGS.team, 'options', () => [{ value: 'DEV', label: 'Studio' }])
+    t.mock.method(BUILD_ARGS.team, 'default', () => 'DEV')
+    click('Build')
+    click('+ Build')
+    return { ...screen, id }
+}
+
+test('Build streams steps, prevents a second build, merges the saved result and deletes it by id', async (t) => {
+    const { app, click, calls, dir, build, complete, flush, project } = buildFixture(t)
+    click('Web')
+    assert.deepEqual(calls[0].args, ['build', '--platform', 'web', '--config', 'uno.config.json'])
+    assert.ok(app.find('Building…'))
+    click('+ Build')
+    assert.equal(app.find('Which platform should we build?'), null)
+    calls[0].ingest(
+        JSON.stringify({ type: 'step', status: 'start', id: 1, title: 'Making the site' }),
+    )
+    await flush()
+    assert.ok(app.find('Making the site'))
+    const result = { platform: 'web', dir: 'site', version: '1.2.3' }
+    build('site1', result, 'site')
+    await complete({ ...result, dir: join(dir, 'dist/builds/site1/site'), id: 'site1' })
+    assert.ok(app.find('Built'))
+    assert.ok(app.find('1.2.3'))
+    assert.ok(app.find('1 build'))
+    click('Submit')
+    click('Build')
+    assert.ok(app.find('1 build'))
+    assert.equal(app.find('2 builds'), null)
+    click('Delete')
+    assert.deepEqual(calls[1].args, ['builds', '--action', 'delete', '--id', 'site1'])
+    rmSync(join(dir, 'dist/builds/site1'), { recursive: true })
+    await complete({ id: 'site1' })
+    assert.ok(app.find('Nothing is built yet'))
+    assert.equal(project.builder!.targets.size, 0)
+})
+
+test('cancelling an Android credential command cancels the build and leaves Run independent', async (t) => {
+    const { app, click, calls, flush, project } = buildFixture(t)
+    click('Android')
+    assert.ok(app.find('› AAB'))
+    click('APK')
+    click('Create a project keystore')
+    assert.deepEqual(calls[0].args, [
+        'credentials',
+        '--platform',
+        'android',
+        '--type',
+        'keystore',
+        '--action',
+        'create',
+    ])
+    click('Run')
+    click('+ Run')
+    click('Web')
+    click('Build')
+    click('Cancel')
+    await flush()
+    assert.ok(app.find('Cancelled'))
+    assert.equal(calls.length, 2)
+    assert.equal(project.targets[0].status, 'running')
+    click('Delete')
+    assert.equal(calls.length, 2)
+    assert.ok(app.find('Nothing is built yet'))
+})
+
+test('Android imports a dropped path and masks the password before chaining a signed APK build', async (t) => {
+    const { app, click, dir, calls, complete, project } = buildFixture(t)
+    writeFileSync(join(dir, 'test upload.jks'), 'fixture')
+    click('Android')
+    click('APK')
+    click('Import a keystore')
+    app.type("'test upload.jks'")
+    app.press('enter')
+    assert.ok(app.find('password of the keystore'))
+    const password = ' s3cret! '
+    app.type(password)
+    assert.ok(app.find('•••••••••'))
+    assert.equal(app.find('s3cret'), null)
+    app.press('enter')
+    assert.deepEqual(calls[0].args.slice(-3), ['import', '--file', join(dir, 'test upload.jks')])
+    const target = [...project.builder!.targets.values()][0]
+    assert.equal(target.env.UNO_KEYSTORE_PASSWORD, password)
+    await complete({ keystore: 'fixture' })
+    assert.deepEqual(calls[1].args, [
+        'build',
+        '--platform',
+        'android',
+        '--release',
+        '--format',
+        'apk',
+        '--signing',
+        'project',
+        '--config',
+        'uno.config.json',
+    ])
+    assert.ok(
+        calls.every(
+            (c) => !c.text.includes('s3cret') && !c.lines.some((l) => l.plain.includes('s3cret')),
+        ),
+    )
+})
+
+test('AAB uses the saved project key, confirms the provisional id and appears in Submit', async (t) => {
+    const { app, click, dir, calls, complete } = buildFixture(t, [
+        { type: TYPES.keystore, sha256: 'AA:BB:CC:DD', expires: '2030-01-01' },
+    ])
+    const folder = join(dir, 'platforms/android/app')
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, 'build.gradle'), 'applicationId "uno.build.game"')
+    click('Android')
+    click('AAB')
+    assert.ok(app.find('com.example.game'))
+    app.type('com.studio.orbit')
+    app.press('enter')
+    assert.deepEqual(calls[0].args, ['app-id', '--set', 'com.studio.orbit', '--dir', dir])
+    await complete(undefined, 'ID rejected')
+    assert.ok(app.find('ID rejected'))
+    app.press('enter')
+    await complete({ appId: 'com.studio.orbit' })
+    assert.deepEqual(calls[2].args, [
+        'build',
+        '--platform',
+        'android',
+        '--release',
+        '--format',
+        'aab',
+        '--signing',
+        'project',
+        '--config',
+        'uno.config.json',
+    ])
+    await complete({
+        id: 'aab1',
+        platform: 'android',
+        aab: join(dir, 'game.aab'),
+        version: '1.0',
+        buildNumber: 12,
+        signing: 'keystore',
+    })
+    click('Submit')
+    click('Play Store')
+    assert.ok(app.find('Local build'))
+    assert.ok(app.find('1.0'))
+})
+
+test('iOS offers an Xcode team, excludes enterprise and signs with the selected distribution', async (t) => {
+    const { app, click, calls, flush, complete } = buildFixture(t)
+    click('iOS')
+    assert.ok(app.find('› App Store'))
+    assert.equal(app.find('Enterprise'), null)
+    click('Ad hoc')
+    await flush()
+    assert.ok(app.find('App Store Connect API key'))
+    click('Xcode team')
+    click('Studio')
+    assert.deepEqual(calls[0].args, [
+        'build',
+        '--platform',
+        'ios',
+        '--target',
+        'device',
+        '--configuration',
+        'release',
+        '--distribution',
+        'ad-hoc',
+        '--signing',
+        'team',
+        '--team',
+        'DEV',
+        '--config',
+        'uno.config.json',
+    ])
+    await complete(undefined, 'Could not sign')
+    assert.ok(app.find('Failed'))
+    assert.ok(app.find('Could not sign'))
+})
+
+test('iOS can create a certificate and profile before building with managed signing', async (t) => {
+    const { app, click, calls, flush, complete, id } = buildFixture(t, [
+        { type: TYPES['api-key'], keyId: 'KEY', issuerId: 'issuer', team: 'TEAM' },
+    ])
+    click('iOS')
+    click('App Store')
+    await flush()
+    click('Create the App Store profile')
+    assert.equal(calls[0].args[4], 'certificate')
+    assert.deepEqual(calls[0].args.slice(-2), ['--issuer-id', 'issuer'])
+    await complete({ certificate: 'cert' })
+    assert.equal(calls[1].args[4], 'profile')
+    assert.deepEqual(calls[1].args.slice(-2), ['--project', id])
+    await complete({ profile: 'profile' })
+    assert.equal(calls[2].args[0], 'build')
+    assert.ok(calls[2].args.includes('managed'))
+    assert.ok(!calls[2].args.includes('issuer'))
+    assert.ok(app.find('Building…'))
+})
+
+test('signing waits for the profile status, and the warning links to project credentials', async (t) => {
+    const { app, click, calls, complete } = buildFixture(t, [
+        {
+            type: TYPES.profile,
+            platform: 'ios',
+            id: 'provision',
+            distribution: 'app-store',
+            certificates: [],
+            expires: '2099-01-01',
+        },
+    ])
+    click('iOS')
+    click('App Store')
+    assert.ok(app.find('Asking Apple'))
+    assert.equal(calls[0].args[4], 'profile')
+    await complete({ profiles: [{ id: 'provision', status: 'invalid' }] })
+    assert.ok(app.find('Apple says the App Store profile is invalid'))
+    click('Profiles')
+    assert.ok(app.find('Build Credentials'))
+    app.press('escape')
+    assert.ok(app.find('Nothing is built yet'))
+    assert.equal(calls.length, 1)
+})
+
+test('leaving the iOS signing question before the status check finishes cannot reopen it', async (t) => {
+    const { app, calls, click, flush } = buildFixture(t, [
+        {
+            type: TYPES.certificate,
+            id: 'distribution',
+            kind: 'distribution',
+            name: 'Foo',
+            sha1: 'AABBCC',
+            expires: '2099-01-01',
+        },
+    ])
+    click('iOS')
+    click('App Store')
+    assert.equal(calls[0].args[4], 'certificate')
+    app.press('escape')
+    app.press('escape')
+    app.press('escape')
+    await flush()
+    assert.equal(calls[0].status, 'stopped')
+    assert.ok(app.find('Nothing is built yet'))
+    assert.equal(app.find('How should it be signed?'), null)
+})
+
+test('a failed delete keeps the row and can be retried', async (t) => {
+    const { app, click, calls, complete, build } = runFixture(t)
+    build('keep', { platform: 'web', dir: 'site' }, 'site')
+    click('Build')
+    click('Delete')
+    assert.ok(app.find('Deleting…'))
+    await complete(undefined, 'Folder is locked')
+    assert.ok(app.find('Folder is locked'))
+    assert.ok(app.find('keep/site'))
+    click('Delete')
+    assert.equal(calls.length, 2)
+    assert.deepEqual(calls[0].args, calls[1].args)
 })

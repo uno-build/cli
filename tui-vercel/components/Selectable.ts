@@ -42,6 +42,7 @@ export function createSelection(copy: (text: string) => void) {
         bold = false,
         display = value,
         activate?: () => void,
+        focusable = false,
     ) {
         if (!rect.rows || !rect.columns || !display) return
         const shown = truncate(display, rect.columns)
@@ -50,20 +51,13 @@ export function createSelection(copy: (text: string) => void) {
             (c) => c.value === value && c.rect.x === area.x && c.rect.y === area.y,
         )
         cells.push({ rect: area, value })
-        text(
-            frame,
-            area.x,
-            area.y,
-            shown,
-            marked ? style(theme.text.primary, palette.brand[700], bold) : style(fg, bg, bold),
-            area,
-        )
         control(
             frame,
             area,
             {
                 id: 'cell-' + cells.length,
-                focusable: false,
+                focusable,
+                press: focusable ? activate : undefined,
                 mouse({ mouse }) {
                     if (mouse?.action !== 'press' || mouse.button !== 'left') return false
                     if (marked) {
@@ -100,7 +94,13 @@ export function createSelection(copy: (text: string) => void) {
                     return Boolean(activate)
                 },
             },
-            () => {},
+            ({ focused, hover }) => {
+                const color = hover && activate ? palette.brand[200] : fg
+                const ink = marked
+                    ? style(theme.text.primary, palette.brand[700], bold)
+                    : style(color, bg, bold)
+                text(frame, area.x, area.y, shown, { ...ink, underline: focused }, area)
+            },
         )
     }
     return {

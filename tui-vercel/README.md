@@ -25,9 +25,12 @@ npm run tui:vercel -- --demo
 
 - **Run** starts real commands. Web starts the local server and opens the browser. iOS and Android each scan for compatible simulators, emulators and connected devices. Choosing an active target in **+ Run** restarts it. Its existing log stays visible. The session panel lets you inspect and stop individual commands.
 - **Physical iOS devices** require an Xcode team. If the project still has a provisional app ID, Run asks for the final ID before signing. Submitting it runs `uno app-id --set` in the project, updating the native projects and registering the ID with Apple when a matching team key is available. If validation or registration fails, correct the ID in the same dialog.
-- **Build history** offers Run for existing websites, simulator apps, installable IPAs and APKs. This uses `uno run --build` with the saved artifact and skips signing. Store-only packages and missing files have no Run button.
-- **Submit** shows eligible local builds. The account menu shows the credential sections and Cloud. Use `npm run tui -- ./my-game` to create builds, upload them or manage credentials.
-- **Demo** simulates command output in memory and skips project registration, device discovery and update checks.
+- **+ Build** creates a website or a signed mobile release. One build can run at a time, independently of Run. Follow its current step in the table, open the session panel for logs or choose **Cancel** to stop it.
+- **Android** builds an AAB by default, or an APK for direct installation. Uno uses the project's saved keystore or offers to create or import one. You can type or drop a file path relative to the project. Passwords are masked and passed through the environment.
+- **iOS** offers App Store (default), Ad hoc and App development. Choose an Xcode team or use project credentials. With an App Store Connect key, Uno can create a missing profile and certificate with Apple. Signed iOS builds and Android AABs ask you to set a provisional app ID to its final value before building.
+- **Build history** offers Run for existing websites, simulator apps, installable IPAs and APKs. This uses `uno run --build` with the saved artifact and skips signing. Click a file path to reveal it on the desktop, or drag to copy the full path. **Delete** immediately removes a saved build and its files.
+- **Submit** shows eligible local builds. The account menu shows the credential sections and Cloud. Use `npm run tui -- ./my-game` to upload builds or manage credentials.
+- **Demo** simulates Run in memory and skips project registration, device discovery and update checks. Build requires a real project.
 
 ## Controls
 
@@ -38,6 +41,7 @@ npm run tui:vercel -- --demo
 | ↑ / ↓, Enter or click | Navigate and choose a list item |
 | Delete / Backspace | Remove the selected recent project |
 | Tab in a blank text field | Edit the suggested value |
+| Ctrl+O or Browse in a Build file field | Open the system file picker when available |
 | R | Open Run, or stop or restart the selected target |
 | D | Scan a real project for devices |
 | L or the bottom bar | Toggle the session panel |
@@ -45,7 +49,7 @@ npm run tui:vercel -- --demo
 | End with the log focused | Follow the latest output |
 | Drag, then press C or click the selection | Copy log text, table cells or project paths |
 | Esc | Clear a selection, go back or close the current panel |
-| Q outside dialogs or Ctrl+C | Quit and stop active runs |
+| Q outside dialogs or Ctrl+C | Quit and stop active runs and builds |
 
 The minimum terminal size is 60 columns by 13 rows, or 16 rows while the update banner is visible. The log preserves the original line breaks on copy and supports terminal hyperlinks.
 
@@ -56,4 +60,4 @@ npm --prefix tui-vercel run typecheck
 npm --prefix tui-vercel test
 ```
 
-The tests use `createTestApp`, temporary project files and simulated commands for device discovery, signing and installation. They run without a terminal, mobile SDKs, Apple accounts or a browser.
+The tests use `createTestApp`, a temporary home and project files, and simulated commands for device discovery, credentials, signing, building and installation. They run without a terminal, mobile SDKs, Apple accounts or a browser.

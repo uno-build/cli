@@ -94,7 +94,7 @@ export function pickCommands({ prompt, folder, directory = false } = {}, platfor
 export function pickFile(options, platform = process.platform) {
     return new Promise((resolve) => {
         const tryFrom = ([{ command, args }, ...rest]) =>
-            execFile(command, args, { windowsHide: true }, (error, stdout) => {
+            execFile(command, args, { windowsHide: true, signal: options?.signal }, (error, stdout) => {
                 if (error?.code === "ENOENT" && rest.length > 0) return tryFrom(rest)
                 resolve(error ? null : stdout.trim() || null)
             })

@@ -330,6 +330,7 @@ export class Runner extends EventEmitter {
     // command line and of the log. before: the arguments of commands of uno to run first, in the
     // same log, each when the one before it ends well, like making the keystore a build signs with.
     // more: anything else the screen keeps with the target, like what was asked to build it.
+    /** @param {{key: string, label: string, detail: string, args: string[], env?: Record<string, string>, before?: string[][], [field: string]: unknown}} target */
     start({ key, label, detail, args, env, before = [], ...more }) {
         const target = this.targets.get(key) ?? { key, lines: [] }
         Object.assign(target, more, { label, detail, args, env, before })

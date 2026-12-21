@@ -4,12 +4,15 @@ import { label, row, rule } from './Layout.ts'
 import type { Selection } from './Selectable.ts'
 import { createList } from './ScrollView.ts'
 import { button, keyboardFocus } from './Button.ts'
+import { spinner } from './Session.ts'
 
 export interface RecordRow {
     cells: string[]
     detail: string
-    failed?: boolean
-    action?: { label: string; press: () => void }
+    status?: string
+    path?: string
+    reveal?: () => void
+    actions?: { label: string; press: () => void; variant?: 'tinted' | 'danger' | 'link' }[]
 }
 
 // Status stays on the left. The other fields are right-grouped, with the
@@ -45,7 +48,7 @@ export function createTable() {
             xs[i] = space + 2
         }
         xs[0] = 3
-        function fields(rect: Rect, cells: string[], bg: string, failed = false) {
+        function fields(rect: Rect, cells: string[], bg: string, status = theme.text.secondary) {
             for (let i = 0; i < xs.length; i++) {
                 const right = headers[i] === 'BUILD'
                 const x = right ? xs[i] + Math.max(0, widths[i] - 2 - widthOf(cells[i])) : xs[i]
@@ -53,8 +56,8 @@ export function createTable() {
                 const fg =
                     cells === headers
                         ? theme.text.tertiary
-                        : failed && !i
-                          ? theme.status.danger
+                        : !i
+                          ? status
                           : i === 1
                             ? theme.text.primary
                             : theme.text.secondary
@@ -95,33 +98,63 @@ export function createTable() {
                 },
                 draw(rect, i, bg) {
                     const record = records[i]
+                    const failed = record.status === 'failed'
+                    const cancelled = record.status === 'stopped'
+                    const busy = record.status === 'running' || record.status === 'stopping'
+                    const color = busy
+                        ? theme.highlight
+                        : failed
+                          ? theme.status.danger
+                          : cancelled
+                            ? theme.text.tertiary
+                            : theme.text.secondary
                     label(
                         frame,
                         row(rect, 0, 1),
-                        record.failed ? '✖' : '✔',
-                        record.failed ? theme.status.danger : theme.status.success,
+                        busy ? spinner(frame.time) : failed ? '✖' : cancelled ? '•' : '✔',
+                        busy || cancelled || failed ? color : theme.status.success,
                         bg,
                     )
-                    fields(rect, record.cells, bg, record.failed)
-                    const action = record.action
-                    const room = action ? widthOf(action.label) + 4 : 0
+                    fields(rect, record.cells, bg, color)
+                    const actions = record.actions ?? []
+                    const widths = actions.map((action) =>
+                        Math.min(
+                            widthOf(action.label) + (action.variant === 'link' ? 0 : 2),
+                            Math.floor(rect.columns / 2),
+                        ),
+                    )
+                    let x = rect.columns - 1 - widths.reduce((sum, w) => sum + w + 1, 0)
+                    const detail = row(rect, 1, 3, x - 4)
+                    const fg = record.reveal
+                        ? theme.brand.text
+                        : failed
+                          ? theme.status.danger
+                          : busy
+                            ? theme.text.secondary
+                            : theme.text.tertiary
                     selection.cell(
                         frame,
-                        row(rect, 1, 3, rect.columns - 3 - room),
-                        record.detail,
-                        record.failed ? theme.status.danger : theme.text.tertiary,
+                        detail,
+                        record.path ?? record.detail,
+                        fg,
                         bg,
+                        false,
+                        record.detail,
+                        record.reveal,
+                        !!record.reveal && i === selected,
                     )
-                    if (action)
+                    actions.forEach((action, index) => {
                         button(
                             frame,
-                            row(rect, 1, rect.columns - room + 1),
-                            id + '-action-' + i,
+                            row(rect, 1, x + 1, widths[index]),
+                            id + '-action-' + i + '-' + index,
                             action.label,
                             action.press,
-                            'tinted',
+                            action.variant,
                             { focusable: i === selected },
                         )
+                        x += widths[index] + 1
+                    })
                 },
             },
         )

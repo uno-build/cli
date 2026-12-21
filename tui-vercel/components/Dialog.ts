@@ -13,6 +13,7 @@ import {
 } from 'tui'
 import { palette, theme } from '../../tui/theme.js'
 import { style } from '../theme.ts'
+import { button } from './Button.ts'
 import { label, row } from './Layout.ts'
 
 export function dialog(
@@ -93,6 +94,10 @@ export function question(
         onEdit?: (value: string) => void
         items?: Choice[]
         warning?: string
+        danger?: boolean
+        link?: { label: string; press: () => void }
+        secret?: boolean
+        browse?: () => void
         busy?: string
         failure?: string
         error?: string
@@ -116,6 +121,8 @@ export function question(
     const width = Math.min(76, frame.rect.columns - 6) - 6 - offset
     const description = wrap(opts.description, width)
     const warning = opts.warning && !status ? wrap(opts.warning, width) : []
+    const link = status ? undefined : opts.link
+    const links = link ? 1 : 0
     const errors = opts.error ? wrap(opts.error, width) : []
     const info = status ? wrap(status, width) : []
     const fieldRows = status ? info.length : items ? Math.min(items.length, 8) : 1
@@ -129,9 +136,14 @@ export function question(
                 answers.length * 2 +
                 description.length +
                 warning.length +
+                links +
                 fieldRows +
                 errors.length,
             keys(key) {
+                if (!status && key.ctrl && key.base === 'o' && opts.browse) {
+                    opts.browse()
+                    return true
+                }
                 if (key.name !== 'tab' || !editDefault) return false
                 editDefault()
                 return true
@@ -142,7 +154,11 @@ export function question(
             // In a short terminal, give the prompt and the editable field
             // priority over the trail of previously answered questions.
             const needed =
-                description.length + warning.length + (status ? info.length : 1) + errors.length
+                description.length +
+                warning.length +
+                links +
+                (status ? info.length : 1) +
+                errors.length
             const visible = Math.min(
                 answers.length,
                 Math.max(0, Math.floor((area.rows - needed) / 2)),
@@ -180,8 +196,26 @@ export function question(
                     )
                 return
             }
-            for (const line of warning.slice(0, Math.max(0, area.rows - y - 1 - errors.length)))
-                label(frame, row(area, y++, offset), line, theme.status.warning, bg)
+            for (const line of warning.slice(
+                0,
+                Math.max(0, area.rows - y - 1 - errors.length - links),
+            ))
+                label(
+                    frame,
+                    row(area, y++, offset),
+                    line,
+                    opts.danger ? theme.status.danger : theme.status.warning,
+                    bg,
+                )
+            if (link)
+                button(
+                    frame,
+                    row(area, y++, offset),
+                    opts.id + '-link',
+                    link.label,
+                    link.press,
+                    'link',
+                )
             const errorRows = Math.min(errors.length, area.rows - y - 1)
             const field = {
                 ...row(area, y, offset),
@@ -239,10 +273,11 @@ export function question(
                         label: opts.description,
                         autoFocus: true,
                         placeholder: initial || opts.placeholder,
+                        agent: opts.secret ? 'secret' : undefined,
                         defaultValue: opts.draft,
                         onValueChange: opts.onEdit,
                         onSubmit(value) {
-                            opts.onAnswer(value.trim() || initial || '')
+                            opts.onAnswer(opts.secret ? value : value.trim() || initial || '')
                             frame.redraw()
                         },
                         style: style(theme.text.primary, bg),
@@ -251,7 +286,33 @@ export function question(
                         editDefault = () => {
                             if (initial && !root.state.value.get()) root.api.setValue(initial)
                         }
-                        Input.Field(root, field)
+                        if (opts.browse) {
+                            button(
+                                frame,
+                                row(field, 0, field.columns - 11),
+                                id + '-browse',
+                                'Browse…',
+                                opts.browse,
+                                'secondary',
+                            )
+                            field.columns -= 12
+                        }
+                        if (!opts.secret) Input.Field(root, field)
+                        else
+                            Input.Field(root, field, (part) => {
+                                // Never draw the original text, including on paste and while editing.
+                                const value = root.state.value.get()
+                                const cursor = Array.from(value.slice(0, root.state.cursor)).length
+                                const start = Math.max(0, cursor - field.columns + 1)
+                                part.state.offset = start
+                                const count = Math.min(
+                                    field.columns,
+                                    Array.from(value).length - start,
+                                )
+                                label(frame, field, '•'.repeat(count), theme.text.primary, bg)
+                                if (part.focused)
+                                    frame.cursor = { x: field.x + cursor - start, y: field.y }
+                            })
                     },
                 )
             }

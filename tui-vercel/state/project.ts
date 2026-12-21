@@ -47,6 +47,7 @@ export interface Project {
     create?: (args: string[], title: string) => void
     creation?: Omit<Target, 'platform'>
     targets: Target[]
+    builder?: Runner
     redraw: () => void
     execute?: (args: string[], signal: AbortSignal) => Promise<{ devices?: Device[] }>
     start: (target: RunSpec) => void
@@ -68,6 +69,8 @@ export interface Device {
 // supplies choices for the open dialog, never the list of existing runs.
 export function openProject(dir: string, redraw: () => void): Project {
     const runner = new Runner(dir)
+    const builder = new Runner(dir)
+    builder.on('change', redraw)
     const pending = new Set<Command>()
     let closed = false
     const project: Project = {
@@ -85,6 +88,7 @@ export function openProject(dir: string, redraw: () => void): Project {
             })
         },
         targets: [],
+        builder,
         redraw,
         async execute(args, signal) {
             signal.throwIfAborted()
@@ -124,13 +128,16 @@ export function openProject(dir: string, redraw: () => void): Project {
             closed = true
             const done = [...pending].filter((c) => c.running).map((c) => once(c, 'close'))
             for (const command of pending) command.stop()
-            await Promise.all([runner.stopAll(), ...done])
+            await Promise.all([runner.stopAll(), builder.stopAll(), ...done])
             session.off('change', redraw)
+            builder.off('change', redraw)
+            Runner.all.delete(builder)
             Runner.all.delete(runner)
         },
         kill() {
             for (const command of pending) command.kill()
             runner.killAll()
+            builder.killAll()
         },
     }
     session.on('change', redraw)

@@ -1,16 +1,15 @@
-import { statSync } from "node:fs"
-import { relative } from "node:path"
 import { useRef } from "react"
 import { Box, Text, useBoxMetrics } from "ink"
 import { installTarget } from "../../lib/builds.js"
-import { dateText, formatBytes } from "../events.js"
+import { dateText } from "../events.js"
 import { errorPlace } from "../places.js"
 import { theme } from "../theme.js"
 import { Button } from "./Button.jsx"
 import { Selectable } from "./Selectable.jsx"
 import { Sentence } from "./Sentence.jsx"
 import { Spinner } from "./DeviceList.jsx"
-import { tildePath } from "../paths.js"
+import { builtFile, resultOf, shownPath, sizeOf } from "../build.js"
+export { builtFile, commandOf, resultOf, shownPath, sizeOf } from "../build.js"
 import { canReveal, reveal } from "../reveal.js"
 import { JobList, LIST_CHROME, ROWS } from "./JobList.jsx"
 
@@ -47,44 +46,6 @@ function columnsOf(rows) {
 const ACTIONS = ["reveal", "cancel", "install", "delete"]
 // What the table takes besides its list: its padding, and + Build, with a blank row over it.
 const CHROME = 2 + LIST_CHROME + 2
-
-// The last command of a build that ran "uno <name>", like build.
-export const commandOf = (build, name) => build.commands?.findLast((command) => command.args[0] === name)
-
-// The result of a build, once built: the one of its command, or, for one of the history, of its manifest.
-export function resultOf(build) {
-    if (build.result) return build.result
-    const built = commandOf(build, "build")
-    return built?.gotResult ? built.result : null
-}
-
-// The file a build made, once built: the .ipa, the .aab, the .apk, the .app or the site.
-export function builtFile(build) {
-    const data = resultOf(build)
-    return data && (data.ipa ?? data.aab ?? data.apk ?? data.app ?? data.dir)
-}
-
-// The size of a file, or null for a folder, like an .app or the site of the web, or one gone.
-const sizes = new WeakMap()
-export function sizeOf(data, file) {
-    if (!sizes.has(data)) {
-        let size = null
-        try {
-            const stat = statSync(file)
-            if (stat.isFile()) size = formatBytes(stat.size)
-        } catch {
-            // Moved or deleted since.
-        }
-        sizes.set(data, size)
-    }
-    return sizes.get(data)
-}
-
-// A file as short as it reads from the folder of the project, or else whole, from ~.
-export function shownPath(dir, file) {
-    const inside = relative(dir, file)
-    return inside && !inside.startsWith("..") ? inside : tildePath(file)
-}
 
 // What a row shows of a build (a target of the builder, see Runner): its mark, its status and its
 // colour, its version and its build number, and its second row, which is the file it made, with its
