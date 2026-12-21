@@ -7,6 +7,7 @@
 // browser.
 // With --build, it installs and runs a build of the history of the project as it is, without building
 // it again: on the devices of the kind it takes, or for the web its site, served as it is.
+// Without --platform, it is the one of the build or the device given, or else the web.
 // Each platform is a script of its own in run/, which run.js runs with the arguments as flags.
 // "uno run --help" lists the options, generated from ARGS.
 //

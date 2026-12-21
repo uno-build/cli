@@ -25,15 +25,43 @@ export function setDevices(platform, list) {
     devices[platform] = list
 }
 
-export function deviceList(platform) {
+function foundDevices(platform) {
     devices[platform] ??= devicesOf(platform)
-    if (devices[platform].length === 0) fail(NO_DEVICES[platform])
     return devices[platform]
+}
+
+export function deviceList(platform) {
+    const list = foundDevices(platform)
+    if (list.length === 0) fail(NO_DEVICES[platform])
+    return list
 }
 
 // The device given, by its UDID, which the question answers with, or by its name.
 export function findDevice(platform, given) {
-    return deviceList(platform).find((device) => device.udid === given || device.name === given)
+    return deviceList(platform).find((device) => isDevice(device, given))
+}
+
+function isDevice(device, given) {
+    return device.udid === given || device.name === given
+}
+
+// The platform of the device given, when --platform is not. Android goes first, whose devices are quicker to list.
+function platformOf(given) {
+    const platforms = ['android', 'ios']
+    const platform = platforms.find((name) => foundDevices(name).some((device) => isDevice(device, given)))
+    if (platform) return platform
+    fail(`There is no device ${given}: uno devices lists the ones there are.`, {
+        code: 'invalid_arg',
+        exitCode: 2,
+        arg: 'device',
+        value: given,
+        options: platforms.flatMap((name) =>
+            foundDevices(name).map((device) => {
+                const { value, label, hint } = deviceOption(name, device)
+                return { value, label, hint }
+            }),
+        ),
+    })
 }
 
 // Simulator, emulator or device, which for iOS says what to build for, the version of the system,
@@ -105,7 +133,9 @@ export const ARGS = defineArgs({
             { value: 'ios', label: 'iOS' },
             { value: 'android', label: 'Android' },
         ],
-        default: (args) => buildTarget(args.build)?.platform ?? 'web',
+        // The one of the build or of the device, when they are given.
+        default: (args, given) =>
+            buildTarget(args.build)?.platform ?? (given?.device ? platformOf(given.device) : 'web'),
     },
     device: {
         badge: 'device',
