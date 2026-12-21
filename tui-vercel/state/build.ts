@@ -2,6 +2,7 @@ import { createBuildWorkflow } from '../../tui/build.js'
 import type { Navigation } from './navigation.ts'
 import type { Project } from './project.ts'
 import { createQuestions } from './questions.ts'
+import { platforms } from './run.ts'
 
 export function createBuildDialog(project: Project, nav: Navigation, started: () => void) {
     const questions = createQuestions(project, nav)
@@ -22,7 +23,10 @@ export function createBuildDialog(project: Project, nav: Navigation, started: ()
                 id: 'build-dialog',
                 title: 'Build',
                 note: 'uno build',
-                args: workflow.args,
+                args: {
+                    ...workflow.args,
+                    platform: { ...workflow.args.platform, options: platforms, default: 'web' },
+                },
                 answered(name, value) {
                     if (name === 'platform' && value === 'ios') workflow.askApple()
                 },

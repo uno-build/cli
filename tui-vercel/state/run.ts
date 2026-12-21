@@ -24,7 +24,11 @@ interface Step {
     accept?: (value: string) => void
 }
 
-export const platforms: Choice[] = ARGS.platform.options
+export const platforms: Choice[] = [
+    { value: 'web', label: 'Web' },
+    { value: 'android', label: 'Android' },
+    { value: 'ios', label: 'iOS' },
+]
 
 export function runSpec({
     device,

@@ -207,10 +207,10 @@ test('project layout matches Ink, including tabs, empty Run and command bar', (t
     assert.ok(app.find('Which platform should we run?'))
     assert.ok(app.find('› Web'))
     app.press('down')
-    assert.ok(app.find('› iOS'))
+    assert.ok(app.find('› Android'))
     app.resize(35, 10)
     app.resize(80, 24)
-    assert.ok(app.find('› iOS'))
+    assert.ok(app.find('› Android'))
     app.press('escape')
     assert.equal(app.focused(), 'run/body')
     click('Build')
@@ -232,6 +232,20 @@ test('project layout matches Ink, including tabs, empty Run and command bar', (t
     const link = app.find('Go to Build')!
     app.click(link.x + 6, link.y)
     assert.ok(app.find('Nothing is built yet'))
+})
+
+test('Run and Build start on Web, followed by Android and iOS', (t) => {
+    const { app, click } = fixture(t)
+    for (const tab of ['Run', 'Build']) {
+        click(tab)
+        click('+ ' + tab)
+        const { x, y } = app.find('› Web')!
+        app.press('down')
+        assert.deepEqual(app.find('› Android'), { x, y: y + 1 })
+        app.press('down')
+        assert.deepEqual(app.find('› iOS'), { x, y: y + 2 })
+        app.press('escape')
+    }
 })
 
 test('question borders stay muted and only the active option uses primary text', (t) => {
