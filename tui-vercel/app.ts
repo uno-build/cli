@@ -21,6 +21,7 @@ import { tabs } from './components/Tabs.ts'
 import type { Update } from './components/UpdateBanner.ts'
 import { account } from './screens/Account.ts'
 import { createBuilds } from './screens/Build.ts'
+import { createSubmit } from './screens/Submit.ts'
 import { createRun } from './screens/Run.ts'
 import { createWelcome } from './screens/Welcome.ts'
 import { Navigation, projectTabs } from './state/navigation.ts'
@@ -53,6 +54,7 @@ export function createView(
     const run = createRun(project, log, nav, selection)
     const welcome = project.welcome ? createWelcome(project, log, selection, open) : null
     const builds = createBuilds(project, nav, selection, run.install)
+    const submit = createSubmit(project, nav, selection, builds, session.show)
     const modal = () => Boolean(guide || welcome?.modal || run.modal || builds.dialog.active)
     const activeLog = () => (session.open ? session.log : log)
 
@@ -131,6 +133,7 @@ export function createView(
             },
             note,
         )
+        if (nav.account || nav.tab !== 'submit') submit.leave()
         if (nav.account) {
             account(frame, body, nav, project, selection, () => {
                 guide = 'Build Credentials'
@@ -143,7 +146,7 @@ export function createView(
             })
             if (nav.tab === 'run') run.draw(frame, panel)
             else if (nav.tab === 'build') builds.build(frame, panel)
-            else builds.submit(frame, panel)
+            else submit.draw(frame, panel)
         }
     }
 
@@ -251,6 +254,7 @@ export function createView(
             closing = true
             run.cancel()
             builds.dialog.close()
+            submit.close()
         },
     }
 }

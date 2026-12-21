@@ -6,6 +6,7 @@ import { projectName } from '../../lib/projects.js'
 import { Command, Runner } from '../../tui/runner.js'
 import type { KIND_COLORS } from '../../tui/events.js'
 import { runSpec } from './run.ts'
+import type { StoreListing } from './submit.ts'
 
 export interface LogLine {
     plain: string
@@ -48,8 +49,12 @@ export interface Project {
     creation?: Omit<Target, 'platform'>
     targets: Target[]
     builder?: Runner
+    submitter?: Runner
     redraw: () => void
-    execute?: (args: string[], signal: AbortSignal) => Promise<{ devices?: Device[] }>
+    execute?: (
+        args: string[],
+        signal: AbortSignal,
+    ) => Promise<{ devices?: Device[] } & StoreListing>
     start: (target: RunSpec) => void
     stop: (target: Target) => void
     close: () => Promise<void>
@@ -70,7 +75,9 @@ export interface Device {
 export function openProject(dir: string, redraw: () => void): Project {
     const runner = new Runner(dir)
     const builder = new Runner(dir)
+    const submitter = new Runner(dir)
     builder.on('change', redraw)
+    submitter.on('change', redraw)
     const pending = new Set<Command>()
     let closed = false
     const project: Project = {
@@ -89,6 +96,7 @@ export function openProject(dir: string, redraw: () => void): Project {
         },
         targets: [],
         builder,
+        submitter,
         redraw,
         async execute(args, signal) {
             signal.throwIfAborted()
@@ -109,6 +117,7 @@ export function openProject(dir: string, redraw: () => void): Project {
                         command.error?.message ??
                             command.failure ??
                             'No result from uno ' + args[0],
+                        { cause: command.error },
                     )
                 }
                 return command.result
@@ -128,9 +137,11 @@ export function openProject(dir: string, redraw: () => void): Project {
             closed = true
             const done = [...pending].filter((c) => c.running).map((c) => once(c, 'close'))
             for (const command of pending) command.stop()
-            await Promise.all([runner.stopAll(), builder.stopAll(), ...done])
+            await Promise.all([runner.stopAll(), builder.stopAll(), submitter.stopAll(), ...done])
             session.off('change', redraw)
             builder.off('change', redraw)
+            submitter.off('change', redraw)
+            Runner.all.delete(submitter)
             Runner.all.delete(builder)
             Runner.all.delete(runner)
         },
@@ -138,6 +149,7 @@ export function openProject(dir: string, redraw: () => void): Project {
             for (const command of pending) command.kill()
             runner.killAll()
             builder.killAll()
+            submitter.killAll()
         },
     }
     session.on('change', redraw)

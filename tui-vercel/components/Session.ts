@@ -257,6 +257,11 @@ export function createSession(copy: (text: string) => void) {
         get open() {
             return open
         },
+        show(id: number) {
+            open = true
+            selected = id
+            log.clear()
+        },
         toggle,
         draw,
         log,

@@ -29,6 +29,7 @@ test('an error of build or submit gives the place that fixes it', async () => {
         PLACES.iosCertificates,
     )
     assert.equal(errorPlace({ code: 'no_api_key', message: 'x' }), PLACES.appStoreConnectKey)
+    assert.equal(errorPlace({ code: 'no_service_account_key' }), PLACES.serviceAccountKey)
     assert.equal(errorPlace({ code: 'other', message: 'keystore' }), undefined)
     assert.equal(errorPlace(undefined), undefined)
 })

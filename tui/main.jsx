@@ -6,7 +6,7 @@
 //   node --import ./tui/jsx.js tui/main.jsx [project folder]
 //   npm run tui -- <project folder>      (the folder npm runs in, without one)
 import { existsSync, statSync } from 'node:fs'
-import { basename, join, relative, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
     Box,
@@ -23,7 +23,7 @@ import { ARGS as RUN_ARGS, deviceOption, devicesOfKinds, findDevice, setDevices 
 import { installTarget, listBuilds } from '../lib/builds.js'
 import { Button } from './components/Button.jsx'
 import { CredentialsTab } from './components/CredentialsTab.jsx'
-import { BuildTable, builtFile, resultOf } from './components/BuildTable.jsx'
+import { BuildTable, resultOf } from './components/BuildTable.jsx'
 import { SubmitTable } from './components/SubmitTable.jsx'
 import { DeviceList, subtitle, targetTitle, targetVersion } from './components/DeviceList.jsx'
 import { Image } from './components/Image.jsx'
@@ -47,7 +47,6 @@ import { Tab, Tabs } from './components/Tab.jsx'
 import { UPDATE_BANNER_ROWS, UpdateBanner, useUpdate } from './components/UpdateBanner.jsx'
 import { FocusVisibility } from './focus.js'
 import { MouseContext, createMouseInput } from './mouse.js'
-import { projectPackageName } from '../lib/google.js'
 import {
     forgetRecent,
     projectName,
@@ -56,6 +55,7 @@ import {
 } from '../lib/projects.js'
 import { appIdArg } from './app-id.js'
 import { createBuildWorkflow, mergeBuilds, historyId, PLATFORM_NAMES } from './build.js'
+import { startUpload } from './submit.js'
 import { Runner, findDevices, runUno, useTargets } from './runner.js'
 import { SCREEN_MARGIN, theme } from './theme.js'
 
@@ -669,32 +669,7 @@ function ProjectScreen({
     // the Play Console promotes. One upload of each platform at a time, which the target of the
     // platform is, with the key of the build, so that the table knows it is the upload of that build
     // (see SubmitTable).
-    const submit = (build) => {
-        const platform = build.store
-        const file = builtFile(build)
-        if (!file || submitter.targets.get(platform)?.command) return
-        const packageName = platform === 'android' ? projectPackageName(dir) : undefined
-        submitter.start({
-            key: platform,
-            label: PLATFORM_NAMES[platform],
-            detail: platform === 'android' ? 'Internal testing' : 'App Store',
-            args: [
-                'submit',
-                '--platform',
-                platform,
-                '--action',
-                'upload',
-                '--file',
-                relative(dir, file),
-                ...(platform === 'android'
-                    ? packageName
-                        ? ['--package', packageName]
-                        : []
-                    : ['--wait']),
-            ],
-            build: build.key,
-        })
-    }
+    const submit = (build) => startUpload(submitter, dir, build)
 
     const stoppingCounts = counts()
     return (

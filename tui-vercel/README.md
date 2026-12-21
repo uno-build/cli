@@ -29,8 +29,10 @@ npm run tui:vercel -- --demo
 - **Android** builds an AAB by default, or an APK for direct installation. Uno uses the project's saved keystore or offers to create or import one. You can type or drop a file path relative to the project. Passwords are masked and passed through the environment.
 - **iOS** offers App Store (default), Ad hoc and App development. Choose an Xcode team or use project credentials. With an App Store Connect key, Uno can create a missing profile and certificate with Apple. Signed iOS builds and Android AABs ask you to set a provisional app ID to its final value before building.
 - **Build history** offers Run for existing websites, simulator apps, installable IPAs and APKs. This uses `uno run --build` with the saved artifact and skips signing. Click a file path to reveal it on the desktop, or drag to copy the full path. **Delete** immediately removes a saved build and its files.
-- **Submit** shows eligible local builds. The account menu shows the credential sections and Cloud. Use `npm run tui -- ./my-game` to upload builds or manage credentials.
-- **Demo** simulates Run in memory and skips project registration, device discovery and update checks. Build requires a real project.
+- **Submit** lists App Store IPAs and signed AABs alongside builds and releases reported by the selected store. With a saved key and a final app ID, it checks for duplicate build numbers and closed iOS versions. Click an iOS version to open its page in App Store Connect.
+- **Uploading** starts as soon as you choose **Submit** on a row. iOS waits for Apple to process the build for TestFlight. Android releases it to Google Play internal testers. Promote it to production separately in the store console. Each store accepts one upload at a time. **Log** opens that command, and **Cancel** stops the local command. A store may already have received the file.
+- **Credentials** links open the relevant section of the account menu. Use `npm run tui -- ./my-game` to import or manage store keys.
+- **Demo** simulates Run in memory and skips project registration, device discovery and update checks. Build and Submit require a real project.
 
 ## Controls
 
@@ -49,7 +51,7 @@ npm run tui:vercel -- --demo
 | End with the log focused | Follow the latest output |
 | Drag, then press C or click the selection | Copy log text, table cells or project paths |
 | Esc | Clear a selection, go back or close the current panel |
-| Q outside dialogs or Ctrl+C | Quit and stop active runs and builds |
+| Q outside dialogs or Ctrl+C | Quit and stop active runs, builds and uploads |
 
 The minimum terminal size is 60 columns by 13 rows, or 16 rows while the update banner is visible. The log preserves the original line breaks on copy and supports terminal hyperlinks.
 
@@ -60,4 +62,4 @@ npm --prefix tui-vercel run typecheck
 npm --prefix tui-vercel test
 ```
 
-The tests use `createTestApp`, a temporary home and project files, and simulated commands for device discovery, credentials, signing, building and installation. They run without a terminal, mobile SDKs, Apple accounts or a browser.
+The tests use `createTestApp`, a temporary home and project files, and simulated commands for device discovery, credentials, signing, building, installation and store access. They run without a terminal, mobile SDKs, store accounts or a browser.

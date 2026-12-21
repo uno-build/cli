@@ -15,6 +15,7 @@ import { createWelcome } from './screens/Welcome.ts'
 import { palette, theme } from '../tui/theme.js'
 import { createView } from './app.ts'
 import { Command } from '../tui/runner.js'
+import { session } from '../tui/session.js'
 import { ARGS as RUN_ARGS } from '../commands/run/args.mjs'
 import { setImmediate } from 'node:timers/promises'
 import { demoProject, openProject, type LogLine } from './state/project.ts'
@@ -357,6 +358,7 @@ test('local build history, rectangular cell copying and credential navigation', 
             buildNumber: 12,
         }),
     )
+    writeFileSync(join(folder, 'dist.aab'), '')
     click('Build')
     assert.ok(app.find('dist.aab'))
     const { x, y } = app.find('VERSION')!
@@ -371,8 +373,8 @@ test('local build history, rectangular cell copying and credential navigation', 
     app.press('escape')
     click('Submit')
     click('Play Store')
-    assert.ok(app.find('Local build'))
-    click('Google Service')
+    assert.ok(app.find('Ready'))
+    click('Import service account key')
     assert.ok(app.find('SERVICE ACCOUNT'))
     click('+ Import')
     click('Copy command')
@@ -488,6 +490,10 @@ const tablet = { platform: 'android', kind: 'device', name: 'Tablet', udid: 'ghi
 function runFixture(t: TestContext) {
     const screen = fixture(t)
     const calls: Command[] = []
+    const before = session.commands.length
+    t.after(() => {
+        session.commands.splice(before)
+    })
     function finish(command: Command, data?: object, error?: string) {
         if (error) command.ingest(JSON.stringify({ type: 'error', message: error }))
         if (data) command.ingest(JSON.stringify({ type: 'result', data }))
@@ -499,6 +505,7 @@ function runFixture(t: TestContext) {
     t.mock.method(Command.prototype, 'start', function (this: Command) {
         calls.push(this)
         this.started = Date.now()
+        session.add(this)
         this.ingest('log for ' + this.args.join(' '))
         this.emit('change')
         return this
@@ -545,7 +552,7 @@ function runFixture(t: TestContext) {
         assert.ok(y >= 0, screen.app.screen().join('\n'))
         screen.app.click(screen.app.screen()[y].lastIndexOf('Run'), y)
     }
-    return { ...screen, calls, complete, flush, choose, teams, bundle, build, install }
+    return { ...screen, calls, complete, finish, flush, choose, teams, bundle, build, install }
 }
 
 test('device discovery is scoped by platform, never runs a stale device and keeps prior logs', async (t) => {
@@ -940,6 +947,7 @@ test('AAB uses the saved project key, confirms the provisional id and appears in
         '--config',
         'uno.config.json',
     ])
+    writeFileSync(join(dir, 'game.aab'), '')
     await complete({
         id: 'aab1',
         platform: 'android',
@@ -950,7 +958,7 @@ test('AAB uses the saved project key, confirms the provisional id and appears in
     })
     click('Submit')
     click('Play Store')
-    assert.ok(app.find('Local build'))
+    assert.ok(app.find('Ready'))
     assert.ok(app.find('1.0'))
 })
 
@@ -1065,4 +1073,401 @@ test('a failed delete keeps the row and can be retried', async (t) => {
     click('Delete')
     assert.equal(calls.length, 2)
     assert.deepEqual(calls[0].args, calls[1].args)
+})
+
+function submitFixture(t: TestContext, platforms: ('ios' | 'android')[] = ['ios', 'android']) {
+    const screen = runFixture(t)
+    const { dir, app, build, bundle } = screen
+    bundle('com.studio.orbit')
+    const folder = join(dir, 'platforms/android/app')
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, 'build.gradle'), 'applicationId "com.studio.game"')
+    assert.equal(CREDENTIALS_FILE, join(testHome, '.uno/credentials.json'))
+    mkdirSync(join(testHome, '.uno'), { recursive: true })
+    writeFileSync(
+        CREDENTIALS_FILE,
+        JSON.stringify(
+            platforms.map((platform) => ({
+                type: TYPES[platform === 'ios' ? 'api-key' : 'service-account-key'],
+                blob: 'fixture',
+            })),
+        ),
+    )
+    t.after(() => rmSync(CREDENTIALS_FILE, { force: true }))
+
+    function ipa(id = 'ios1', version = '1.0', buildNumber = 12) {
+        build(
+            id,
+            { platform: 'ios', distribution: 'app-store', ipa: 'game.ipa', version, buildNumber },
+            'game.ipa',
+        )
+    }
+    function aab(id = 'android1', buildNumber = 15) {
+        build(
+            id,
+            {
+                platform: 'android',
+                signing: 'keystore',
+                format: 'aab',
+                aab: 'game.aab',
+                version: '1.2',
+                buildNumber,
+            },
+            'game.aab',
+        )
+    }
+    function action(text: string, index = 0) {
+        const lines = app.screen()
+        const y = lines
+            .map((_, i) => i)
+            .filter((i) => i > 4 && i < lines.length - 3 && lines[i].includes(text))[index]
+        assert.ok(y !== undefined, text + '\n' + lines.join('\n'))
+        app.click(lines[y].lastIndexOf(text), y)
+    }
+    return { ...screen, ipa, aab, action }
+}
+
+const apple = { app: { name: 'Orbit' }, builds: [] }
+const play = { app: { packageName: 'com.studio.game' }, releases: [], versionCodes: [] }
+
+test('Submit waits for App Store Connect, uploads the selected IPA, follows processing and refreshes TestFlight', async (t) => {
+    const { app, click, calls, ipa, action, complete, flush, dir } = submitFixture(t)
+    ipa()
+    click('Submit')
+    assert.deepEqual(calls[0].args, [
+        'submit',
+        '--platform',
+        'ios',
+        '--action',
+        'list',
+        '--bundle-id',
+        'com.studio.orbit',
+    ])
+    assert.ok(app.find('Checking…'))
+    action('Submit')
+    assert.equal(calls.length, 1)
+    await complete(apple)
+    assert.ok(app.find('Ready'))
+    action('Submit')
+    assert.deepEqual(calls[1].args, [
+        'submit',
+        '--platform',
+        'ios',
+        '--action',
+        'upload',
+        '--file',
+        join('dist', 'builds', 'ios1', 'game.ipa'),
+        '--wait',
+    ])
+    assert.equal(calls[1].cwd, dir)
+    assert.ok(app.find('Uploading…'))
+    calls[1].ingest(
+        JSON.stringify({ type: 'step', status: 'start', id: 1, title: 'Processing by Apple' }),
+    )
+    await flush()
+    assert.ok(app.find('Processing…'))
+    assert.ok(app.find('Apple is processing it'))
+    action('Log')
+    assert.ok(app.find('Processing by Apple'))
+    assert.ok(app.find('Stop'))
+    app.press('escape')
+    await complete({
+        ipa: join(dir, 'dist/builds/ios1/game.ipa'),
+        bundleId: 'com.studio.orbit',
+        version: '1.0',
+        buildNumber: '12',
+        state: 'VALID',
+    })
+    assert.deepEqual(calls[2].args, calls[0].args)
+    assert.equal(app.find('Uploading…'), null)
+    await complete({
+        ...apple,
+        builds: [
+            {
+                id: 'remote1',
+                version: '1.0',
+                buildNumber: '12',
+                processing: 'VALID',
+                url: 'https://appstoreconnect.apple.com/apps/123/testflight/ios/1',
+            },
+        ],
+    })
+    assert.ok(app.find('In TestFlight'))
+    assert.equal(app.find('game.ipa'), null)
+    click('Build')
+    click('Submit')
+    assert.equal(calls.length, 3)
+})
+
+test('Submit excludes missing files and blocks closed iOS versions and duplicate build numbers', async (t) => {
+    const { app, click, ipa, build, complete, calls } = submitFixture(t)
+    ipa('old', '1.9', 27)
+    ipa('same', '1.11', 32)
+    build('gone', { platform: 'ios', distribution: 'app-store', version: '2.0', ipa: 'gone.ipa' })
+    build('adhoc', { platform: 'ios', distribution: 'ad-hoc', ipa: 'adhoc.ipa' }, 'adhoc.ipa')
+    app.resize(105, 35)
+    click('Submit')
+    await complete({
+        ...apple,
+        builds: [
+            {
+                id: 'r1',
+                appStore: { version: '1.10', state: 'READY_FOR_SALE' },
+                version: '1.10',
+                buildNumber: '18',
+            },
+            { id: 'r2', processing: 'PROCESSING', version: '1.11', buildNumber: '32' },
+            { id: 'r3', processing: 'INVALID', version: '1.11', buildNumber: '31' },
+            {
+                id: 'r4',
+                testflight: { internal: 'MISSING_EXPORT_COMPLIANCE' },
+                version: '1.11',
+                buildNumber: '30',
+            },
+        ],
+    })
+    assert.ok(app.find('raise "version" and "build"'))
+    assert.ok(app.find('raise "build"'))
+    assert.ok(app.find('Released'))
+    assert.ok(app.find('Processing'))
+    assert.ok(app.find('Invalid'))
+    assert.ok(app.find('No compliance'))
+    assert.equal(app.find('Ready'), null)
+    assert.equal(app.screen().filter((l) => l.includes('Submit')).length, 1)
+    assert.equal(calls.length, 1)
+})
+
+test('Google Play compares version codes across versions, shows tracks and submits only an unused AAB', async (t) => {
+    const { app, click, calls, action, complete, aab, dir } = submitFixture(t, ['android'])
+    aab('taken', 14)
+    aab('fresh', 15)
+    app.resize(94, 32)
+    click('Submit')
+    click('Play Store')
+    assert.deepEqual(calls[0].args, [
+        'submit',
+        '--platform',
+        'android',
+        '--action',
+        'list',
+        '--package',
+        'com.studio.game',
+    ])
+    await complete({
+        ...play,
+        versionCodes: ['14', '10'],
+        releases: [
+            {
+                name: '14 (1.0)',
+                track: 'internal',
+                versionCodes: ['14'],
+                status: 'completed',
+                userFraction: null,
+            },
+            {
+                name: '10 (0.9)',
+                track: 'production',
+                versionCodes: ['10'],
+                status: 'inProgress',
+                userFraction: 0.25,
+            },
+        ],
+    })
+    assert.ok(app.find('raise build in uno.config.json'))
+    assert.ok(app.find('In testing'))
+    assert.ok(app.find('Internal testing'))
+    assert.ok(app.find('Production · 25% of users'))
+    assert.ok(app.find('Rolling out'))
+    action('Submit')
+    assert.deepEqual(calls[1].args, [
+        'submit',
+        '--platform',
+        'android',
+        '--action',
+        'upload',
+        '--file',
+        join('dist', 'builds', 'fresh', 'game.aab'),
+        '--package',
+        'com.studio.game',
+    ])
+    await complete({
+        ...play,
+        releases: undefined,
+        aab: join(dir, 'dist/builds/fresh/game.aab'),
+        versionCode: '15',
+        message: 'In testing',
+    })
+    assert.deepEqual(calls[2].args, calls[0].args)
+    await complete({
+        ...play,
+        versionCodes: ['14', '15'],
+        releases: [
+            { track: 'internal', status: 'completed', name: '15 (1.2)', versionCodes: ['15'] },
+        ],
+    })
+    assert.ok(app.find('In testing'))
+    assert.equal(app.find('Ready'), null)
+})
+
+test('one upload per store, cancellation targets the right store and logs stay independent', async (t) => {
+    const { app, click, calls, action, complete, ipa, aab, flush, project } = submitFixture(t)
+    ipa()
+    ipa('ios2', '1.1', 13)
+    aab()
+    click('Submit')
+    await complete(apple)
+    action('Submit')
+    action('Submit')
+    assert.equal(calls.length, 2)
+    click('Play Store')
+    await complete(play)
+    app.resize(60, 13)
+    action('Submit')
+    assert.equal(project.submitter!.active.length, 2)
+    click('App Store')
+    app.focus('submit-table/body')
+    app.press('up')
+    action('Log')
+    assert.ok(app.find('Commands'))
+    app.press('escape')
+    action('Cancel')
+    await flush()
+    assert.equal(calls[1].status, 'stopped')
+    assert.equal(calls[3].status, 'running')
+    assert.deepEqual(calls[4].args, calls[0].args)
+    await complete(apple)
+    assert.ok(app.find('Cancelled'))
+    action('Submit')
+    assert.deepEqual(calls[5].args, calls[1].args)
+    await project.close()
+    assert.equal(calls[3].status, 'stopped')
+    assert.equal(calls[5].status, 'stopped')
+})
+
+test('Submit isolates concurrent store lookups, reuses replies and retries a failed query', async (t) => {
+    const { app, click, calls, finish, flush, complete } = submitFixture(t)
+    click('Submit')
+    click('Play Store')
+    click('App Store')
+    assert.equal(calls.length, 2)
+    finish(calls[1], {
+        ...play,
+        releases: [{ name: 'Draft 1', status: 'draft', track: 'alpha', versionCodes: ['42'] }],
+    })
+    await flush()
+    assert.equal(app.find('Draft 1'), null)
+    assert.ok(app.find('Asking App Store Connect'))
+    finish(calls[0], undefined, 'No connection')
+    await flush()
+    assert.ok(app.find('No connection'))
+    click('Retry')
+    assert.deepEqual(calls[2].args, calls[0].args)
+    await complete(apple)
+    assert.equal(app.find('No connection'), null)
+    click('Play Store')
+    assert.ok(app.find('Draft 1'))
+    assert.ok(app.find('Closed testing'))
+    assert.equal(calls.length, 3)
+})
+
+test('Submit never requests a store without credentials or for a provisional project', async (t) => {
+    const { app, click, calls, bundle, ipa } = submitFixture(t, ['ios'])
+    bundle('uno.build.demo')
+    ipa()
+    click('Submit')
+    click('Play Store')
+    click('Google Service')
+    assert.ok(app.find('SERVICE ACCOUNT'))
+    app.press('escape')
+    click('App Store')
+    assert.equal(calls.length, 0)
+})
+
+test('Submit reports errors with a log and lets the user retry the same file', async (t) => {
+    const { app, click, calls, complete, ipa, action } = submitFixture(t, ['ios'])
+    ipa()
+    click('Submit')
+    await complete(apple)
+    action('Submit')
+    await complete(undefined, 'Upload refused')
+    assert.ok(app.find('Failed'))
+    assert.ok(app.find('Upload refused'))
+    await complete(apple)
+    action('Log')
+    assert.ok(app.find('Upload refused'))
+    app.press('escape')
+    action('Submit')
+    assert.deepEqual(calls[3].args, calls[1].args)
+})
+
+test('Submit follows a build in progress and makes it eligible only after success', async (t) => {
+    const { app, click, calls, complete, dir } = buildFixture(t, [
+        { type: TYPES.keystore, sha256: 'AA:BB:CC:DD' },
+    ])
+    click('Android')
+    click('AAB')
+    click('Submit')
+    click('Play Store')
+    assert.ok(app.find('Building…'))
+    assert.equal(app.find('Ready'), null)
+    const aab = join(dir, 'game.aab')
+    writeFileSync(aab, '')
+    await complete({ aab, id: 'aab', platform: 'android', version: '1.0', buildNumber: 4 })
+    assert.ok(app.find('Ready'))
+    assert.ok(app.find('Import service account key'))
+    assert.equal(calls.length, 1)
+})
+
+test('Submit keeps successful files out of the queue during later uploads even if the store is behind', async (t) => {
+    const { app, ipa, click, action, complete, dir, calls } = submitFixture(t, ['ios'])
+    ipa('ios1', '1.0', 12)
+    ipa('ios2', '1.1', 13)
+    click('Submit')
+    await complete(apple)
+    action('Submit')
+    await complete({
+        ipa: join(dir, 'dist/builds/ios2/game.ipa'),
+        version: '1.1',
+        buildNumber: '13',
+        state: 'VALID',
+        bundleId: 'com.studio.orbit',
+    })
+    await complete(apple)
+    action('Submit')
+    assert.ok(calls[1].args.includes(join('dist', 'builds', 'ios2', 'game.ipa')))
+    assert.ok(calls[3].args.includes(join('dist', 'builds', 'ios1', 'game.ipa')))
+    assert.equal(app.find('Ready'), null)
+    assert.ok(app.find('Uploading…'))
+})
+
+test('an upload protects its file in Build until the command ends', async (t) => {
+    const { app, ipa, click, action, complete, calls } = submitFixture(t, ['ios'])
+    ipa()
+    click('Submit')
+    await complete(apple)
+    action('Submit')
+    click('Build')
+    click('Delete')
+    assert.equal(calls.length, 2)
+    await complete(undefined, 'Disconnected')
+    click('Delete')
+    assert.deepEqual(calls[2].args, ['builds', '--action', 'delete', '--id', 'ios1'])
+    await complete(undefined, 'Read-only folder')
+    assert.ok(app.find('Read-only folder'))
+})
+
+test('changing bundle id drops the old store request and closing stops the new one', async (t) => {
+    const { app, bundle, click, calls, project, flush } = submitFixture(t, ['ios'])
+    click('Submit')
+    click('Build')
+    bundle('com.studio.new')
+    click('Submit')
+    await flush()
+    assert.equal(calls.length, 2)
+    assert.equal(calls[0].status, 'stopped')
+    assert.equal(calls[1].args.at(-1), 'com.studio.new')
+    assert.ok(app.find('Asking App Store Connect'))
+    assert.equal(app.find('Retry'), null)
+    await project.close()
+    assert.equal(calls[1].status, 'stopped')
 })

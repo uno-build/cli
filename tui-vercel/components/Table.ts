@@ -6,13 +6,26 @@ import { createList } from './ScrollView.ts'
 import { button, keyboardFocus } from './Button.ts'
 import { spinner } from './Session.ts'
 
+export interface TableAction {
+    label: string
+    press: () => void
+    variant?: 'tinted' | 'danger' | 'link'
+    disabled?: boolean
+}
+
 export interface RecordRow {
+    key?: string
     cells: string[]
     detail: string
     status?: string
+    mark?: { symbol: string; color: string }
+    statusColor?: string
+    detailColor?: string
     path?: string
     reveal?: () => void
-    actions?: { label: string; press: () => void; variant?: 'tinted' | 'danger' | 'link' }[]
+    version?: () => void
+    primary?: TableAction
+    actions?: TableAction[]
 }
 
 // Status stays on the left. The other fields are right-grouped, with the
@@ -20,6 +33,7 @@ export interface RecordRow {
 export function createTable() {
     const list = createList()
     let selected = 0
+    let selectedKey: string | undefined
     return (
         frame: Frame,
         area: Rect,
@@ -48,8 +62,16 @@ export function createTable() {
             xs[i] = space + 2
         }
         xs[0] = 3
-        function fields(rect: Rect, cells: string[], bg: string, status = theme.text.secondary) {
+        function fields(
+            rect: Rect,
+            cells: string[],
+            bg: string,
+            status = theme.text.secondary,
+            version?: () => void,
+            current = false,
+        ) {
             for (let i = 0; i < xs.length; i++) {
+                const link = i === 1 ? version : undefined
                 const right = headers[i] === 'BUILD'
                 const x = right ? xs[i] + Math.max(0, widths[i] - 2 - widthOf(cells[i])) : xs[i]
                 const end = i === 0 ? xs[1] - 2 : xs[i] + widths[i] - 2
@@ -65,9 +87,12 @@ export function createTable() {
                     frame,
                     row(rect, 0, x, end - x),
                     cells[i],
-                    fg,
+                    link ? theme.brand.text : fg,
                     bg,
                     cells !== headers && i === 1,
+                    cells[i],
+                    link,
+                    !!link && current,
                 )
             }
         }
@@ -79,8 +104,13 @@ export function createTable() {
             rule(frame, row(area, 1), focused)
         }
         if (!records.length) return 2
+        if (selectedKey)
+            selected = Math.max(
+                0,
+                records.findIndex((record) => record.key === selectedKey),
+            )
         selected = Math.min(selected, records.length - 1)
-        const fits = Math.max(1, Math.floor((area.rows - top - (submit ? 0 : 3)) / 3))
+        const fits = Math.max(1, Math.floor((area.rows - top - (submit ? -1 : 3)) / 3))
         const size = Math.min(fits, records.length) * 3 - 1
         list(
             frame,
@@ -94,6 +124,7 @@ export function createTable() {
                 onScroll: selection.clear,
                 choose(i) {
                     selected = i
+                    selectedKey = records[i].key
                     selection.clear()
                 },
                 draw(rect, i, bg) {
@@ -111,11 +142,39 @@ export function createTable() {
                     label(
                         frame,
                         row(rect, 0, 1),
-                        busy ? spinner(frame.time) : failed ? '✖' : cancelled ? '•' : '✔',
-                        busy || cancelled || failed ? color : theme.status.success,
+                        record.mark
+                            ? record.mark.symbol || spinner(frame.time)
+                            : busy
+                              ? spinner(frame.time)
+                              : failed
+                                ? '✖'
+                                : cancelled
+                                  ? '•'
+                                  : '✔',
+                        record.mark?.color ??
+                            (busy || cancelled || failed ? color : theme.status.success),
                         bg,
                     )
-                    fields(rect, record.cells, bg, color)
+                    fields(
+                        rect,
+                        record.cells,
+                        bg,
+                        record.statusColor ?? color,
+                        record.version,
+                        i === selected,
+                    )
+                    if (record.primary) {
+                        const { label, press, variant, disabled } = record.primary
+                        button(
+                            frame,
+                            row(rect, 0, rect.columns - widthOf(label) - 4),
+                            id + '-primary-' + (record.key ?? i),
+                            label,
+                            press,
+                            variant,
+                            { focusable: i === selected, disabled },
+                        )
+                    }
                     const actions = record.actions ?? []
                     const widths = actions.map((action) =>
                         Math.min(
@@ -136,7 +195,7 @@ export function createTable() {
                         frame,
                         detail,
                         record.path ?? record.detail,
-                        fg,
+                        record.detailColor ?? fg,
                         bg,
                         false,
                         record.detail,
@@ -151,7 +210,7 @@ export function createTable() {
                             action.label,
                             action.press,
                             action.variant,
-                            { focusable: i === selected },
+                            { focusable: i === selected, disabled: action.disabled },
                         )
                         x += widths[index] + 1
                     })

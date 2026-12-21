@@ -2,7 +2,7 @@ import { useRef } from "react"
 import { Box, Text, useBoxMetrics } from "ink"
 import { installTarget } from "../../lib/builds.js"
 import { dateText } from "../events.js"
-import { errorPlace } from "../places.js"
+import { errorPlace, placeLink } from "../places.js"
 import { theme } from "../theme.js"
 import { Button } from "./Button.jsx"
 import { Selectable } from "./Selectable.jsx"
@@ -188,11 +188,6 @@ function actionsOf(build, { onCancel, onDelete, onInstall }) {
         default:
             return { delete: { label: "Delete", variant: "danger", onPress: () => onDelete(build) } }
     }
-}
-
-// The link of the second row of a failed build or upload to the place that fixes it, when one does.
-export function placeLink(place, onAccount) {
-    return place && onAccount ? { label: place.label, onPress: () => onAccount(place) } : undefined
 }
 
 // The table before anything is built, between its lines.

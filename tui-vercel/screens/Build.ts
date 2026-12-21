@@ -3,15 +3,14 @@ import { installTarget, listBuilds } from '../../lib/builds.js'
 import { builtFile, historyId, mergeBuilds, resultOf, shownPath, sizeOf } from '../../tui/build.js'
 import { dateText } from '../../tui/events.js'
 import { theme } from '../../tui/theme.js'
-import { errorPlace, storeKeyPlace } from '../../tui/places.js'
+import { errorPlace } from '../../tui/places.js'
 import { canReveal, reveal } from '../../tui/reveal.js'
 import { button } from '../components/Button.ts'
 import { centered, label, row, rule } from '../components/Layout.ts'
 import { createTable, type RecordRow } from '../components/Table.ts'
-import { tabs } from '../components/Tabs.ts'
 import type { Selection } from '../components/Selectable.ts'
 import { createBuildDialog } from '../state/build.ts'
-import { storeTabs, type Navigation, type Platform } from '../state/navigation.ts'
+import type { Navigation, Platform } from '../state/navigation.ts'
 import type { Project } from '../state/project.ts'
 import type { Install } from '../state/run.ts'
 
@@ -44,7 +43,6 @@ export function createBuilds(
 ) {
     const { dir, builder } = project
     let builds = createTable()
-    const submits = createTable()
     const deleting = new Set<string>()
     const dialog = createBuildDialog(project, nav, () => {
         builds = createTable()
@@ -57,9 +55,14 @@ export function createBuilds(
     let status: string | undefined
     let step: string | undefined
     let deletionError = ''
+    let activeUploads = 0
+    const uploading = (build: Build) => {
+        const target = project.submitter?.targets.get(build.store)
+        return target?.command && target.build === build.key
+    }
 
     async function remove(build: Build) {
-        if (!builder || !project.execute || deleting.has(build.key)) return
+        if (!builder || !project.execute || deleting.has(build.key) || uploading(build)) return
         const id = build.id ?? historyId(build)
         deleting.add(build.key)
         deletionError = ''
@@ -134,7 +137,13 @@ export function createBuilds(
             row.path = undefined
             row.reveal = undefined
             row.actions = []
-        } else actions.push({ label: 'Delete', variant: 'danger', press: () => void remove(build) })
+        } else
+            actions.push({
+                label: 'Delete',
+                variant: 'danger',
+                disabled: !!uploading(build),
+                press: () => void remove(build),
+            })
         return row
     }
 
@@ -143,8 +152,9 @@ export function createBuilds(
         latest = jobs.at(-1)
         status = latest?.status
         step = latest?.commands?.at(-1)?.step
-        entries = mergeBuilds(dir ? listBuilds(dir) : [], jobs).reverse()
-        records = entries.map(record)
+        entries = mergeBuilds(dir ? listBuilds(dir) : [], jobs)
+        activeUploads = project.submitter?.active.length ?? 0
+        records = entries.map(record).reverse()
         selection.clear()
     }
 
@@ -160,6 +170,7 @@ export function createBuilds(
 
     function build(frame: Frame, body: Rect) {
         sync()
+        if (activeUploads !== (project.submitter?.active.length ?? 0)) refresh()
         const disabled = !builder || builder.active.length > 0
         const area = inset(body, [body.rows < 7 ? 0 : 1, 2])
         let end = builds(frame, area, selection, records)
@@ -201,63 +212,14 @@ export function createBuilds(
             )
         }
     }
-    function submit(frame: Frame, body: Rect) {
-        const below = tabs(frame, body, 'stores', storeTabs, nav.store, (next) => {
-            nav.store = next
-        })
-        const area = inset(below, [below.rows < 7 ? 0 : 1, 2])
-        const ios = nav.store === 'ios'
-        sync()
-        const uploads = entries.flatMap((build, index) => {
-            if (build.status !== 'exited' || build.store !== nav.store) return []
-            const row = records[index]
-            return [{ ...row, cells: ['Local build', row.cells[4], row.cells[5], ''], actions: [] }]
-        })
-        const offset = uploads.length ? 0 : 4
-        if (!uploads.length) {
-            const heading = 'Nothing to submit yet'
-            label(frame, centered(area, 0, heading), heading)
-            const note = ios ? ', and create an App Store release.' : ', and create an AAB release.'
-            const line = centered(area, Math.min(2, area.rows - 1), 'Go to Build' + note)
-            label(frame, line, 'Go to ', theme.text.tertiary)
-            button(
-                frame,
-                row(line, 0, 6),
-                'go-build',
-                'Build',
-                () => {
-                    nav.tab = 'build'
-                    refresh()
-                },
-                'link',
-            )
-            label(frame, row(line, 0, 11), note, theme.text.tertiary)
-        }
-        if (area.rows < offset + 2) return
-        const end = submits(
-            frame,
-            { ...area, y: area.y + offset, rows: area.rows - offset },
-            selection,
-            uploads,
-            true,
-        )
-        if (uploads.length) {
-            const place = storeKeyPlace(nav.store)
-            button(
-                frame,
-                row(area, end),
-                'store-key',
-                place.label,
-                () => nav.openAccount(nav.store, place.section),
-                'link',
-            )
-            label(
-                frame,
-                row(area, end + 2),
-                'Use the Ink interface to upload to the store.',
-                theme.text.tertiary,
-            )
-        }
+
+    return {
+        refresh,
+        build,
+        dialog,
+        forSubmit() {
+            sync()
+            return entries.filter((entry) => !deleting.has(entry.key))
+        },
     }
-    return { refresh, build, submit, dialog }
 }

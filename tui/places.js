@@ -34,9 +34,15 @@ export const storeKeyPlace = (platform) =>
 // Store Connect that submit lacks.
 export function errorPlace(error) {
     if (error?.code === 'no_api_key') return PLACES.appStoreConnectKey
+    if (error?.code === 'no_service_account_key') return PLACES.serviceAccountKey
     if (error?.code !== 'missing_credentials') return undefined
     if (/keystore/i.test(error.message)) return PLACES.androidKeystores
     if (/provisioning profile of this project/i.test(error.message)) return PLACES.iosProfiles
     if (/certificate/i.test(error.message)) return PLACES.iosCertificates
     return undefined
+}
+
+// The link of the second row of a failed build or upload to the place that fixes it, when one does.
+export function placeLink(place, onAccount) {
+    return place && onAccount ? { label: place.label, onPress: () => onAccount(place) } : undefined
 }
