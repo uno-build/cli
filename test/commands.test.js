@@ -577,9 +577,24 @@ describe('uno doctor', () => {
     test('has every check in its result or in its not_ready error', () => {
         const { code, events } = uno(['doctor'])
         const last = events.at(-1)
-        const checks = code === 0 ? last.data.checks : last.checks
+        const { checks, ready } = code === 0 ? last.data : last
         assert.ok(code === 0 ? last.type === 'result' : last.code === 'not_ready')
-        assert.deepEqual([...new Set(checks.map((check) => check.platform))], ['ios', 'android'])
+        assert.deepEqual(checks.map((check) => check.platform), ['android', 'android', 'android', 'ios', 'ios', 'ios'])
+        assert.deepEqual(ready, ['android', 'ios'].filter((platform) =>
+            checks.every((check) => check.platform !== platform || check.passed),
+        ))
+    })
+
+    test('a missing SDK keeps the checks and ready platforms in the JSON error', () => {
+        const { code, events } = uno(['doctor'], {
+            env: { ...process.env, ANDROID_HOME: join(dir, 'missing-sdk'), UNO_OUTPUT: 'ndjson' },
+        })
+        assert.equal(code, 1)
+        const error = events.at(-1)
+        assert.equal(error.code, 'not_ready')
+        assert.deepEqual(error.checks[0], { platform: 'android', label: 'Android SDK', passed: false })
+        assert.equal(error.checks.at(-1).platform, 'ios')
+        assert.ok(!error.ready.includes('android'))
     })
 })
 

@@ -223,10 +223,42 @@ function errorText(error) {
     return `${whereText(error)}${text}${error.code && error.message ? ` (${error.code})` : ""}`
 }
 
+const DOCTOR_HINTS = {
+    "Android SDK": "Install the Android SDK or set ANDROID_HOME to its folder.",
+    adb: "Install Android SDK Platform-Tools in the SDK Manager.",
+    JDK: "Install a compatible JDK or set JAVA_HOME to one.",
+    macOS: "Use a Mac to build for iOS.",
+    Xcode: "Install Xcode and open it to finish setup.",
+    xcrun: "Select Xcode in Settings → Locations → Command Line Tools.",
+}
+
+// Both a successful result and a not_ready error contain the complete set of checks.
+function doctorLines(checks) {
+    const lines = []
+    for (const [platform, group] of Map.groupBy(checks, (check) => check.platform)) {
+        const passed = group.filter((check) => check.passed).length
+        const name = platform === "android" ? "Android" : platform === "ios" ? "iOS" : platform
+        if (lines.length) lines.push(line("out"))
+        const fg = passed === group.length ? theme.status.success : theme.status.danger
+        lines.push(
+            line("out", { text: name, fg: theme.text.primary, bold: true }, "  ", { text: `${passed}/${group.length}`, fg }),
+        )
+        for (const check of group) {
+            lines.push(line(check.passed ? "success" : "error", `  - ${check.label}`))
+            if (!check.passed) {
+                const hint = DOCTOR_HINTS[check.label.startsWith("JDK ") ? "JDK" : check.label]
+                if (hint) lines.push(line("note", `    ${hint}`))
+            }
+        }
+    }
+    return lines
+}
+
 // The fields of an error event that its lines say; the rest go under them, as they are.
 const ERROR_FIELDS = ["type", "message", "errors", "log", "output", "checks", "options", "hint"]
 
 function errorLines(event) {
+    if (event.code === "not_ready" && event.checks?.length) return doctorLines(event.checks)
     const lines = [line("error", { text: `✖ ${event.message}`, bold: true })]
     const errors = event.errors ?? []
     // The first error is in the message already, most of the time.
@@ -337,10 +369,7 @@ const RESULTS = {
         const counts = data.logs === undefined ? "" : ` · ${data.logs} logs, ${data.errors} errors`
         return { lines: [line("note", `${how[data.ended] ?? data.ended}${counts}`)] }
     },
-    doctor: (data) => ({
-        lines: data.checks.map((check) => line(check.passed ? "success" : "error", `${check.passed ? "✔" : "✖"} ${check.platform}: ${check.label}`)),
-        shown: ["checks"],
-    }),
+    doctor: (data) => ({ lines: doctorLines(data.checks), shown: ["checks", "ready"] }),
     devices: (data) => ({
         lines: data.devices.map((device) =>
             line(

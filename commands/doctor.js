@@ -1,4 +1,4 @@
-// Checks that the environment can build for iOS and for Android. Its result has each check, as
+// Checks that the environment can build for Android and for iOS. Its result has each check, as
 // { platform, label, passed }, and the platforms that are ready; when a check fails, it is a
 // not_ready error with the same checks.
 //
@@ -17,27 +17,25 @@ function hasCommand(command, args = ['--version']) {
 function androidChecks() {
     const sdk = findAndroidSdk()
     const { home, newest, gradle } = projectJdk()
+    const range = jdkRange(newest).replace(' to ', '–')
     return [
-        ['Android SDK found, in ANDROID_HOME or its default folder', Boolean(sdk)],
-        [
-            'adb is available',
-            Boolean(sdk) && hasCommand(join(sdk, 'platform-tools/adb'), ['version']),
-        ],
-        [`A JDK ${jdkRange(newest)} is installed, for Gradle ${gradle ?? 'of the project'}`, Boolean(home)],
+        ['Android SDK', Boolean(sdk)],
+        ['adb', Boolean(sdk) && hasCommand(join(sdk, 'platform-tools/adb'), ['version'])],
+        [`JDK ${range}${gradle ? ' · Gradle ' + gradle : ''}`, Boolean(home)],
     ]
 }
 
 function iosChecks() {
     return [
-        ['Running on macOS', process.platform === 'darwin'],
-        ['Xcode is installed', hasCommand('xcodebuild', ['-version'])],
-        ['xcrun is available', hasCommand('xcrun', ['--version'])],
+        ['macOS', process.platform === 'darwin'],
+        ['Xcode', hasCommand('xcodebuild', ['-version'])],
+        ['xcrun', hasCommand('xcrun', ['--version'])],
     ]
 }
 
 const PLATFORMS = [
-    ['ios', iosChecks],
     ['android', androidChecks],
+    ['ios', iosChecks],
 ]
 
 function main() {
@@ -45,7 +43,7 @@ function main() {
         {},
         parseFlags(
             {},
-            { description: 'Checks that the environment can build for iOS and for Android.' },
+            { description: 'Checks that the environment can build for Android and for iOS.' },
         ),
     )
     const checks = PLATFORMS.flatMap(([platform, platformChecks]) =>
