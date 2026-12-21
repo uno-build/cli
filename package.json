@@ -1,7 +1,7 @@
 {
     "name": "@uno.build/cli",
-    "version": "1.2.0",
-    "description": "Uno build CLI",
+    "version": "2.0.0",
+    "description": "Terminal UI & Command line interface for uno",
     "license": "Apache-2.0",
     "author": "",
     "type": "module",
@@ -19,29 +19,38 @@
     "files": [
         "bin",
         "commands",
+        "dist/tui.js",
         "lib",
         "templates",
-        "tui"
+        "tui/lib",
+        "tui/assets/*.png"
     ],
     "engines": {
         "node": ">=22"
     },
     "scripts": {
-        "test": "node --test",
+        "test": "node --test && npm run test:tui",
         "install-local": "T=$(npm pack --silent) && npm install -g \"./$T\" && rm \"$T\"",
-        "tui": "node --import ./tui/jsx.js tui/main.jsx",
-        "tui:vercel": "node tui-vercel/main.ts"
+        "tui": "node tui/main.ts",
+        "test:tui": "node --test tui/checks.ts",
+        "typecheck:tui": "tsc -p tui",
+        "build:tui": "node scripts/build-tui.mjs",
+        "prepack": "npm run build:tui"
     },
     "dependencies": {
         "esbuild": "^0.27.7",
-        "ink": "^8.0.0",
         "node-forge": "^1.4.3",
         "pngjs": "^7.0.0",
-        "qrcode": "^1.5.4",
-        "react": "^19.3.1",
         "semver": "^7.8.6",
         "source-map": "^0.6.1",
         "typescript": "^5.9.3",
         "unplugin-typegpu": "^0.12.9"
+    },
+    "devDependencies": {
+        "@types/node": "^24.0.0",
+        "@types/pngjs": "^6.0.5",
+        "@types/qrcode": "^1.5.6",
+        "qrcode": "^1.5.4",
+        "tui": "0.5.3"
     }
 }

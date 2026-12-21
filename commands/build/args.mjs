@@ -1,6 +1,6 @@
 // The questions of uno build: the platform; for iOS where it runs, its configuration, how a device build is
 // distributed and signed; for Android whether it is a release one, its format and how it is signed; and the config.
-// Both take an unsigned build, to sign it later, which only the command line offers: the TUI does not (see tui/main.jsx).
+// Both take an unsigned build, to sign it later, which only the command line offers: the TUI does not (see tui/lib/build.js).
 // commands/build.js asks them on the command line, and the TUI in a dialog of its own, so both
 // ask the same.
 import { existsSync } from 'node:fs'

@@ -6,8 +6,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { Command, Runner, runUno } from '../tui/runner.js'
-import { session, summaryOf } from '../tui/session.js'
+import { Command, Runner, runUno } from '../tui/lib/runner.js'
+import { session, summaryOf } from '../tui/lib/session.js'
 
 const texts = (lines) => lines.map((line) => line.plain)
 const last = () => session.commands.at(-1)

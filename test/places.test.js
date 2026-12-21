@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { PLACES, SECTIONS, storeKeyPlace } from '../tui/places.js'
+import { PLACES, SECTIONS, storeKeyPlace } from '../tui/lib/places.js'
 
 test('every place is a section of its platform', () => {
     for (const [name, place] of Object.entries(PLACES))
@@ -20,7 +20,7 @@ test('the key of each store has a place', () => {
 })
 
 test('an error of build or submit gives the place that fixes it', async () => {
-    const { errorPlace } = await import('../tui/places.js')
+    const { errorPlace } = await import('../tui/lib/places.js')
     const missing = (message) => errorPlace({ code: 'missing_credentials', message })
     assert.equal(missing('The project has no keystore to sign the release build.'), PLACES.androidKeystores)
     assert.equal(missing('uno keeps no App Store provisioning profile of this project.'), PLACES.iosProfiles)

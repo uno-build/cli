@@ -3,7 +3,7 @@ import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { durationText, eventLines, execLine, line, resultLines, splitUrls, stepLine, treeLine } from '../tui/events.js'
+import { durationText, eventLines, execLine, line, resultLines, splitUrls, stepLine, treeLine } from '../tui/lib/events.js'
 
 const text = (shown) => shown.pieces.map((piece) => piece.text).join('')
 

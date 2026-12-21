@@ -1,7 +1,7 @@
 // The questions of uno submit: the platform, whether to upload or to list what is uploaded, the file to upload and,
 // on iOS, whether to wait for the store to process it, the app whose builds to list, or on Android the one of the
 // .aab, and the key that does it. commands/submit.js reads them as flags,
-// and the TUI passes them from the tab of Submit (see tui/components/SubmitTable.jsx).
+// and the TUI passes them from the tab of Submit (see tui/screens/Submit.ts).
 import { existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineArgs } from '../../lib/args.js'

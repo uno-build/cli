@@ -1,7 +1,7 @@
 // The link of the file of a build, which shows it in the file manager of the system.
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { canReveal, revealCommands } from '../tui/reveal.js'
+import { canReveal, revealCommands } from '../tui/lib/reveal.js'
 
 describe('canReveal', () => {
     test('on macOS and Windows, and on Linux with a graphical session', () => {

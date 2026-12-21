@@ -1,8 +1,8 @@
-// The events of the commands as text for a terminal, for uno run by hand (see tui/print.js).
+// The events of the commands as text for a terminal, for uno run by hand (see tui/lib/print.js).
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createPrinter, lineText, useColor } from '../tui/print.js'
-import { line } from '../tui/events.js'
+import { createPrinter, lineText, useColor } from '../tui/lib/print.js'
+import { line } from '../tui/lib/events.js'
 
 // Prints the events, as NDJSON lines, and returns what it wrote.
 function printed(events, { args = ['bundle'], color = false } = {}) {

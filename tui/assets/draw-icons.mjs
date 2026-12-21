@@ -1,7 +1,7 @@
 // Draws the 32×32 icons of the TUI: node tui/assets/draw-icons.mjs
 // Shapes are signed distance functions sampled 4×4 per pixel; a pixel is solid when most
 // of it is covered, so the PNGs come out as crisp pixel art, which is what the terminal can show
-// (it draws a pixel or not, see Image.jsx). Painted with the brand gradient.
+// (it draws a pixel or not, see Image.ts). Painted with the brand gradient.
 import { writeFileSync } from "node:fs"
 import { PNG } from "pngjs"
 

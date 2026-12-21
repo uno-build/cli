@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import semver from 'semver'
-import { checkForUpdate, installUpdate } from '../tui/update.js'
+import { checkForUpdate, installUpdate } from '../tui/lib/update.js'
 
 const { name, version: current } = JSON.parse(
     readFileSync(new URL('../package.json', import.meta.url)),

@@ -178,7 +178,7 @@ export function signingArgs(forDevice) {
         },
         // Which certificate uno keeps signs a build of the project credentials, by its id, as
         // uno credentials lists it; empty for the one the profile includes. Only the TUI asks it,
-        // with the certificates there are as options (see tui/main.jsx).
+        // with the certificates there are as options (see tui/lib/build.js).
         certificate: {
             badge: 'certificate',
             description: 'Which certificate that uno keeps? Empty for the one the profile includes',

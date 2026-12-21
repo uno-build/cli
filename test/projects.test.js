@@ -9,7 +9,7 @@ const home = mkdtempSync(join(tmpdir(), 'uno-projects-'))
 process.env.HOME = home
 const { PROJECTS_FILE, forgetRecent, projectName, readProjects, recentProjects, rememberProject } =
     await import('../lib/projects.js')
-const { ago } = await import('../tui/recent.js')
+const { ago } = await import('../tui/lib/recent.js')
 after(() => rmSync(home, { recursive: true, force: true }))
 beforeEach(() => rmSync(join(home, '.uno'), { recursive: true, force: true }))
 

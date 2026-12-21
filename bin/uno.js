@@ -1,21 +1,20 @@
 #!/usr/bin/env node
 // Driver: picks the command script in commands/ and runs it with the remaining arguments, or
 // opens the TUI when there is no command. Like the commands, it prints NDJSON (see lib/output.js),
-// unless stdout is a terminal: then it prints their events as text for people (see tui/print.js).
+// unless stdout is a terminal: then it prints their events as text for people (see tui/lib/print.js).
 // UNO_OUTPUT=ndjson or UNO_OUTPUT=human picks one whatever stdout is.
 //
-//   uno                             → tui/main.jsx, in the current folder  (in a terminal)
+//   uno                             → Vercel TUI, in the current folder  (in a terminal)
 //   uno <command> <subcommand> ...  → commands/<command>-<subcommand>.js ...  (if it exists)
 //   uno <command> ...               → commands/<command>.js ...
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { dirname, join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { eachLine, emit, setOutput } from '../lib/output.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const COMMANDS_DIR = join(ROOT, 'commands')
-const TUI_DIR = join(ROOT, 'tui')
 
 // A script with a dash is a subcommand when the part before it is a command of its own, like
 // run-ios.js of run.js, and else a command with a dash in its name, like app-id.js.
@@ -101,7 +100,7 @@ function human() {
 
 // Where the events of uno and of its command go as text: a writable stream of NDJSON lines.
 async function humanOutput(args) {
-    const { createPrinter } = await import('../tui/print.js')
+    const { createPrinter } = await import('../tui/lib/print.js')
     const printLine = createPrinter({ args, write: (text) => process.stdout.write(text) })
     let pending = ''
     return {
@@ -150,10 +149,10 @@ function signalNumber(signal) {
     return { SIGHUP: 1, SIGINT: 2, SIGQUIT: 3, SIGKILL: 9, SIGTERM: 15 }[signal] ?? 0
 }
 
-// The TUI is JSX, which tui/jsx.js compiles while Node loads it; it runs in the folder given.
+// A checkout runs the source directly. npm packages contain the compiled entry only.
 function openTui(dir = process.cwd()) {
-    const loader = pathToFileURL(join(TUI_DIR, 'jsx.js')).href
-    runAndExit(['--import', loader, join(TUI_DIR, 'main.jsx'), dir], null, openTui)
+    const source = join(ROOT, 'tui', 'main.ts')
+    runAndExit([existsSync(source) ? source : join(ROOT, 'dist', 'tui.js'), dir], null, openTui)
 }
 
 function resolveCommand([command, subcommand, ...rest]) {
@@ -172,7 +171,7 @@ async function main() {
     const args = process.argv.slice(2)
     // The TUI needs a terminal to draw on and to read keys from: without one, like in a pipe or
     // on CI, uno prints its help instead.
-    if (args.length === 0 && process.stdin.isTTY && process.stdout.isTTY) {
+    if (args.length === 0 && process.stdin.isTTY && process.stdout.isTTY && process.stderr.isTTY) {
         openTui()
         return
     }

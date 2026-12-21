@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { downloadsFolder, droppedPath, registryDownloads, xdgDownloads } from '../tui/paths.js'
-import { canPickFile, pickCommands, pickFileScript, windowsPickScript } from '../tui/picker.js'
+import { downloadsFolder, droppedPath, registryDownloads, xdgDownloads } from '../tui/lib/paths.js'
+import { canPickFile, pickCommands, pickFileScript, windowsPickScript } from '../tui/lib/picker.js'
 
 test('a dropped path loses the quotes and escapes of the terminal', () => {
     assert.equal(
