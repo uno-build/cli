@@ -44,7 +44,7 @@ const UNO_PACKAGES = ['@uno.build/runtime', '@uno.build/ui']
 
 // The packages of the chosen engine and ui, at the versions declared by the @uno.build/ui that
 // npm install picks (its latest). A package it has no version for is an error rather than an unchecked latest.
-async function choiceDependencies(dir, dirs, args) {
+async function choiceDependencies(dirs, args) {
     const templates = dirs.map(readTemplate)
     const names = [
         ...templates.flatMap((template) => template.packages ?? []),
@@ -52,7 +52,7 @@ async function choiceDependencies(dir, dirs, args) {
     ]
     if (names.length === 0) return {}
     const peers = JSON.parse(
-        await npm(dir, ['view', '@uno.build/ui', 'peerDependencies', '--json']),
+        await npm(process.cwd(), ['view', '@uno.build/ui', 'peerDependencies', '--json']),
     )
     const sameVersionAs = Object.assign({}, ...templates.map((t) => t.sameVersionAs ?? {}))
     const version = (name) => peers[sameVersionAs[name] ?? name]
@@ -64,29 +64,23 @@ async function choiceDependencies(dir, dirs, args) {
     return Object.fromEntries(names.map((name) => [name, version(name)]))
 }
 
-// Writes the engine and ui packages to package.json with their versions, types (@types/…) and build
-// compilers as devDependencies, then npm install adds the uno packages next to them and installs everything.
-async function installDependencies(dir, dirs, args) {
-    const versions = Object.entries(await choiceDependencies(dir, dirs, args))
+// Resolve versions before creating any files so a failed registry query can be retried.
+async function projectPackage(dirs, args) {
+    const versions = Object.entries(await choiceDependencies(dirs, args))
     const isDev = ([name]) => name.startsWith('@types/') || DEV_PACKAGES.has(name)
     const dependencies = Object.fromEntries(versions.filter((entry) => !isDev(entry)))
     const devDependencies = Object.fromEntries(versions.filter(isDev))
-    if (versions.length > 0) {
-        const path = join(dir, 'package.json')
-        const pkg = JSON.parse(readFileSync(path, 'utf8'))
-        if (Object.keys(dependencies).length > 0) pkg.dependencies = dependencies
-        if (Object.keys(devDependencies).length > 0) pkg.devDependencies = devDependencies
-        writeFileSync(path, JSON.stringify(pkg, null, 4) + '\n')
+    return {
+        ...(Object.keys(dependencies).length && { dependencies }),
+        ...(Object.keys(devDependencies).length && { devDependencies }),
     }
-    await npm(dir, ['install', ...UNO_PACKAGES])
 }
 
 function escapeXml(text) {
     return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 }
 
-function generatedFiles(dirs, args, id) {
-    const pkg = {}
+function generatedFiles(dirs, args, id, pkg) {
     const transforms = [
         ...new Set([
             ...dirs.flatMap((folder) => readTemplate(folder).transforms ?? []),
@@ -145,7 +139,7 @@ function npm(dir, args) {
     })
 }
 
-function copyTemplate(dir, dirs, executable, args, id) {
+function copyTemplate(dir, dirs, executable, args, id, pkg) {
     for (const folder of dirs)
         cpSync(folder, dir, { recursive: true, filter: (source) => copiesFile(folder, source) })
     // npm drops .gitignore when packing the CLI, so the template ships it as "gitignore".
@@ -158,7 +152,7 @@ function copyTemplate(dir, dirs, executable, args, id) {
             .replaceAll('{{app-id}}', args['app-id'])
         writeFileSync(path, content)
     }
-    for (const [file, content] of Object.entries(generatedFiles(dirs, args, id))) {
+    for (const [file, content] of Object.entries(generatedFiles(dirs, args, id, pkg))) {
         writeFileSync(join(dir, file), content)
     }
     // npm may drop the mode of the files when packing the CLI, and the Gradle wrapper runs as a command.
@@ -189,22 +183,31 @@ async function main() {
     const dir = resolve(args.dir)
     const id = randomUUID()
 
-    await step('Copying template', async () => copyTemplate(dir, dirs, executable, args, id))
-    // So that uno knows it, by its id, from now on, also when it is not open in the TUI.
-    rememberProject(dir)
-
+    let pkg
     try {
-        await step('Installing dependencies', () => installDependencies(dir, dirs, args))
+        pkg = await step('Resolving dependencies', () => projectPackage(dirs, args))
+    } catch (error) {
+        if (error instanceof CommandError) throw error
+        fail('Could not resolve dependencies from npm.', {
+            hint: 'Check npm access and retry uno create. No project files were written.',
+            output: error.message,
+        })
+    }
+
+    // The destination may have changed while waiting for the registry.
+    const empty = ARGS.dir.validate(dir)
+    if (empty !== true) fail(empty, { code: 'invalid_arg', exitCode: 2, arg: 'dir' })
+    await step('Copying template', async () => copyTemplate(dir, dirs, executable, args, id, pkg))
+    try {
+        await step('Installing dependencies', () => npm(dir, ['install', ...UNO_PACKAGES]))
     } catch (installError) {
-        // A missing version is our own error, already worded; anything else comes from npm,
-        // whose output says what went wrong. The project is not usable without its dependencies.
-        if (installError instanceof CommandError) throw installError
         fail('npm install failed.', {
             hint: `Run "npm install ${UNO_PACKAGES.join(' ')}" in ${dir} when the problem is fixed.`,
             output: installError.message,
         })
     }
 
+    rememberProject(dir)
     return { ...args, id, dir }
 }
 
