@@ -1,7 +1,10 @@
-import { basename } from 'node:path'
+import { basename, join } from 'node:path'
+import { existsSync } from 'node:fs'
+import { session } from '../../tui/session.js'
+import { projectName } from '../../lib/projects.js'
 import { once } from 'node:events'
-import { Command, Runner } from '../tui/runner.js'
-import type { KIND_COLORS } from '../tui/events.js'
+import { Command, Runner } from '../../tui/runner.js'
+import type { KIND_COLORS } from '../../tui/events.js'
 
 export interface LogLine {
     plain: string
@@ -9,7 +12,21 @@ export interface LogLine {
     pieces: { text: string; fg?: string; bold?: boolean; href?: string }[]
 }
 
+export interface SessionCommand {
+    id: number
+    args: string[]
+    text: string
+    started: number
+    ended: number | null
+    status: string
+    running: boolean
+    lines: LogLine[]
+    stop: () => void
+}
+
 export interface Target {
+    platform: string
+    os?: string
     key: string
     label: string
     detail: string
@@ -20,6 +37,11 @@ export interface Target {
 
 export interface Project {
     name: string
+    dir?: string
+    welcome?: boolean
+    commands: SessionCommand[]
+    create?: (args: string[], title: string) => void
+    creation?: Target
     targets: Target[]
     scan?: () => void
     scanning?: boolean
@@ -40,6 +62,7 @@ interface Device {
 function web(): Target {
     return {
         key: 'web',
+        platform: 'web',
         label: 'Web',
         detail: 'Browser',
         args: ['run', '--platform', 'web'],
@@ -49,11 +72,13 @@ function web(): Target {
 }
 
 function mobile(device: Device): Target {
-    const { platform, name, udid, kind, os } = device
+    const { platform, name, udid, kind } = device
     return {
         key: platform + ':' + udid,
+        platform,
+        os: device.os,
         label: name,
-        detail: [platform === 'ios' ? 'iOS' : 'Android', kind, os].filter(Boolean).join(' · '),
+        detail: kind.charAt(0).toUpperCase() + kind.slice(1),
         args: ['run', '--platform', platform, '--device', udid],
         lines: [],
         status: 'idle',
@@ -66,7 +91,19 @@ export function openProject(dir: string, redraw: () => void): Project {
     const runner = new Runner(dir)
     let scan: Command | undefined
     const project: Project = {
-        name: basename(dir),
+        dir,
+        name: projectName(dir) ?? basename(dir),
+        welcome: !existsSync(join(dir, 'uno.config.json')),
+        commands: session.commands,
+        create(args, title) {
+            runner.start({
+                key: 'create',
+                label: title,
+                detail: args[args.indexOf('--dir') + 1],
+                args,
+                env: undefined,
+            })
+        },
         targets: [web()],
         notice: 'Scan to find simulators, emulators and devices.',
         scan() {
@@ -101,6 +138,8 @@ export function openProject(dir: string, redraw: () => void): Project {
                 }
                 redraw()
             })
+            command.on('change', redraw)
+            command.once('close', () => command.off('change', redraw))
             command.start()
         },
         toggle(target) {
@@ -114,6 +153,7 @@ export function openProject(dir: string, redraw: () => void): Project {
             const finished = scan && once(scan, 'close')
             scan?.stop()
             await Promise.all([runner.stopAll(), finished])
+            session.off('change', redraw)
             Runner.all.delete(runner)
         },
         kill() {
@@ -121,7 +161,9 @@ export function openProject(dir: string, redraw: () => void): Project {
             runner.killAll()
         },
     }
+    session.on('change', redraw)
     runner.on('change', () => {
+        project.creation = runner.targets.get('create')
         for (const target of project.targets) {
             const run = runner.targets.get(target.key)
             if (run) {
@@ -134,7 +176,7 @@ export function openProject(dir: string, redraw: () => void): Project {
     return project
 }
 
-// The default entry point never starts a subprocess. Exercise the same 5,000-line
+// The demo never starts a subprocess. Exercise the same 5,000-line
 // window as Runner, including the case where a new line evicts the oldest one.
 export function demoProject(redraw: () => void): Project {
     const targets = [
@@ -143,6 +185,7 @@ export function demoProject(redraw: () => void): Project {
         mobile({ platform: 'android', kind: 'emulator', name: 'Pixel 9', udid: 'demo-android' }),
     ]
     const timers = new Map<string, NodeJS.Timeout>()
+    const commands: SessionCommand[] = []
     let serial = 0
     function append(target: Target) {
         const n = ++serial
@@ -162,8 +205,9 @@ export function demoProject(redraw: () => void): Project {
         if (target.lines.length > 5000) target.lines.shift()
     }
     for (let i = 0; i < 5000; i++) append(targets[0])
-    return {
+    const thisProject: Project = {
         name: 'Demo',
+        commands,
         targets,
         notice: 'Simulated output · Run to stream logs',
         toggle(target) {
@@ -171,13 +215,41 @@ export function demoProject(redraw: () => void): Project {
                 clearInterval(timers.get(target.key))
                 timers.delete(target.key)
                 target.status = 'stopped'
+                const current = commands.findLast((c) => c.args === target.args)!
+                current.status = 'stopped'
+                current.ended = Date.now()
+                current.running = false
             } else {
                 target.status = 'running'
-                append(target)
+                const command: SessionCommand = {
+                    id: (commands.at(-1)?.id ?? 0) + 1,
+                    args: target.args,
+                    text: 'uno ' + target.args.join(' '),
+                    started: Date.now(),
+                    ended: null,
+                    status: 'running',
+                    running: true,
+                    lines: [],
+                    stop() {
+                        if (command.running) thisProject.toggle(target)
+                    },
+                }
+                commands.push(command)
+                if (commands.length > 200)
+                    commands.splice(
+                        commands.findIndex((c) => !c.running),
+                        1,
+                    )
+                const tick = () => {
+                    append(target)
+                    command.lines.push(target.lines.at(-1)!)
+                    if (command.lines.length > 5000) command.lines.shift()
+                }
+                tick()
                 timers.set(
                     target.key,
                     setInterval(() => {
-                        append(target)
+                        tick()
                         redraw()
                     }, 100),
                 )
@@ -192,4 +264,5 @@ export function demoProject(redraw: () => void): Project {
             timers.clear()
         },
     }
+    return thisProject
 }

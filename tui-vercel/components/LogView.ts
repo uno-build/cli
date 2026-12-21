@@ -12,17 +12,25 @@ import {
     type Rect,
     type TextRow,
 } from 'tui'
-import { KIND_COLORS } from '../tui/events.js'
-import { palette, theme } from '../tui/theme.js'
-import type { LogLine, Target } from './project.ts'
-import { style } from './styles.ts'
+import { KIND_COLORS } from '../../tui/events.js'
+import { palette, theme } from '../../tui/theme.js'
+import { openBrowser } from '../../lib/browser.js'
+import { inputMode, keyboardFocus } from './Button.ts'
+import { inside, label, rule, row } from './Layout.ts'
+import type { LogLine } from '../state/project.ts'
+import { style } from '../theme.ts'
 
 type Row = TextRow & { line: LogLine }
 type Point = { line: LogLine; index: number }
 
 // ScrollArea handles scrolling and focus. This part takes only text drags, so wheel
 // reports still reach the viewport. Keep indices in the original (unwrapped) text.
-export function createLog() {
+export function createLog(copy: (value: string) => void) {
+    let lines: LogLine[] = []
+    let id = ''
+    let viewport: Rect | undefined
+    let bar: Rect
+    let limit = 0
     let source = ''
     let width = 0
     let dirty = true
@@ -72,7 +80,7 @@ export function createLog() {
         return { start, end }
     }
 
-    function selected(lines: LogLine[]) {
+    function selected() {
         const bounds = range(lines)
         if (!bounds) return ''
         const { start, end } = bounds
@@ -94,6 +102,20 @@ export function createLog() {
         return { line: row.line, index: textIndexAt(row.line.plain, row, mouse.x - rect.x) }
     }
 
+    function linkAt(p: Point) {
+        let start = 0
+        for (const piece of p.line.pieces) {
+            start += piece.text.length
+            if (start > p.index) return piece.href
+        }
+    }
+
+    function copySelection() {
+        const value = selected()
+        if (value) copy(value)
+        selection = undefined
+    }
+
     const Area = definePrimitive({
         name: 'log-selection',
         state: () => ({}),
@@ -104,15 +126,53 @@ export function createLog() {
                 mouse(key, { rect, frame }) {
                     const press = key.mouse
                     if (press?.action !== 'press' || press.button !== 'left') return false
-                    frame.focus('log-' + source)
-                    selection = undefined
+                    inputMode(frame, false)
+                    frame.focus(id)
+                    if (limit && inside(bar, press)) {
+                        const scroll = (y: number) => {
+                            const at = Math.round(((y - bar.y) * limit) / Math.max(1, bar.rows - 1))
+                            top = at >= limit ? undefined : rows[Math.max(0, at)]
+                        }
+                        scroll(press.y)
+                        capturePointer(frame, ({ mouse }) => {
+                            if (mouse) scroll(mouse.y)
+                            return true
+                        })
+                        return true
+                    }
                     const start = point(rect, press)
                     if (!start) return true
+                    const bounds = range(lines)
+                    const n = lines.indexOf(start.line)
+                    if (
+                        bounds &&
+                        n >= bounds.start.row &&
+                        n <= bounds.end.row &&
+                        (n > bounds.start.row || start.index >= bounds.start.index) &&
+                        (n < bounds.end.row || start.index < bounds.end.index)
+                    ) {
+                        copySelection()
+                        return true
+                    }
+                    selection = undefined
+                    const link = linkAt(start)
                     capturePointer(
                         frame,
                         (event) => {
                             const mouse = event.mouse
-                            if (!mouse || mouse.action !== 'drag') return false
+                            if (!mouse) return false
+                            if (
+                                mouse.action === 'release' &&
+                                !selection &&
+                                link &&
+                                /^https?:\/\//i.test(link) &&
+                                inside(rect, mouse)
+                            ) {
+                                const end = point(rect, mouse)
+                                if (end && end.line === start.line && linkAt(end) === link)
+                                    openBrowser(link)
+                            }
+                            if (mouse.action !== 'drag') return true
                             const end = point(rect, mouse)
                             if (end) selection = [start, end]
                             frame.redraw()
@@ -131,22 +191,40 @@ export function createLog() {
         }),
     })
 
-    function draw(frame: Frame, rect: Rect, target: Target) {
+    function draw(
+        frame: Frame,
+        area: Rect,
+        target: { key: string; lines: LogLine[] },
+        opts: {
+            raised?: boolean
+            header: (rect: Rect) => void
+            empty?: (rect: Rect) => void
+        },
+    ) {
+        const bg = opts.raised ? theme.bg.raised : theme.bg.page
+        id = opts.raised ? 'session-log' : 'log-' + target.key
+        const rect = { ...area, y: area.y + 2, rows: Math.max(0, area.rows - 2) }
+        if (rect.rows === 0) return
+        viewport = rect
+        bar = { ...rect, x: rect.x + rect.columns - 1, columns: 1 }
         if (target.key !== source) {
             source = target.key
             dirty = true
             top = selection = undefined
         }
-        const { lines } = target
+        lines = target.lines
         layout(lines, rect.columns - 1)
-        const limit = Math.max(0, rows.length - rect.rows)
+        limit = Math.max(0, rows.length - rect.rows)
         offset = top ? Math.min(limit, Math.max(0, rows.indexOf(top))) : limit
         if (offset === limit) top = undefined
         const bounds = range(lines)
+        opts.header(row(area))
+        rule(frame, row(area, 1), keyboardFocus(frame) && frame.focused === id + '/viewport', bg)
         ScrollArea.Root(
             frame,
             {
-                id: 'log-' + source,
+                id,
+                scrollbar: false,
                 label: 'Output',
                 total: rows.length,
                 offset,
@@ -158,10 +236,26 @@ export function createLog() {
             },
             (root) =>
                 ScrollArea.Viewport(root, rect, (viewport) => {
-                    const body = viewport.rect
-                    Area.Root(frame, { id: 'log-text' }, (area) => Area.Body(area, body))
-                    if (!lines.length)
-                        text(frame, body.x, body.y, 'No output yet.', frame.theme.muted, body)
+                    const body = { ...viewport.rect, columns: viewport.rect.columns - 1 }
+                    if (!lines.length) {
+                        opts.empty?.(body)
+                        return
+                    }
+                    Area.Root(frame, { id: id + '-text' }, (area) => Area.Body(area, rect))
+                    if (limit) {
+                        const size = Math.max(1, Math.round((bar.rows * bar.rows) / rows.length))
+                        const at = Math.round(((bar.rows - size) * offset) / limit)
+                        for (let i = 0; i < bar.rows; i++) {
+                            const thumb = i >= at && i < at + size
+                            label(
+                                frame,
+                                row(bar, i),
+                                thumb ? ' ' : '│',
+                                theme.border.strong,
+                                thumb ? theme.text.tertiary : bg,
+                            )
+                        }
+                    }
                     for (let i = 0; i < body.rows && offset + i < rows.length; i++) {
                         const row = rows[offset + i]
                         const n = bounds ? lines.indexOf(row.line) : -1
@@ -177,14 +271,17 @@ export function createLog() {
                                 : n === bounds.end.row
                                   ? bounds.end.index
                                   : Infinity
-                        drawRow(frame, body, body.y + i, row, from, to)
+                        drawRow(frame, body, body.y + i, row, from, to, bg)
                     }
                 }),
         )
     }
     return {
         draw,
-        selected,
+        copySelection,
+        outside(point: { x: number; y: number }) {
+            if (!viewport || !inside(viewport, point)) selection = undefined
+        },
         invalidate() {
             dirty = true
         },
@@ -201,7 +298,15 @@ export function createLog() {
 }
 
 // Split a styled piece at the selection boundaries, retaining its color and URL.
-function drawRow(frame: Frame, rect: Rect, y: number, row: Row, from: number, to: number) {
+function drawRow(
+    frame: Frame,
+    rect: Rect,
+    y: number,
+    row: Row,
+    from: number,
+    to: number,
+    bg: string,
+) {
     let x = rect.x
     let at = 0
     for (const piece of row.line.pieces) {
@@ -218,10 +323,7 @@ function drawRow(frame: Frame, rect: Rect, y: number, row: Row, from: number, to
                 y,
                 row.line.plain.slice(start, next),
                 {
-                    ...style(
-                        marked ? theme.text.primary : color,
-                        marked ? palette.brand[700] : theme.bg.page,
-                    ),
+                    ...style(marked ? theme.text.primary : color, marked ? palette.brand[700] : bg),
                     bold: piece.bold,
                     underline: Boolean(piece.href),
                     link: piece.href,

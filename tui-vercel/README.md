@@ -1,36 +1,51 @@
-# Uno Run prototype
+# Uno with Vercel TUI
 
-This is a separate implementation of the Run screen using Vercel's `tui` on Node.js 24 or newer. The regular `uno` command and `npm run tui` still use Ink. The prototype shares Uno's runner, log formatting, clipboard and colors. Its dependencies live here so the published CLI keeps its Node 22 support.
+This prototype runs alongside the Ink interface. It uses Node.js 24 or newer and shares Uno's palette, projects, command runner, session history, clipboard and update checks. The published CLI and `npm run tui` still use Ink and keep their existing Node.js requirements.
 
-From the repository root, install the CLI dependencies as usual and then install the prototype once.
+## Try it
+
+From the CLI repository root, install both sets of dependencies once.
 
 ```sh
+npm install
 npm install --prefix tui-vercel
 npm run tui:vercel
 ```
 
-With no arguments, the demo starts with 5,000 simulated lines for Web. Run starts a simulated stream on the selected target. To exercise a real project, pass the directory containing its `uno.config.json`. Relative paths are resolved from the directory where you invoked npm.
+By default, the interface opens the folder where you invoked npm. A folder with `uno.config.json` opens Run. Elsewhere, the welcome screen lets you open a recent project or create one with `uno create`. Both interfaces share the recent projects in `~/.uno/projects.json`. Removing a recent entry leaves the project files in place.
+
+Pass a directory to open a particular project, or use the demo to try the controls with simulated devices and 5,000 log lines.
 
 ```sh
 npm run tui:vercel -- ./my-game
+npm run tui:vercel -- --demo
 ```
 
-Web is available immediately. Scan runs `uno devices` for iOS simulators, Android emulators and connected Android devices. Confirming Run invokes the real `uno run` command, which opens the browser for Web or builds and launches the app on the chosen device. Use the Ink interface for physical iOS signing, builds, uploads and credentials.
+## Current scope
 
-| Control | Action |
+- **Run** starts real commands. Choosing Web starts the local server and opens the browser. Choosing iOS or Android runs `uno devices` and lists iOS simulators, Android emulators or connected Android devices. The session panel lets you inspect individual commands and stop a running one.
+- **Build and Submit** show local build history and eligible store artifacts. The account menu shows the credential sections and Cloud. Use `npm run tui -- ./my-game` for builds, uploads, credentials and physical iOS signing.
+- **Demo** simulates command output in memory and skips project registration, device discovery and update checks.
+
+## Controls
+
+| Key or gesture | Action |
 | --- | --- |
-| ↑ / ↓ or click | Select a target |
-| Tab / Shift+Tab | Move focus between the list, log and buttons |
-| R | Open the Run dialog or stop the selected target |
-| Enter / Esc | Activate the focused button or dismiss the dialog |
+| Tab / Shift+Tab | Move focus forward or backward |
+| ← / → | Switch tabs while the tab bar has focus |
+| ↑ / ↓, Enter or click | Navigate and choose a list item |
+| Delete / Backspace | Remove the selected recent project |
+| Tab in a blank text field | Edit the suggested value |
+| R | Open Run, or stop or restart the selected target |
 | D | Scan a real project for devices |
-| Wheel, arrows, Page Up / Page Down | Scroll through output |
+| L or the bottom bar | Toggle the session panel |
+| Wheel, arrows, Page Up / Page Down or scrollbar drag | Scroll through log output |
 | End with the log focused | Follow the latest output |
-| Drag in the log, then C | Copy selected text without soft line breaks |
-| Esc | Clear a selection |
-| Q or Ctrl+C | Quit and stop active runs |
+| Drag, then press C or click the selection | Copy log text, table cells or project paths |
+| Esc | Clear a selection, go back or close the current panel |
+| Q outside dialogs or Ctrl+C | Quit and stop active runs |
 
-Minimum terminal size is 60 columns by 13 rows. The log uses terminal hyperlinks where supported. The scroll bar indicates position. Dragging it and selecting across other panels are outside this prototype.
+The minimum terminal size is 60 columns by 13 rows, or 16 rows while the update banner is visible. The log preserves the original line breaks on copy and supports terminal hyperlinks.
 
 ## Checks
 
@@ -39,4 +54,4 @@ npm --prefix tui-vercel run typecheck
 npm --prefix tui-vercel test
 ```
 
-The tests use `createTestApp` and simulated discovery. They run without a terminal, mobile SDKs or a browser.
+The tests use `createTestApp`, temporary project files and simulated device discovery. They run without a terminal, mobile SDKs or a browser.

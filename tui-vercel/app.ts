@@ -1,275 +1,256 @@
 import {
-    Button,
-    Dialog,
-    Listbox,
-    center,
-    inset,
-    matchesShortcut,
+    definePrimitive,
     paint,
     split,
-    text,
-    truncate,
     widthOf,
     type AppOptions,
     type Frame,
+    type Key,
     type Rect,
 } from 'tui'
 import { theme } from '../tui/theme.js'
-import { colors, style } from './styles.ts'
-import { createLog } from './log.ts'
-import type { Project, Target } from './project.ts'
+import { shellQuote } from '../tui/events.js'
+import { button, inputMode } from './components/Button.ts'
+import { dialog } from './components/Dialog.ts'
+import { header } from './components/Header.ts'
+import { centered, label, row } from './components/Layout.ts'
+import { createLog } from './components/LogView.ts'
+import { createSelection } from './components/Selectable.ts'
+import { createSession } from './components/Session.ts'
+import { tabs } from './components/Tabs.ts'
+import type { Update } from './components/UpdateBanner.ts'
+import { account } from './screens/Account.ts'
+import { createBuilds } from './screens/Build.ts'
+import { createRun } from './screens/Run.ts'
+import { createWelcome } from './screens/Welcome.ts'
+import { Navigation, projectTabs } from './state/navigation.ts'
+import type { Project } from './state/project.ts'
+import { colors, style } from './theme.ts'
 
-function button(
-    frame: Frame,
-    rect: Rect,
-    id: string,
-    label: string,
-    press: () => void,
-    disabled = false,
+export function createView(
+    project: Project,
+    quit: () => void,
+    clipboard: (text: string) => void,
+    open: (path: string) => void = () => {},
+    update?: Update,
 ) {
-    Button.Root(
-        frame,
-        {
-            id,
-            label,
-            disabled,
-            onPress() {
-                press()
-                frame.redraw()
+    const nav = new Navigation()
+    let copied = ''
+    let expires = 0
+    let now = 0
+    let guide: string | undefined
+    let closing = false
+    let tooSmall = false
+    function copy(value: string) {
+        clipboard(value)
+        const count = value.split('\n').length
+        copied = count === 1 ? '✔ Copied' : '✔ Copied ' + count + ' lines'
+        expires = now + 2000
+    }
+    const selection = createSelection(copy)
+    const log = createLog(copy)
+    const session = createSession(copy)
+    const run = createRun(project, log)
+    const welcome = project.welcome ? createWelcome(project, log, selection, open) : null
+    const builds = createBuilds(project.dir, nav, selection)
+    const modal = () => Boolean(guide || welcome?.modal || run.modal)
+    const activeLog = () => (session.open ? session.log : log)
+
+    function keys(key: Key) {
+        if (key.name === 'mouse') return key.mouse?.action === 'move'
+        if (key.ctrl || key.alt || key.name === 'paste' || closing) return false
+        if (key.text === 'q') {
+            quit()
+            return true
+        }
+        if (update?.installing || tooSmall) return false
+        const current = activeLog()
+        if (key.text === 'l') {
+            session.toggle(project.commands)
+        } else if (key.text === 'c' && (current.selecting || selection.selecting)) {
+            if (selection.selecting) selection.copySelection()
+            else current.copySelection()
+        } else if (key.name === 'escape') {
+            if (current.selecting || selection.selecting) {
+                current.clear()
+                selection.clear()
+            } else if (session.open) session.toggle(project.commands)
+            else if (nav.account) nav.account = undefined
+            else return false
+        } else if (!session.open && !nav.account && !welcome && nav.tab === 'run') {
+            if (key.text === 'r') run.action()
+            else if (key.text === 'd' && project.scan) project.scan()
+            else return false
+        } else return false
+        return true
+    }
+
+    // Observe keyboard vs pointer use before a focused control consumes the event.
+    // The session and dialogs have their own focus traps above this layer.
+    const Screen = definePrimitive({
+        name: 'screen',
+        state: () => ({}),
+        api: () => ({}),
+        slots: (slot, Root) => ({
+            Root,
+            Body: slot('body', {
+                trap: {
+                    modal: false,
+                    restoreFocus: false,
+                    contains: () => false,
+                    outsidePress(key, { frame }) {
+                        inputMode(frame, false)
+                        if (key.mouse) {
+                            selection.outside(key.mouse)
+                            log.outside(key.mouse)
+                        }
+                        copied = ''
+                        return false
+                    },
+                },
+                keysFirst(key, { frame }) {
+                    if (key.name !== 'reply') inputMode(frame, true)
+                    return false
+                },
+            }),
+        }),
+    })
+
+    function drawScreen(frame: Frame, screen: Rect) {
+        const running = project.commands.filter((c) => c.running).length
+        const note = closing ? (running ? 'Stopping…' : 'Closing…') : undefined
+        const body = header(
+            frame,
+            screen,
+            project,
+            selection,
+            !!nav.account,
+            () => {
+                if (nav.account) nav.account = undefined
+                else nav.openAccount()
             },
-        },
-        (root) => Button.Content(root, rect),
-    )
-}
-
-function statusColor(status: string) {
-    if (status === 'running') return theme.status.success
-    if (status === 'stopping') return theme.highlight
-    if (status === 'failed') return theme.status.danger
-    return theme.text.secondary
-}
-
-export function createView(project: Project, quit: () => void, copy: (text: string) => void) {
-    const log = createLog()
-    let key = project.targets[0].key
-    let pending: Target | undefined
-    let copied = false
-    let frameTooSmall = false
-
-    function current() {
-        return project.targets.find((t) => t.key === key) ?? project.targets[0]
+            note,
+        )
+        if (nav.account) {
+            account(frame, body, nav, project, selection, () => {
+                guide = 'Build Credentials'
+            })
+        } else if (welcome) welcome.draw(frame, body)
+        else {
+            const panel = tabs(frame, body, 'project-tabs', projectTabs, nav.tab, (tab) => {
+                nav.tab = tab
+                if (tab !== 'run') builds.refresh()
+            })
+            if (nav.tab === 'run') run.draw(frame, panel)
+            else if (nav.tab === 'build')
+                builds.build(frame, panel, () => {
+                    guide = 'Build'
+                })
+            else builds.submit(frame, panel)
+        }
     }
 
-    function action() {
-        const target = current()
-        if (target.status === 'running') project.toggle(target)
-        else if (target.status !== 'stopping') pending = target
-    }
-
-    function run() {
-        if (pending) project.toggle(pending)
-        pending = undefined
+    function drawModal(frame: Frame) {
+        if (!guide) {
+            welcome?.create(frame)
+            run.choose(frame)
+            return
+        }
+        const command = 'npm run tui' + (project.dir ? ' -- ' + shellQuote(project.dir) : '')
+        const close = () => {
+            guide = undefined
+        }
+        dialog(
+            frame,
+            { id: 'ink', title: guide, note: 'Ink', height: 4, hint: 'Esc close', cancel: close },
+            (area) => {
+                label(
+                    frame,
+                    row(area),
+                    'Open the Ink interface to continue.',
+                    theme.text.primary,
+                    theme.bg.raised,
+                    true,
+                )
+                label(frame, row(area, 1), command, theme.text.secondary, theme.bg.raised)
+                button(frame, row(area, 3), 'copy-command', 'Copy command', () => {
+                    copy(command)
+                    close()
+                })
+                button(frame, row(area, 3, 16), 'cancel', 'Close', close, 'secondary')
+            },
+        )
     }
 
     const options: AppOptions = {
         theme: colors,
         mouse: true,
-        keys(input) {
-            if (input.name === 'mouse') return false
-            copied = false
-            if (matchesShortcut(input, 'q')) quit()
-            else if (frameTooSmall) return false
-            else if (matchesShortcut(input, 'r')) action()
-            else if (matchesShortcut(input, 'd') && project.scan) project.scan()
-            else if (matchesShortcut(input, 'escape')) log.clear()
-            else if (matchesShortcut(input, 'c') && log.selecting) {
-                const value = log.selected(current().lines)
-                if (value) {
-                    copy(value)
-                    copied = true
-                }
-                log.clear()
-            } else return false
-            return true
-        },
+        keys,
         view(frame) {
+            now = frame.time
             paint(frame, frame.rect, style(theme.text.primary))
-            frameTooSmall = frame.rect.columns < 60 || frame.rect.rows < 13
-            if (frameTooSmall) {
-                text(frame, 0, 0, 'Resize to 60 × 13 or larger · q quit', colors.muted)
+            const banner = update?.visible ? 3 : 0
+            tooSmall = frame.rect.columns < 60 || frame.rect.rows < 13 + banner
+            if (tooSmall) {
+                label(
+                    frame,
+                    frame.rect,
+                    'Resize to 60 × ' + (13 + banner) + ' or larger · q quit',
+                    theme.text.tertiary,
+                )
                 return
             }
-            const target = current()
-            key = target.key
-            const page = inset(frame.rect, [1, 2])
-            const [header, , body, , footer] = split(page, 'rows', [1, 1, -1, 1, 2])
-            const running = project.targets.filter((t) => t.status === 'running').length
-            const summary = running + ' running'
-            const x = text(frame, header.x, header.y, ' uno ', colors.highlight)
-            text(
-                frame,
-                x + 2,
-                header.y,
-                truncate(project.name, header.columns - 22),
-                style(theme.text.primary, theme.bg.page, true),
+            const page = { x: 1, y: 1, columns: frame.rect.columns - 2, rows: frame.rect.rows - 1 }
+            const [top, screen] = split(page, 'rows', [banner, -1, 3])
+            const key = [
+                nav.tab,
+                nav.store,
+                nav.account,
+                nav.platform,
+                nav.section,
+                session.open,
+                modal(),
+                frame.rect.columns,
+                frame.rect.rows,
+            ].join('/')
+            selection.begin(key)
+            if (session.open || modal() || nav.account || nav.tab !== 'run') log.clear()
+            Screen.Root(frame, { id: 'screen', disabled: closing || update?.installing }, (root) =>
+                Screen.Body(root, page, () => {
+                    if (banner) update!.draw(frame, top)
+                    drawScreen(frame, screen)
+                }),
             )
-            text(
-                frame,
-                header.x + header.columns - widthOf(summary),
-                header.y,
-                summary,
-                style(running ? theme.status.success : theme.text.tertiary),
-            )
-
-            const sidebar = Math.min(34, Math.floor(body.columns * 0.35))
-            const [left, right] = split(body, 'columns', [sidebar, -1], 2)
-            const [heading, leftRule, list, , actions] = split(left, 'rows', [1, 1, -1, 1, 1])
-            text(
-                frame,
-                heading.x,
-                heading.y,
-                'Targets',
-                style(theme.text.primary, theme.bg.page, true),
-            )
-            Listbox.Root(
-                frame,
-                {
-                    id: 'targets',
-                    label: 'Targets',
-                    typeahead: false,
-                    value: target.key,
-                    highlighted: target.key,
-                    items: project.targets.map((t) => ({
-                        value: t.key,
-                        label:
-                            (t.status === 'running' ? '● ' : t.status === 'failed' ? '× ' : '  ') +
-                            t.label,
-                    })),
-                    onHighlight(next) {
-                        key = next
-                        copied = false
-                    },
-                },
-                (root) => Listbox.Content(root, list),
-            )
-
-            const [title, detail, logRule, output] = split(right, 'rows', [1, 1, 1, -1])
-            const state = target.status
-            const label = truncate(target.label, title.columns - widthOf(state) - 3)
-            text(frame, title.x, title.y, label, style(theme.text.primary, theme.bg.page, true))
-            text(frame, title.x + widthOf(label) + 2, title.y, state, style(statusColor(state)))
-            text(frame, detail.x, detail.y, truncate(target.detail, detail.columns), colors.muted)
-            for (const [area, focused] of [
-                [leftRule, frame.focused === 'targets/content'],
-                [logRule, frame.focused === 'log-' + target.key + '/viewport'],
-            ] as const) {
-                text(
-                    frame,
-                    area.x,
-                    area.y,
-                    '─'.repeat(area.columns),
-                    style(focused ? theme.brand.ring : theme.border.strong),
-                )
+            const above = session.draw(frame, page, screen, project.commands, keys)
+            if (!modal()) {
+                const selecting = activeLog().selecting || selection.selecting
+                const message = selecting
+                    ? 'Click the selection or press C to copy'
+                    : now < expires
+                      ? copied
+                      : ''
+                if (message && above > page.y) {
+                    const rect = centered(page, above - page.y - 1, message)
+                    label(
+                        frame,
+                        row(rect, 0, 0, widthOf(message)),
+                        message,
+                        selecting ? theme.text.secondary : theme.status.success,
+                    )
+                }
+                if (message && !selecting) frame.animate()
             }
-            log.draw(frame, output, target)
-
-            const [toggle, scan] = split(actions, 'columns', [8, -1], 1)
-            button(
-                frame,
-                toggle,
-                'toggle',
-                state === 'running' ? 'Stop' : 'Run',
-                action,
-                state === 'stopping',
-            )
-            if (project.scan) button(frame, scan, 'scan', 'Scan', project.scan, project.scanning)
-
-            const [notice, keys] = split(footer, 'rows', [1, 1])
-            const count =
-                target.lines.length +
-                (target.lines.length === 1 ? ' line' : ' lines') +
-                (log.following ? '' : ' · paused')
-            const message = log.selecting
-                ? 'C copy selection · Esc clear'
-                : copied
-                  ? 'Copied'
-                  : !log.following
-                    ? 'Focus log and press End to follow'
-                    : project.notice
-            text(
-                frame,
-                notice.x,
-                notice.y,
-                truncate(message, notice.columns - widthOf(count) - 2),
-                style(log.selecting || copied ? theme.brand.text : theme.text.secondary),
-            )
-            text(frame, notice.x + notice.columns - widthOf(count), notice.y, count, colors.muted)
-            text(
-                frame,
-                keys.x,
-                keys.y,
-                truncate(
-                    '↑↓ move   Tab focus   R run/stop   ' +
-                        (project.scan ? 'D scan   ' : '') +
-                        'Q quit',
-                    keys.columns,
-                ),
-                colors.muted,
-            )
-
-            Dialog.Root(
-                frame,
-                {
-                    id: 'confirm',
-                    open: Boolean(pending),
-                    title: 'Run application',
-                    style: style(theme.text.secondary, theme.bg.overlay),
-                    onOpenChange(open) {
-                        if (!open) pending = undefined
-                    },
-                },
-                (root) =>
-                    Dialog.Content(
-                        root,
-                        center(frame.rect, Math.min(64, page.columns), 8),
-                        (part) => {
-                            if (!pending) return
-                            const content = inset(part.rect, [1, 2])
-                            const [question, command, , buttons] = split(
-                                content,
-                                'rows',
-                                [1, 1, -1, 1],
-                            )
-                            const label =
-                                (project.scan ? 'Run on ' : 'Simulate output for ') +
-                                pending.label +
-                                '?'
-                            text(
-                                frame,
-                                question.x,
-                                question.y,
-                                truncate(label, question.columns),
-                                colors.heading,
-                            )
-                            const subtitle = project.scan
-                                ? 'uno ' + pending.args.join(' ')
-                                : 'No processes will be started.'
-                            text(
-                                frame,
-                                command.x,
-                                command.y,
-                                truncate(subtitle, command.columns),
-                                style(theme.text.secondary, theme.bg.overlay),
-                            )
-                            const [yes, no] = split(buttons, 'columns', [9, 10], 2)
-                            button(frame, yes, 'confirm-run', 'Run', run)
-                            button(frame, no, 'cancel', 'Cancel', () => {
-                                pending = undefined
-                            })
-                        },
-                    ),
-            )
+            drawModal(frame)
         },
     }
-    return { options, invalidate: log.invalidate }
+    return {
+        options,
+        invalidate() {
+            log.invalidate()
+            session.log.invalidate()
+        },
+        close() {
+            closing = true
+        },
+    }
 }
