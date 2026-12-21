@@ -9,9 +9,7 @@ import {
     type Rect,
 } from 'tui'
 import { theme } from '../tui/theme.js'
-import { shellQuote } from '../tui/events.js'
-import { button, inputMode } from './components/Button.ts'
-import { dialog } from './components/Dialog.ts'
+import { inputMode } from './components/Button.ts'
 import { header } from './components/Header.ts'
 import { centered, label, row } from './components/Layout.ts'
 import { createLog } from './components/LogView.ts'
@@ -19,7 +17,7 @@ import { createSelection } from './components/Selectable.ts'
 import { createSession } from './components/Session.ts'
 import { tabs } from './components/Tabs.ts'
 import type { Update } from './components/UpdateBanner.ts'
-import { account } from './screens/Account.ts'
+import { createAccount } from './screens/Account.ts'
 import { createBuilds } from './screens/Build.ts'
 import { createSubmit } from './screens/Submit.ts'
 import { createRun } from './screens/Run.ts'
@@ -39,7 +37,6 @@ export function createView(
     let copied = ''
     let expires = 0
     let now = 0
-    let guide: string | undefined
     let closing = false
     let tooSmall = false
     function copy(value: string) {
@@ -55,7 +52,9 @@ export function createView(
     const welcome = project.welcome ? createWelcome(project, log, selection, open) : null
     const builds = createBuilds(project, nav, selection, run.install)
     const submit = createSubmit(project, nav, selection, builds, session.show)
-    const modal = () => Boolean(guide || welcome?.modal || run.modal || builds.dialog.active)
+    const account = createAccount(project, nav, selection)
+    const modal = () =>
+        Boolean(account.questions.active || welcome?.modal || run.modal || builds.dialog.active)
     const activeLog = () => (session.open ? session.log : log)
 
     function keys(key: Key) {
@@ -134,11 +133,9 @@ export function createView(
             note,
         )
         if (nav.account || nav.tab !== 'submit') submit.leave()
-        if (nav.account) {
-            account(frame, body, nav, project, selection, () => {
-                guide = 'Build Credentials'
-            })
-        } else if (welcome) welcome.draw(frame, body)
+        if (nav.account !== 'credentials') account.leave()
+        if (nav.account) account.draw(frame, body)
+        else if (welcome) welcome.draw(frame, body)
         else {
             const panel = tabs(frame, body, 'project-tabs', projectTabs, nav.tab, (tab) => {
                 nav.tab = tab
@@ -151,36 +148,10 @@ export function createView(
     }
 
     function drawModal(frame: Frame) {
-        if (!guide) {
-            welcome?.create(frame)
-            run.choose(frame)
-            builds.dialog.draw(frame)
-            return
-        }
-        const command = 'npm run tui' + (project.dir ? ' -- ' + shellQuote(project.dir) : '')
-        const close = () => {
-            guide = undefined
-        }
-        dialog(
-            frame,
-            { id: 'ink', title: guide, note: 'Ink', height: 4, hint: 'Esc close', cancel: close },
-            (area) => {
-                label(
-                    frame,
-                    row(area),
-                    'Open the Ink interface to continue.',
-                    theme.text.primary,
-                    theme.bg.raised,
-                    true,
-                )
-                label(frame, row(area, 1), command, theme.text.secondary, theme.bg.raised)
-                button(frame, row(area, 3), 'copy-command', 'Copy command', () => {
-                    copy(command)
-                    close()
-                })
-                button(frame, row(area, 3, 16), 'cancel', 'Close', close, 'secondary')
-            },
-        )
+        welcome?.create(frame)
+        run.choose(frame)
+        builds.dialog.draw(frame)
+        account.questions.draw(frame)
     }
 
     const options: AppOptions = {
@@ -255,6 +226,7 @@ export function createView(
             run.cancel()
             builds.dialog.close()
             submit.close()
+            account.close()
         },
     }
 }

@@ -2,7 +2,7 @@ import { listArgs, storeInfo, startUpload, UPLOADED_FOR } from '../../tui/submit
 import type { Platform } from './navigation.ts'
 import type { Project } from './project.ts'
 
-export interface StoreListing {
+interface StoreListing {
     builds?: {
         id: string
         version?: string
@@ -39,7 +39,10 @@ export function createStores(project: Project) {
         store.loading = request
         store.error = undefined
         try {
-            const data = await execute(listArgs(platform, store.appId), request.signal)
+            const { data } = await execute<StoreListing>(
+                listArgs(platform, store.appId),
+                request.signal,
+            )
             if (!request.signal.aborted) store.data = data
         } catch (error) {
             if (request.signal.aborted) return

@@ -31,8 +31,10 @@ npm run tui:vercel -- --demo
 - **Build history** offers Run for existing websites, simulator apps, installable IPAs and APKs. This uses `uno run --build` with the saved artifact and skips signing. Click a file path to reveal it on the desktop, or drag to copy the full path. **Delete** immediately removes a saved build and its files.
 - **Submit** lists App Store IPAs and signed AABs alongside builds and releases reported by the selected store. With a saved key and a final app ID, it checks for duplicate build numbers and closed iOS versions. Click an iOS version to open its page in App Store Connect.
 - **Uploading** starts as soon as you choose **Submit** on a row. iOS waits for Apple to process the build for TestFlight. Android releases it to Google Play internal testers. Promote it to production separately in the store console. Each store accepts one upload at a time. **Log** opens that command, and **Cancel** stops the local command. A store may already have received the file.
-- **Credentials** links open the relevant section of the account menu. Use `npm run tui -- ./my-game` to import or manage store keys.
-- **Demo** simulates Run in memory and skips project registration, device discovery and update checks. Build and Submit require a real project.
+- **Build Credentials** in the account menu lists iOS provisioning profiles, signing certificates and App Store Connect team keys, plus Android keystores and Google service account keys. Build and Submit link directly to the section you need. Both interfaces share the credentials in `~/.uno`.
+- **Create and import** work on the project or team shown in the dialog. Creating an Android keystore starts immediately. Creating a certificate or profile uses Apple services. Importing a store key checks it with Apple or Google. For profiles and keystores, the project needs an `id` in `uno.config.json`.
+- **Export** writes a copy to a folder you choose. Store the copy and any accompanying password file securely. **Remove** asks for confirmation before deleting Uno's local copy. It does not revoke a key or certificate with the provider.
+- **Demo** simulates Run in memory and skips project registration, device discovery and update checks. Build, Submit and credential management are disabled.
 
 ## Controls
 
@@ -43,7 +45,7 @@ npm run tui:vercel -- --demo
 | ↑ / ↓, Enter or click | Navigate and choose a list item |
 | Delete / Backspace | Remove the selected recent project |
 | Tab in a blank text field | Edit the suggested value |
-| Ctrl+O or Browse in a Build file field | Open the system file picker when available |
+| Ctrl+O or Browse in a file or folder field | Open the system picker when available |
 | R | Open Run, or stop or restart the selected target |
 | D | Scan a real project for devices |
 | L or the bottom bar | Toggle the session panel |

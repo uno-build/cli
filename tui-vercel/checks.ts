@@ -249,7 +249,11 @@ test('tab focus is underlined, hover changes color, releasing outside cancels a 
 })
 
 test('compact views leave room for their actions at the minimum terminal size', (t) => {
-    const { app, click } = fixture(t)
+    const { app, click, dir } = fixture(t)
+    writeFileSync(
+        join(dir, 'uno.config.json'),
+        JSON.stringify({ id: '00000000-0000-4000-8000-000000000003', title: 'Orbital' }),
+    )
     app.resize(60, 13)
     click('Build')
     assert.ok(app.find('STATUS'))
@@ -377,8 +381,9 @@ test('local build history, rectangular cell copying and credential navigation', 
     click('Import service account key')
     assert.ok(app.find('SERVICE ACCOUNT'))
     click('+ Import')
-    click('Copy command')
-    assert.equal(copies[1], 'npm run tui -- ' + dir)
+    assert.ok(app.find('Import Google service account key'))
+    app.press('escape')
+    assert.ok(app.find('SERVICE ACCOUNT'))
 })
 
 test('welcome dialog uses the shared create defaults, validates folders and steps back', (t) => {
@@ -800,9 +805,9 @@ test('closing a project stops outstanding discovery and will not launch a target
     assert.equal(project.targets.length, 0)
 })
 
-function buildFixture(t: TestContext, credentials: object[] = []) {
+function credentialFixture(t: TestContext, credentials: object[] = []) {
     const screen = runFixture(t)
-    const { dir, click } = screen
+    const { dir } = screen
     const id = '00000000-0000-4000-8000-000000000003'
     writeFileSync(
         join(dir, 'uno.config.json'),
@@ -815,11 +820,17 @@ function buildFixture(t: TestContext, credentials: object[] = []) {
         JSON.stringify(credentials.map((record) => ({ project: id, blob: 'fixture', ...record }))),
     )
     t.after(() => rmSync(CREDENTIALS_FILE, { force: true }))
+    return { ...screen, id }
+}
+
+function buildFixture(t: TestContext, credentials: object[] = []) {
+    const screen = credentialFixture(t, credentials)
+    const { click } = screen
     t.mock.method(BUILD_ARGS.team, 'options', () => [{ value: 'DEV', label: 'Studio' }])
     t.mock.method(BUILD_ARGS.team, 'default', () => 'DEV')
     click('Build')
     click('+ Build')
-    return { ...screen, id }
+    return screen
 }
 
 test('Build streams steps, prevents a second build, merges the saved result and deletes it by id', async (t) => {
@@ -1470,4 +1481,393 @@ test('changing bundle id drops the old store request and closing stops the new o
     assert.equal(app.find('Retry'), null)
     await project.close()
     assert.equal(calls[1].status, 'stopped')
+})
+
+const issuer = '00000000-0000-4000-8000-000000000021'
+const teamKey = {
+    type: TYPES['api-key'],
+    id: 'key1',
+    keyId: 'TESTKEY123',
+    team: 'TEAM',
+    issuerId: issuer,
+}
+const signingCert = {
+    type: TYPES.certificate,
+    id: 'cert1',
+    name: 'Apple Distribution: Studio (TEAM)',
+    kind: 'distribution',
+    team: 'TEAM',
+    expires: '2099-01-01',
+    sha1: '1234567890',
+}
+const savedProvision = {
+    type: TYPES.profile,
+    platform: 'ios',
+    id: 'profile1',
+    distribution: 'app-store',
+    certificates: [signingCert.sha1],
+    team: 'TEAM',
+    expires: '2099-01-01',
+}
+
+test('credentials for a project without an id never offer to overwrite a key', (t) => {
+    const { app, click } = fixture(t)
+    click('☰')
+    assert.ok(app.find('No id in uno.config.json'))
+    assert.equal(app.find('+ Create'), null)
+    click('Android')
+    assert.equal(app.find('+ Import'), null)
+})
+
+test('missing credentials guide the user from profiles to certificates and team key import', (t) => {
+    const { app, click, calls } = credentialFixture(t)
+    click('☰')
+    click('+ Create')
+    assert.ok(app.find('To create a profile'))
+    click('Certificates')
+    click('+ Create')
+    assert.ok(app.find('To create a certificate'))
+    click('App Store Connect API key')
+    click('+ Import')
+    assert.ok(app.find('Which .p8?'))
+    app.press('escape')
+    assert.equal(calls.length, 0)
+})
+
+test('Android keystore create, export, cancel by default, explicit removal and refreshed list', async (t) => {
+    const { dir, id, app, click, calls, complete } = credentialFixture(t)
+    click('☰')
+    click('Android')
+    click('+ Create')
+    click('+ Create')
+    const base = ['credentials', '--platform', 'android', '--type', 'keystore', '--action']
+    assert.deepEqual(
+        calls.map((c) => c.args),
+        [[...base, 'create', '--project', id]],
+    )
+    const key = { project: id, id: 'jks1', sha256: 'AA:BB:CC:DD', expires: '2099-01-01' }
+    await complete(key)
+    assert.deepEqual(calls[1].args, [...base, 'list', '--all'])
+    await complete({ keystores: [key] })
+    assert.ok(app.find('AA:BB:CC:DD'))
+    assert.equal(app.find('+ Create'), null)
+    click('Export')
+    app.type('missing')
+    app.press('enter')
+    assert.ok(app.find('Folder not found'))
+    const out = join(dir, 'missing')
+    mkdirSync(out)
+    app.press('enter')
+    assert.deepEqual(calls[2].args, [...base, 'export', '--id', key.id, '--dir', out])
+    await complete({ file: join(out, 'release.jks'), passwordFile: join(out, 'release.password') })
+    assert.ok(app.find('release.jks'))
+    assert.ok(app.find('release.password'))
+    click('Remove')
+    assert.ok(app.find('› Cancel'))
+    app.press('enter')
+    assert.equal(calls.length, 3)
+    click('Remove')
+    click('Yes, delete it')
+    assert.deepEqual(calls[3].args, [...base, 'remove', '--id', key.id])
+    await complete({ removed: key })
+    await complete({ keystores: [] })
+    assert.equal(app.find('Export'), null)
+    assert.ok(app.find('Removed keystore'))
+    assert.ok(app.find('+ Import'))
+})
+
+test('credential passwords are masked and sent only through the per-command environment', async (t) => {
+    const { app, click, calls, complete, project, dir, id } = credentialFixture(t)
+    const execute = t.mock.fn(project.execute!)
+    project.execute = execute
+    click('☰')
+    for (const [index, [tab, file, variable]] of [
+        ['Certificates', 'signing cert.p12', 'UNO_CERTIFICATE_PASSWORD'],
+        ['Android', 'signing key.jks', 'UNO_KEYSTORE_PASSWORD'],
+    ].entries()) {
+        click(tab)
+        click('+ Import')
+        writeFileSync(join(dir, file), 'placeholder')
+        app.type("'" + file + "'")
+        app.press('enter')
+        assert.ok(app.find('password'))
+        app.type(' secret-value ')
+        assert.ok(app.find('••••'))
+        assert.equal(app.find('secret-value'), null)
+        app.press('enter')
+        const command = calls[index]
+        assert.equal(command.text.includes('secret-value'), false)
+        assert.deepEqual(command.args.slice(5), [
+            '--action',
+            'import',
+            '--file',
+            join(dir, file),
+            ...(index ? ['--project', id] : []),
+        ])
+        assert.deepEqual(execute.mock.calls[index].arguments[2], { [variable]: ' secret-value ' })
+        await complete(undefined, 'Invalid credentials')
+        assert.ok(app.find('Invalid credentials'))
+    }
+})
+
+test('a rejected App Store Connect key preserves its file and asks for corrected ids', async (t) => {
+    const { app, dir, calls, click, flush, complete } = credentialFixture(t)
+    const file = join(dir, 'AuthKey_TESTKEY123.p8')
+    writeFileSync(file, 'placeholder')
+    click('☰')
+    click('App Store Connect API key')
+    click('+ Import')
+    app.type('AuthKey_TESTKEY123.p8')
+    app.press('enter')
+    assert.ok(app.find('What is the issuer id?'))
+    app.type(issuer)
+    app.press('enter')
+    assert.deepEqual(calls[0].args.slice(5), [
+        '--action',
+        'import',
+        '--file',
+        file,
+        '--key-id',
+        'TESTKEY123',
+        '--issuer-id',
+        issuer,
+    ])
+    calls[0].ingest(
+        JSON.stringify({ type: 'error', code: 'key_rejected', message: 'Key rejected' }),
+    )
+    calls[0].status = 'failed'
+    calls[0].emit('close')
+    await flush()
+    assert.ok(app.find('What is the key id?'))
+    assert.ok(app.find('TESTKEY123'))
+    app.type('REPLACE123')
+    app.press('enter')
+    app.press('enter')
+    assert.deepEqual(calls[1].args.slice(7), [
+        '--file',
+        file,
+        '--key-id',
+        'REPLACE123',
+        '--issuer-id',
+        issuer,
+    ])
+    await complete(teamKey)
+    await complete({ apiKeys: [teamKey] })
+    assert.ok(app.find('TESTKEY123'))
+    click('Export')
+    app.type('.')
+    app.press('enter')
+    await complete({ file, issuerId: issuer })
+    assert.ok(app.find('Issuer ID ' + issuer))
+})
+
+test('certificates select an Apple team and display revocation and offline warnings', async (t) => {
+    const { app, click, complete, calls } = credentialFixture(t, [
+        teamKey,
+        { ...teamKey, id: 'key2', keyId: 'OTHER12345', issuerId: 'issuer2' },
+    ])
+    click('☰')
+    click('Certificates')
+    click('+ Create')
+    click('Distribution')
+    click('OTHER12345')
+    assert.deepEqual(calls[0].args.slice(4), [
+        'certificate',
+        '--action',
+        'create',
+        '--kind',
+        'distribution',
+        '--issuer-id',
+        'issuer2',
+    ])
+    await complete(signingCert)
+    calls[1].ingest(JSON.stringify({ type: 'warn', text: 'Could not reach Apple' }))
+    await complete({ certificates: [{ ...signingCert, status: 'revoked' }] })
+    assert.ok(app.find('Revoked'))
+    assert.ok(app.find('Studio · TEAM'))
+    assert.ok(app.find('Offline'))
+    click('Remove')
+    app.press('escape')
+    assert.equal(calls.length, 2)
+})
+
+test('profile creation limits distributions and registers a provisional id with the signing team', async (t) => {
+    const { app, dir, id, click, complete, calls, bundle } = credentialFixture(t, [
+        signingCert,
+        savedProvision,
+    ])
+    bundle('uno.build.demo')
+    click('☰')
+    assert.ok(app.find('App Store'))
+    click('+ Create')
+    assert.ok(app.find('› Ad hoc'))
+    assert.equal(app.find('› App Store'), null)
+    app.press('enter')
+    assert.ok(app.find('com.example.demo'))
+    app.type('com.studio.orbit')
+    app.press('enter')
+    assert.deepEqual(calls[0].args, [
+        'app-id',
+        '--set',
+        'com.studio.orbit',
+        '--team',
+        'TEAM',
+        '--dir',
+        dir,
+    ])
+    await complete(undefined, 'Identifier taken')
+    assert.ok(app.find('Identifier taken'))
+    app.press('enter')
+    await complete({ appId: 'com.studio.orbit' })
+    assert.deepEqual(calls[2].args.slice(4), [
+        'profile',
+        '--action',
+        'create',
+        '--distribution',
+        'ad-hoc',
+        '--certificate',
+        'cert1',
+        '--project',
+        id,
+    ])
+    await complete({ id: 'profile2' })
+    assert.deepEqual(calls[3].args.slice(4), ['profile', '--action', 'list', '--all'])
+    await complete({
+        profiles: [
+            { ...savedProvision, project: id, status: 'invalid', certificateStatus: 'revoked' },
+        ],
+    })
+    assert.ok(app.find('Invalid'))
+    assert.ok(app.find('Revoked'))
+})
+
+test('an unfinished Apple lookup cannot restore a profile after removal or change the next section', async (t) => {
+    const { app, click, complete, calls } = credentialFixture(t, [savedProvision, teamKey])
+    click('☰')
+    assert.ok(app.find('App Store'))
+    assert.deepEqual(calls[0].args.slice(4), ['profile', '--action', 'list', '--all'])
+    click('Remove')
+    click('Yes, delete it')
+    assert.deepEqual(calls[1].args.slice(4), ['profile', '--action', 'remove', '--id', 'profile1'])
+    await complete({ removed: savedProvision })
+    assert.equal(calls[0].status, 'stopped')
+    click('Android')
+    assert.equal(calls[2].status, 'stopped')
+    assert.ok(app.find('Keystores'))
+    assert.equal(app.find('Stopped'), null)
+})
+
+test('Google service account import validates JSON paths, displays the account and removes by id', async (t) => {
+    const { dir, app, click, calls, complete } = credentialFixture(t)
+    click('☰')
+    click('Android')
+    click('Google Service')
+    click('+ Import')
+    writeFileSync(join(dir, 'key.txt'), 'placeholder')
+    app.type('key.txt')
+    app.press('enter')
+    assert.ok(app.find('Not a .json file'))
+    app.press('escape')
+    click('+ Import')
+    writeFileSync(join(dir, 'key.json'), 'placeholder')
+    app.type('key.json')
+    app.press('enter')
+    assert.deepEqual(calls[0].args.slice(4), [
+        'service-account-key',
+        '--action',
+        'import',
+        '--file',
+        join(dir, 'key.json'),
+    ])
+    const key = {
+        id: 'google1',
+        projectId: 'studio',
+        clientId: '1234',
+        email: 'studio@example.com',
+        keyId: '1234567890123456789',
+    }
+    await complete(key)
+    await complete({ serviceAccountKeys: [key] })
+    assert.ok(app.find('studio@example.com'))
+    assert.ok(app.find('123456789012'))
+    click('Remove')
+    app.press('down')
+    app.press('enter')
+    assert.deepEqual(calls[2].args.slice(4), [
+        'service-account-key',
+        '--action',
+        'remove',
+        '--id',
+        'google1',
+    ])
+})
+
+test('importing a profile for a recent project uses its id and its own provisional bundle id', async (t) => {
+    const { app, dir, calls, click, complete } = credentialFixture(t)
+    const other = join(dir, 'sibling')
+    const config = join(other, 'platforms/ios/App.xcodeproj')
+    mkdirSync(config, { recursive: true })
+    writeFileSync(join(config, 'project.pbxproj'), 'PRODUCT_BUNDLE_IDENTIFIER = uno.build.sibling;')
+    const id = '00000000-0000-4000-8000-000000000022'
+    writeFileSync(join(other, 'uno.config.json'), JSON.stringify({ title: 'Sibling', id }))
+    const recent = join(testHome, '.uno/projects.json')
+    writeFileSync(recent, JSON.stringify([{ id, path: other, opened: '2026-01-01' }]))
+    t.after(() => rmSync(recent, { force: true }))
+    writeFileSync(join(dir, 'profile.mobileprovision'), 'placeholder')
+    click('☰')
+    const owner = app.find('Sibling')!
+    const label = app.screen()[owner.y + 1]
+    assert.ok(label.includes('+ Import'))
+    app.click(label.indexOf('+ Import'), owner.y + 1)
+    app.type('profile.mobileprovision')
+    app.press('enter')
+    assert.ok(app.find('com.example.sibling'))
+    app.type('com.studio.sibling')
+    app.press('enter')
+    assert.deepEqual(calls[0].args, ['app-id', '--set', 'com.studio.sibling', '--dir', other])
+    await complete({ appId: 'com.studio.sibling' })
+    assert.deepEqual(calls[1].args.slice(4), [
+        'profile',
+        '--action',
+        'import',
+        '--file',
+        join(dir, 'profile.mobileprovision'),
+        '--project',
+        id,
+    ])
+})
+
+test('the credentials list scrolls by keyboard and removes only the confirmed account', async (t) => {
+    const keys = Array.from({ length: 8 }, (_, index) => ({
+        type: TYPES['service-account-key'],
+        email: 'user' + index + '@example.com',
+        keyId: 'KEY' + index,
+        id: 'id' + index,
+    }))
+    const { app, click, calls, complete } = credentialFixture(t, keys)
+    click('☰')
+    click('Android')
+    click('Google Service')
+    await complete({ serviceAccountKeys: keys })
+    app.resize(60, 13)
+    app.focus('credential-list-serviceAccountKeys/body')
+    app.press('end')
+    assert.ok(app.find('user7@example.com'))
+    click('Remove')
+    assert.ok(app.find('user7@example.com'))
+    app.press('down')
+    app.press('enter')
+    assert.deepEqual(calls[1].args.slice(-4), ['--action', 'remove', '--id', 'id7'])
+})
+
+test('without an Apple key certificates show local expiry and never start a lookup', (t) => {
+    const { app, click, calls } = credentialFixture(t, [
+        signingCert,
+        { ...signingCert, id: 'older', sha1: 'ABCDE', expires: '2000-01-01' },
+    ])
+    click('☰')
+    click('Certificates')
+    assert.ok(app.find('Expired'))
+    assert.ok(app.find('No key'))
+    assert.equal(calls.length, 0)
 })

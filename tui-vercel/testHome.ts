@@ -8,7 +8,14 @@ import { join } from 'node:path'
 export const testHome = mkdtempSync(join(tmpdir(), 'uno-tui-home-'))
 const original = { ...process.env }
 process.env.HOME = process.env.USERPROFILE = testHome
-for (const name of ['UNO_KEYSTORE', 'UNO_KEYSTORE_PASSWORD', 'UNO_IDENTITY_P12'])
+for (const name of [
+    'UNO_KEYSTORE',
+    'UNO_KEYSTORE_PASSWORD',
+    'UNO_KEY_PASSWORD',
+    'UNO_CERTIFICATE_PASSWORD',
+    'UNO_IDENTITY_P12',
+    'UNO_IDENTITY_PASSWORD',
+])
     delete process.env[name]
 after(() => {
     process.env = original

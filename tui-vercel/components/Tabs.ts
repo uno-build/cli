@@ -11,6 +11,7 @@ export function tabs<T extends string>(
     items: readonly { value: T; label: string }[],
     value: T,
     change: (next: T) => void,
+    compact = false,
 ) {
     const total = items.reduce((sum, item) => sum + widthOf(item.label) + 2, 0)
     const gap = total + (items.length - 1) * 3 <= area.columns - 2 ? 3 : 1
@@ -60,5 +61,6 @@ export function tabs<T extends string>(
             })
         }),
     )
+    if (compact) return { ...area, y: area.y + 1, rows: area.rows - 1 }
     return content(frame, area)
 }

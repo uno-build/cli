@@ -6,7 +6,6 @@ import { projectName } from '../../lib/projects.js'
 import { Command, Runner } from '../../tui/runner.js'
 import type { KIND_COLORS } from '../../tui/events.js'
 import { runSpec } from './run.ts'
-import type { StoreListing } from './submit.ts'
 
 export interface LogLine {
     plain: string
@@ -51,10 +50,11 @@ export interface Project {
     builder?: Runner
     submitter?: Runner
     redraw: () => void
-    execute?: (
+    execute?: <T>(
         args: string[],
         signal: AbortSignal,
-    ) => Promise<{ devices?: Device[] } & StoreListing>
+        env?: Record<string, string>,
+    ) => Promise<{ data: T; warnings: { text: string; hint?: string }[] }>
     start: (target: RunSpec) => void
     stop: (target: Target) => void
     close: () => Promise<void>
@@ -98,10 +98,10 @@ export function openProject(dir: string, redraw: () => void): Project {
         builder,
         submitter,
         redraw,
-        async execute(args, signal) {
+        async execute<T>(args: string[], signal: AbortSignal, env?: Record<string, string>) {
             signal.throwIfAborted()
             if (closed) throw new Error('Project closed')
-            const command = new Command({ args, cwd: dir, env: undefined, detached: true })
+            const command = new Command({ args, cwd: dir, env, detached: true })
             const stop = () => command.stop()
             pending.add(command)
             signal.addEventListener('abort', stop)
@@ -120,7 +120,7 @@ export function openProject(dir: string, redraw: () => void): Project {
                         { cause: command.error },
                     )
                 }
-                return command.result
+                return { data: command.result as T, warnings: command.warnings }
             } finally {
                 pending.delete(command)
                 signal.removeEventListener('abort', stop)

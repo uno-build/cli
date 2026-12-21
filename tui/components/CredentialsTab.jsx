@@ -1,24 +1,44 @@
-import { existsSync, statSync } from 'node:fs'
-import { basename, resolve } from 'node:path'
+import { basename } from 'node:path'
+import { apiKeyOptions } from '../../commands/credentials/args.mjs'
+import { tildePath } from '../paths.js'
+import {
+    KEYSTORE,
+    CERTIFICATE,
+    PROFILE,
+    API_KEY,
+    SERVICE_ACCOUNT_KEY,
+    DISTRIBUTION_LABELS,
+    CERTIFICATE_ARGS,
+    createCertificateArgs,
+    freeDistributions,
+    creatableDistributions,
+    createProfileArgs,
+    importProfileArgs,
+    API_KEY_ARGS,
+    retryApiKeyArgs,
+    SERVICE_ACCOUNT_KEY_ARGS,
+    removeCertificateArgs,
+    removeApiKeyArgs,
+    removeServiceKeyArgs,
+    removeProfileArgs,
+    exportArgs,
+    IMPORT_ARGS,
+    importCredential,
+    removeArgs,
+    staleNote,
+    projectRows,
+    profileProjects,
+    TEAM_KEYS_PAGE,
+    keysPage,
+    certificateTeams,
+    CERTIFICATE_KINDS,
+} from '../credentials.js'
 import { useEffect, useRef, useState } from 'react'
 import { Box, Text, useBoxMetrics } from 'ink'
-import { keystoreOpens, keystorePassword } from '../../commands/build/android/sign.mjs'
-import {
-    ARGS as CREDENTIALS_ARGS,
-    apiKeyOptions,
-    profileCertificateOptions,
-} from '../../commands/credentials/args.mjs'
-import {
-    certificatePassword,
-    keptCertificates,
-} from '../../commands/credentials/ios/certificate.mjs'
+import { keptCertificates } from '../../commands/credentials/ios/certificate.mjs'
 import { keptProfiles } from '../../commands/credentials/ios/profile.mjs'
-import { certificateUrl, p12Opens, profileUrl } from '../../lib/apple.js'
+import { certificateUrl, profileUrl } from '../../lib/apple.js'
 import { openBrowser } from '../../lib/browser.js'
-import { savedCertificates } from '../../lib/credentials.js'
-import { projectConfig, recentProjects } from '../../lib/projects.js'
-import { downloadsFolder, tildePath } from '../paths.js'
-import { appIdArg } from '../app-id.js'
 import { runUno } from '../runner.js'
 import { PLACES, SECTIONS } from '../places.js'
 import { dateText } from '../events.js'
@@ -32,228 +52,6 @@ import { Selectable, SelectableCell } from './Selectable.jsx'
 import { Sentence } from './Sentence.jsx'
 import { Tab, Tabs } from './Tab.jsx'
 import { Table } from './Table.jsx'
-
-const KEYSTORE = ['credentials', '--platform', 'android', '--type', 'keystore']
-const CERTIFICATE = ['credentials', '--platform', 'ios', '--type', 'certificate']
-const PROFILE = ['credentials', '--platform', 'ios', '--type', 'profile']
-const API_KEY = ['credentials', '--platform', 'ios', '--type', 'api-key']
-const SERVICE_ACCOUNT_KEY = [
-    'credentials',
-    '--platform',
-    'android',
-    '--type',
-    'service-account-key',
-]
-
-// The distributions of iOS, each with a profile of its own.
-const DISTRIBUTION_LABELS = {
-    'app-development': 'App development',
-    'ad-hoc': 'Ad hoc',
-    'app-store': 'App Store',
-    enterprise: 'Enterprise',
-}
-
-// A file there, of the extension given.
-const fileOf = (extension, what) => (file) => {
-    if (!existsSync(resolve(file)) || !statSync(resolve(file)).isFile())
-        return `${what} not found: ${file}`
-    return file.endsWith(extension) || `Not a ${extension} file: ${file}`
-}
-
-// The questions of importing a certificate: the .p12, and its password, asked only when the
-// .password file next to it, if any, does not open it. It goes in UNO_CERTIFICATE_PASSWORD.
-const CERTIFICATE_ARGS = {
-    file: {
-        badge: 'file',
-        description: 'Which .p12?',
-        placeholder: 'secret/distribution.p12, or drop it here',
-        path: true,
-        required: true,
-        validate: fileOf('.p12', 'Certificate'),
-    },
-    password: {
-        badge: 'password',
-        description: 'What is the password of the .p12?',
-        default: '',
-        secret: true,
-        ask: (args) =>
-            p12Opens(resolve(args.file), certificatePassword(resolve(args.file))) !== true,
-        validate: (value, args) =>
-            p12Opens(resolve(args.file), value) === false
-                ? `Wrong password for ${args.file}`
-                : true,
-    },
-}
-
-// The questions of creating a certificate: its kind, distribution by default, and the team whose key
-// has Apple make it, asked only when uno keeps the keys of more than one. keys: apiKeyOptions().
-const createCertificateArgs = (keys) => ({
-    kind: { ...CREDENTIALS_ARGS.kind, when: undefined, default: 'distribution' },
-    'issuer-id': {
-        badge: 'team',
-        description: 'With the key of which team?',
-        options: keys,
-        default: keys[0].value,
-        ask: keys.length > 1,
-    },
-})
-
-// The distributions a project has no profile of, among those the TUI offers (see
-// CREDENTIALS_ARGS.distribution): + Create and + Import show only while there is one, as a project
-// has one profile of each, which uno credentials never writes over.
-function freeDistributions(row) {
-    const taken = new Set((row.key?.profiles ?? []).map((profile) => profile.distribution))
-    return CREDENTIALS_ARGS.distribution.options.filter((option) => !taken.has(option.value))
-}
-
-// The distributions a profile can be created for in a project: those it has no profile of, and that
-// uno keeps a certificate for, of their kind (see profileCertificateOptions).
-function creatableDistributions(row) {
-    return freeDistributions(row).filter(
-        (option) => profileCertificateOptions(option.value).length > 0,
-    )
-}
-
-// The app id of the project of a folder, which a profile is for, asked while it is the provisional
-// one, and registered in the team of the certificate of the profile, when it is known (see
-// tui/app-id.js).
-const profileAppIdArg = (dir) =>
-    appIdArg(() => true, {
-        dir,
-        platform: 'ios',
-        team: (args) =>
-            savedCertificates().find((certificate) => certificate.id === args.certificate)?.team,
-    })
-
-// The questions of creating a provisioning profile: its distribution, among the ones given, the
-// certificate it includes, asked only when uno keeps more than one of its kind, and the app id of
-// the project of dir.
-const createProfileArgs = (distributions, dir) => ({
-    distribution: {
-        ...CREDENTIALS_ARGS.distribution,
-        when: undefined,
-        options: distributions,
-        default: distributions[0].value,
-    },
-    certificate: {
-        badge: 'certificate',
-        description: 'Which certificate signs with it?',
-        options: (args) => profileCertificateOptions(args.distribution),
-        default: (args) => profileCertificateOptions(args.distribution)[0]?.value,
-        ask: (args) => profileCertificateOptions(args.distribution).length > 1,
-    },
-    'app-id': profileAppIdArg(dir),
-})
-
-// The questions of importing a provisioning profile, whose distribution it says itself, and the app
-// id of the project of dir.
-const importProfileArgs = (dir) => ({
-    file: {
-        badge: 'file',
-        description: 'Which provisioning profile?',
-        placeholder: 'secret/App.mobileprovision, or drop it here',
-        path: true,
-        required: true,
-        validate: fileOf('.mobileprovision', 'Provisioning profile'),
-    },
-    'app-id': profileAppIdArg(dir),
-})
-
-// The questions of importing a team key of App Store Connect: the .p8, its key id, which the name
-// Apple gives it has, and the issuer id of its team, checked as uno credentials checks them.
-const API_KEY_ARGS = {
-    file: {
-        badge: 'file',
-        description: 'Which .p8? A team key of App Store Connect',
-        placeholder: 'secret/AuthKey_XXXXXXXXXX.p8, or drop it here',
-        path: true,
-        required: true,
-        validate: fileOf('.p8', 'Key'),
-    },
-    'key-id': { ...CREDENTIALS_ARGS['key-id'], when: undefined },
-    'issuer-id': { ...CREDENTIALS_ARGS['issuer-id'], when: undefined },
-}
-
-// The questions of importing again a key that App Store Connect did not take, with what was given:
-// the same .p8, and its key id, asked this time, and the issuer id, both as they were.
-const retryApiKeyArgs = (given) => ({
-    file: { ...API_KEY_ARGS.file, default: given.file, ask: false },
-    'key-id': {
-        ...API_KEY_ARGS['key-id'],
-        default: given['key-id'],
-        ask: true,
-        danger: 'App Store Connect did not take the key: check its key id and the issuer id.',
-    },
-    'issuer-id': { ...API_KEY_ARGS['issuer-id'], default: given['issuer-id'] },
-})
-
-// The question of importing the key of a Google service account: its .json, which says the rest.
-const SERVICE_ACCOUNT_KEY_ARGS = {
-    file: {
-        badge: 'file',
-        description: 'Which .json? The key of a Google service account',
-        placeholder: 'secret/my-project-0123456789ab.json, or drop it here',
-        path: true,
-        required: true,
-        validate: fileOf('.json', 'Key'),
-    },
-}
-
-// What removing a credential asks first: it cannot be undone.
-const confirmArgs = (description, danger) => ({
-    remove: {
-        badge: 'confirm',
-        description,
-        danger,
-        options: [
-            { value: 'cancel', label: 'Cancel' },
-            { value: 'delete', label: 'Yes, delete it' },
-        ],
-        default: 'cancel',
-    },
-})
-
-// The question of exporting a credential: the folder its copy goes to, the one of the downloads of the
-// system by default (see downloadsFolder), which may be dropped onto the terminal or chosen in a window
-// of the system (see uno credentials --action export).
-const exportArgs = () => ({
-    dir: { ...CREDENTIALS_ARGS.dir, when: undefined, default: tildePath(downloadsFolder()) },
-})
-
-// The questions of importing a keystore: the file, which may be dropped onto the terminal, and its
-// password, asked only when the .password file next to it, if any, does not open it, and checked as
-// it is typed. It goes to uno credentials in UNO_KEYSTORE_PASSWORD, never in the arguments.
-const IMPORT_ARGS = {
-    file: {
-        badge: 'file',
-        description: 'Which keystore?',
-        placeholder: 'secret/release.jks, or drop it here',
-        path: true,
-        required: true,
-        validate: (file) =>
-            (existsSync(resolve(file)) && statSync(resolve(file)).isFile()) ||
-            `Keystore not found: ${file}`,
-    },
-    password: {
-        badge: 'password',
-        description: 'What is the password of the keystore?',
-        default: '',
-        secret: true,
-        ask: (args) =>
-            keystoreOpens(resolve(args.file), keystorePassword(resolve(args.file))) !== true,
-        validate: (value, args) =>
-            keystoreOpens(resolve(args.file), value) === false
-                ? `Wrong password for ${args.file}`
-                : true,
-    },
-}
-
-// What removing a key asks first: it cannot be undone, and with it go the updates of what it signed.
-const removeArgs = (key) =>
-    confirmArgs(
-        `Delete the keystore of ${key.name}?`,
-        'Without a copy of it, the apps it signed cannot be updated.',
-    )
 
 // The tab of the credentials of Account, under a row of tabs of its own with a line under it, one
 // for each platform: ios and android, each with another row. Android has keystores, every project
@@ -364,9 +162,7 @@ function Ios({ dir, section, inert, onModal }) {
                 onApiKeys={() => go(PLACES.appStoreConnectKey)}
             />
         ),
-        [PLACES.appStoreConnectKey.section]: () => (
-            <ApiKeys inert={inert} onModal={onModal} />
-        ),
+        [PLACES.appStoreConnectKey.section]: () => <ApiKeys inert={inert} onModal={onModal} />,
     }
     return <Sections platform="ios" render={render} initial={section} inert={inert} />
 }
@@ -448,15 +244,6 @@ function useCredentials(load, onModal, refine) {
     return { data, note, busy, message, setMessage, dialog, setDialog, act, exportTo }
 }
 
-// What a list says when Apple did not answer, by the warnings of uno credentials: that it is without
-// what Apple says of them; or null when it answered.
-function staleNote(warnings) {
-    if (warnings.length === 0) return null
-    return warnings.some((warning) => /Could not reach/.test(warning.text))
-        ? 'Offline: without what Apple says of them.'
-        : 'Apple did not answer: without what it says of them.'
-}
-
 // Under a list: that it is without what Apple says, when it did not answer (see staleNote), the action
 // running, and what uno credentials said, an error in red or a warning,
 // with its hint, or where it exported one (see Exported), which a drag selects (see Selectable).
@@ -492,7 +279,9 @@ function Status({ busy, message, note, inert }) {
                             lines={[
                                 {
                                     text: said,
-                                    color: message.error ? theme.status.danger : theme.status.warning,
+                                    color: message.error
+                                        ? theme.status.danger
+                                        : theme.status.warning,
                                 },
                             ]}
                         />
@@ -553,41 +342,6 @@ function Exported({ exported, inert }) {
             )}
         </Box>
     )
-}
-
-// The projects of the start screen, the recent ones (see lib/projects.js), and the one open, with
-// their keys, the one open first: each by the id of its uno.config.json, once, with the folder it
-// was last seen in; and after them the keys of the other projects, by the id of their project. A key
-// is { project, title, paths }. A project neither recent nor with keys is not listed, so that each
-// one listed can be taken out: out of the recent ones, or with Remove.
-function projectRows(keys, dir) {
-    const rows = new Map()
-    for (const known of [{ path: dir }, ...recentProjects()]) {
-        const config = projectConfig(known.path)
-        if (!config) continue
-        const id = config.id ?? known.path
-        if (rows.has(id)) continue
-        rows.set(id, {
-            id: config.id,
-            name: config.title ?? basename(known.path),
-            path: known.path,
-            key: config.id && keys.find((key) => key.project === config.id),
-        })
-    }
-    for (const key of keys) {
-        if (!rows.has(key.project))
-            rows.set(key.project, {
-                id: key.project,
-                name: key.title ?? key.project,
-                path: key.paths[0],
-                key,
-            })
-    }
-    const open = projectConfig(dir)
-    const isOpen = (row) => row.path === dir || (open?.id && row.id === open.id)
-    return [...rows.values()]
-        .map((row) => ({ ...row, open: isOpen(row) }))
-        .sort((a, b) => b.open - a.open)
 }
 
 // The header of a project in its group: its name, in orange, and after it the folder it is in, in
@@ -715,20 +469,10 @@ function AndroidKeys({ dir, inert, onModal }) {
                     ARGS={IMPORT_ARGS}
                     title="Import keystore"
                     note={dialog.import.name}
-                    onSubmit={({ file, password }) =>
-                        act(
-                            `Importing the keystore of ${dialog.import.name}`,
-                            [
-                                '--action',
-                                'import',
-                                '--file',
-                                resolve(file),
-                                '--project',
-                                dialog.import.id,
-                            ],
-                            { env: password ? { UNO_KEYSTORE_PASSWORD: password } : {} },
-                        )
-                    }
+                    onSubmit={(answers) => {
+                        const { args, env } = importCredential(KEYSTORE, answers, dialog.import.id)
+                        run(`Importing the keystore of ${dialog.import.name}`, args, { env })
+                    }}
                     onCancel={() => setDialog(null)}
                 />
             )}
@@ -911,13 +655,10 @@ function Certificates({ inert, onModal, onApiKeys }) {
                 <QuestionsDialog
                     ARGS={CERTIFICATE_ARGS}
                     title="Import certificate"
-                    onSubmit={({ file, password }) =>
-                        act(
-                            'Importing the certificate',
-                            [...CERTIFICATE, '--action', 'import', '--file', resolve(file)],
-                            { env: password ? { UNO_CERTIFICATE_PASSWORD: password } : {} },
-                        )
-                    }
+                    onSubmit={(answers) => {
+                        const { args, env } = importCredential(CERTIFICATE, answers)
+                        act('Importing the certificate', args, { env })
+                    }}
                     onCancel={() => setDialog(null)}
                 />
             )}
@@ -939,10 +680,7 @@ function Certificates({ inert, onModal, onApiKeys }) {
             )}
             {dialog?.remove && (
                 <QuestionsDialog
-                    ARGS={confirmArgs(
-                        `Delete the certificate ${dialog.remove.name}?`,
-                        'Without a copy of its .p12 it no longer signs here, but you can create another one: the apps of the App Store are not affected. Revoking it in Apple stops the ad hoc builds it signed.',
-                    )}
+                    ARGS={removeCertificateArgs(dialog.remove)}
                     title="Remove certificate"
                     onSubmit={({ remove }) =>
                         remove === 'delete'
@@ -961,9 +699,6 @@ function Certificates({ inert, onModal, onApiKeys }) {
         </Box>
     )
 }
-
-// Where App Store Connect lists the team keys, of the team chosen there: it has no page for one.
-const TEAM_KEYS_PAGE = 'https://appstoreconnect.apple.com/access/integrations/api'
 
 // The team keys of App Store Connect, one for each team, like the certificates (see Certificates),
 // in a table (see Table): each by its key id, a link to the team keys in App Store Connect (see
@@ -1107,17 +842,7 @@ function ApiKeys({ inert, onModal }) {
                     onSubmit={(args) =>
                         act(
                             `Checking the key ${args['key-id']} with App Store Connect`,
-                            [
-                                ...API_KEY,
-                                '--action',
-                                'import',
-                                '--file',
-                                resolve(args.file),
-                                '--key-id',
-                                args['key-id'],
-                                '--issuer-id',
-                                args['issuer-id'],
-                            ],
+                            importCredential(API_KEY, args).args,
                             {
                                 // Apple did not take it: the key id taken from the name of the file,
                                 // or the issuer id, is not that of the key, so they are asked again.
@@ -1148,10 +873,7 @@ function ApiKeys({ inert, onModal }) {
             )}
             {dialog?.remove && (
                 <QuestionsDialog
-                    ARGS={confirmArgs(
-                        `Delete the key ${dialog.remove.keyId}?`,
-                        'Apple lets download a .p8 only once: without a copy, you will have to generate another key.',
-                    )}
+                    ARGS={removeApiKeyArgs(dialog.remove)}
                     title="Remove App Store Connect API key"
                     onSubmit={({ remove }) =>
                         remove === 'delete'
@@ -1170,10 +892,6 @@ function ApiKeys({ inert, onModal }) {
         </Box>
     )
 }
-
-// The page of the keys of the service account of a key in Google Cloud, by its unique id.
-const keysPage = ({ clientId, projectId }) =>
-    `https://console.cloud.google.com/iam-admin/serviceaccounts/details/${clientId}/keys?project=${projectId}`
 
 // The keys of the Google service accounts, one for each service account, like the keys of App Store
 // Connect (see ApiKeys), in a table (see Table): each by the email of its service account, the id of
@@ -1380,14 +1098,11 @@ function ServiceAccountKeys({ inert, onModal }) {
                 <QuestionsDialog
                     ARGS={SERVICE_ACCOUNT_KEY_ARGS}
                     title="Import Google service account key"
-                    onSubmit={({ file }) =>
-                        act('Checking the key with Google', [
-                            ...SERVICE_ACCOUNT_KEY,
-                            '--action',
-                            'import',
-                            '--file',
-                            resolve(file),
-                        ])
+                    onSubmit={(answers) =>
+                        act(
+                            'Checking the key with Google',
+                            importCredential(SERVICE_ACCOUNT_KEY, answers).args,
+                        )
                     }
                     onCancel={() => setDialog(null)}
                 />
@@ -1410,10 +1125,7 @@ function ServiceAccountKeys({ inert, onModal }) {
             )}
             {dialog?.remove && (
                 <QuestionsDialog
-                    ARGS={confirmArgs(
-                        `Delete the key of ${dialog.remove.email}?`,
-                        'Google Cloud lets download a key only once: without a copy, you will have to create another key for the service account.',
-                    )}
+                    ARGS={removeServiceKeyArgs(dialog.remove)}
                     title="Remove Google service account key"
                     onSubmit={({ remove }) =>
                         remove === 'delete'
@@ -1432,24 +1144,6 @@ function ServiceAccountKeys({ inert, onModal }) {
         </Box>
     )
 }
-
-// The certificates by the team of Apple they belong to, in the order they come, as { id, name,
-// certificates }. The name is that of the team, which a distribution certificate has after its kind,
-// like Apple Distribution: Acme Games S.L. (ZX81CPC64A); a development one has that of a person.
-function certificateTeams(certificates) {
-    const teams = new Map()
-    for (const certificate of certificates) {
-        const id = certificate.team ?? certificate.sha1
-        if (!teams.has(id)) teams.set(id, { id, name: undefined, certificates: [] })
-        const team = teams.get(id)
-        team.certificates.push(certificate)
-        if (!team.name && certificate.kind === 'distribution')
-            team.name = certificate.name.match(/:\s*(.*?)\s*\([^)]*\)\s*$/)?.[1]
-    }
-    return [...teams.values()]
-}
-
-const CERTIFICATE_KINDS = { development: 'Development', distribution: 'Distribution' }
 
 // The cell of the id of a certificate in Apple, { id, status, imported }: a link to its page in
 // developer.apple.com, which a click opens, and a drag copies, like any cell, with No .p12 after it,
@@ -1544,19 +1238,7 @@ function IosProfiles({ dir, inert, onModal, onCertificates }) {
         })
     }
     const quiet = inert || busy !== null || dialog !== null
-    // The profiles by project, as projectRows takes them.
-    const projects = new Map()
-    for (const profile of data?.profiles ?? []) {
-        if (!projects.has(profile.project))
-            projects.set(profile.project, {
-                project: profile.project,
-                title: profile.title,
-                paths: profile.paths,
-                profiles: [],
-            })
-        projects.get(profile.project).profiles.push(profile)
-    }
-    const rows = data ? projectRows([...projects.values()], dir) : []
+    const rows = data ? profileProjects(data.profiles, dir) : []
     return (
         <Box flexGrow={1} flexBasis={0} flexDirection="column" gap={1} overflow="hidden">
             {data === null && !message?.error ? (
@@ -1681,25 +1363,18 @@ function IosProfiles({ dir, inert, onModal, onCertificates }) {
                     ARGS={importProfileArgs(dialog.import.path)}
                     title="Import provisioning profile"
                     note={dialog.import.name}
-                    onSubmit={({ file }) =>
-                        act(`Importing the provisioning profile of ${dialog.import.name}`, [
-                            ...PROFILE,
-                            '--action',
-                            'import',
-                            '--file',
-                            resolve(file),
-                            '--project',
-                            dialog.import.id,
-                        ])
+                    onSubmit={(answers) =>
+                        act(
+                            `Importing the provisioning profile of ${dialog.import.name}`,
+                            importCredential(PROFILE, answers, dialog.import.id).args,
+                        )
                     }
                     onCancel={() => setDialog(null)}
                 />
             )}
             {dialog?.remove && (
                 <QuestionsDialog
-                    ARGS={confirmArgs(
-                        `Delete the ${DISTRIBUTION_LABELS[dialog.remove.profile.distribution]} profile of ${dialog.remove.row.name}?`,
-                    )}
+                    ARGS={removeProfileArgs(dialog.remove.profile, dialog.remove.row)}
                     title="Remove provisioning profile"
                     note={dialog.remove.row.name}
                     onSubmit={({ remove }) =>

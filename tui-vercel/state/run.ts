@@ -90,7 +90,9 @@ export function createRunDialog(project: Project, launch: (spec: RunSpec) => voi
         discovery = controller
         notice = 'Looking for devices…'
         try {
-            const { devices } = await project.execute(['devices'], controller.signal)
+            const {
+                data: { devices },
+            } = await project.execute<{ devices?: Device[] }>(['devices'], controller.signal)
             if (controller.signal.aborted) return
             const count = devices?.length ?? 0
             notice = count + (count === 1 ? ' mobile target found' : ' mobile targets found')
@@ -146,7 +148,10 @@ export function createRunDialog(project: Project, launch: (spec: RunSpec) => voi
         step.controller = new AbortController()
         const { signal } = step.controller
         try {
-            const result = await project.execute(['devices', '--platform', platform], signal)
+            const { data: result } = await project.execute<{ devices?: Device[] }>(
+                ['devices', '--platform', platform],
+                signal,
+            )
             if (signal.aborted) return
             const found = (result.devices ?? []).filter((device) => device.platform === platform)
             // Use the same labels, boot state, OS versions and compatibility
