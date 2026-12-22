@@ -281,6 +281,19 @@ test('question borders stay muted and only the active option uses primary text',
     }
 })
 
+test('hover highlights a question option without answering or blocking arrow keys', (t) => {
+    const { app, click } = fixture(t)
+    click('+ Run')
+    const { x, y } = app.find('Android')!
+    app.input('\x1b[<35;' + (x + 12) + ';' + (y + 1) + 'M')
+    assert.ok(app.find('› Android'))
+    assert.equal(app.cell(x, y).fg, theme.text.primary.toLowerCase())
+    assert.equal(app.cell(x, y).bg, palette.brand[950].toLowerCase())
+    assert.equal(app.find('› Web'), null)
+    app.press('up')
+    assert.ok(app.find('› Web'))
+})
+
 test('tab focus is underlined, hover changes color, releasing outside cancels a press', (t) => {
     const { app } = fixture(t)
     assert.equal(app.cell(4, 6).underline, false)

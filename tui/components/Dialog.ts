@@ -5,6 +5,7 @@ import {
     center,
     clusterAt,
     clusterEnd,
+    definePrimitive,
     inset,
     split,
     text,
@@ -13,7 +14,9 @@ import {
     type Color,
     type Frame,
     type Key,
+    type PrimitiveContext,
     type Rect,
+    type RootProps,
 } from 'tui'
 import { palette, theme } from '../lib/theme.js'
 import { style } from '../theme.ts'
@@ -21,6 +24,27 @@ import { button } from './Button.ts'
 import { label, row } from './Layout.ts'
 
 type Hint = [key: string, action: string]
+
+// Only pointer movement changes the highlight. A stationary mouse must not
+// override subsequent arrow keys or wheel navigation.
+interface HoverProps extends RootProps {
+    highlight: (row: number) => void
+}
+const OptionHover = definePrimitive({
+    name: 'option-hover',
+    state: (_: PrimitiveContext<HoverProps>) => ({}),
+    api: () => ({}),
+    slots: (slot, Root) => ({
+        Root,
+        Body: slot('body', {
+            mouse({ mouse }, { props, rect }) {
+                if (mouse?.action !== 'move') return false
+                props.highlight(mouse.y - rect.y)
+                return true
+            },
+        }),
+    }),
+})
 
 export function dialog(
     frame: Frame,
@@ -273,6 +297,17 @@ export function question(
                         glyphs: { check: '' },
                     },
                     (root) => {
+                        OptionHover.Root(
+                            frame,
+                            {
+                                id: id + '-hover',
+                                highlight(row) {
+                                    const item = items[root.state.offset + row]
+                                    if (item) root.api.highlight(item.value)
+                                },
+                            },
+                            (hover) => OptionHover.Body(hover, field),
+                        )
                         Listbox.Content(root, field)
                         const index = items.findIndex((item) => item.value === root.api.current())
                         const y = index - root.state.offset

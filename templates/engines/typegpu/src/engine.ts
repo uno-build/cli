@@ -251,16 +251,13 @@ async function createWorld() {
     screen.fit()
 
     const scene = passes
-        .create(
-            root,
-            screen,
-            { color: passes.color, depth: passes.depth },
-            {
-                clear: hexRgba('#252533'),
-                resolve: { color: surface },
-            },
-        )
-        .pipe(camera.inject())
+        .create(root, {
+            color: screen.color,
+            depth: screen.depth,
+            resolve: surface,
+            clearColor: hexRgba('#252533'),
+            camera,
+        })
         .beneath(light.inject())
 
     const grid = scene.add(createGridDrawing())
