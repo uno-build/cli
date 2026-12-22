@@ -6,6 +6,7 @@ import { copyToClipboard } from './lib/clipboard.js'
 import { createView } from './app.ts'
 import { createUpdate } from './components/UpdateBanner.ts'
 import { demoProject, openProject } from './state/project.ts'
+import { terminalColors } from './theme.ts'
 
 const arg = process.argv[2]
 const demo = arg === '--demo'
@@ -81,6 +82,10 @@ function quit() {
 process.on('exit', () => project.kill())
 const app = runApp({
     ...view.options,
+    colors: terminalColors(
+        process.env,
+        process.platform === 'win32' ? process.stderr.getColorDepth() : undefined,
+    ),
     view: (frame) => view.options.view(frame),
     keys: (key, frame) => view.options.keys!(key, frame),
     output: process.stderr,

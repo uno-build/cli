@@ -19,6 +19,18 @@ import { session } from './lib/session.js'
 import { ARGS as RUN_ARGS } from '../commands/run/args.mjs'
 import { setImmediate } from 'node:timers/promises'
 import { demoProject, openProject, type LogLine } from './state/project.ts'
+import { terminalColors } from './theme.ts'
+
+test('Windows console depth supplements TERM and COLORTERM without overriding NO_COLOR', () => {
+    assert.equal(terminalColors({}, 24), 'truecolor')
+    assert.equal(terminalColors({ TERM: 'xterm-256color' }, 24), 'truecolor')
+    assert.equal(terminalColors({}, 8), '256')
+    assert.equal(terminalColors({}, 4), '16')
+    assert.equal(terminalColors({ NO_COLOR: '1' }, 24), 'none')
+    assert.equal(terminalColors({ COLORTERM: 'truecolor' }), 'truecolor')
+    assert.equal(terminalColors({ TERM: 'xterm-256color' }), '256')
+    assert.equal(terminalColors({}), '16')
+})
 
 function setup(t: TestContext) {
     const copies: string[] = []
