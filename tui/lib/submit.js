@@ -115,7 +115,7 @@ function blockedBy(build, { uploaded, versionCodes }) {
     const data = resultOf(build)
     if (build.store === 'android') {
         return versionCodes?.some((code) => String(code) === String(data?.buildNumber))
-            ? 'raise build in uno.config.json'
+            ? 'raise build'
             : undefined
     }
     if (build.store !== 'ios' || !uploaded || !data?.version) return undefined
@@ -125,7 +125,7 @@ function blockedBy(build, { uploaded, versionCodes }) {
             [...APPROVED, ...RELEASED].includes(one.appStore.state) &&
             atLeast(one.appStore.version, data.version),
     )
-    if (closed) return 'raise "version" and "build" in uno.config.json'
+    if (closed) return 'raise "version" and "build"'
     if (
         uploaded.some(
             (one) =>
@@ -133,7 +133,7 @@ function blockedBy(build, { uploaded, versionCodes }) {
                 String(one.buildNumber) === String(data.buildNumber),
         )
     )
-        return 'raise "build" in uno.config.json'
+        return 'raise "build"'
     return undefined
 }
 
@@ -204,8 +204,8 @@ export function pendingRow(build, context) {
             case 'blocked':
                 return {
                     mark: { symbol: '•', color: theme.highlight },
-                    status: `Can't submit: ${state.reason}`,
-                    reason: state.reason,
+                    status: `Can't submit: ${state.reason} in uno.config.json`,
+                    compactStatus: `Can't submit: ${state.reason}`,
                     color: theme.highlight,
                     second: shownFile,
                 }
@@ -220,7 +220,7 @@ export function pendingRow(build, context) {
     })()
     return {
         mark: shown.mark,
-        reason: shown.reason,
+        compactStatus: shown.compactStatus,
         cells: {
             status: shown.status,
             version: data?.version ?? '—',

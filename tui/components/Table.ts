@@ -20,6 +20,7 @@ export interface RecordRow {
     status?: string
     mark?: { symbol: string; color: string }
     statusColor?: string
+    compactStatus?: string
     detailColor?: string
     path?: string
     size?: string
@@ -46,7 +47,7 @@ export function createTable() {
             ? ['STATUS', 'VERSION', 'BUILD', '']
             : ['STATUS', 'PLATFORM', 'TYPE', 'CREATED', 'VERSION', 'BUILD']
         const widths = submit
-            ? [15, 14, 9, 14]
+            ? [15, 12, 9, 12]
             : headers.map((title, i) =>
                   i === 0
                       ? 15
@@ -70,12 +71,17 @@ export function createTable() {
             status = theme.text.secondary,
             versionUrl?: string,
             current = false,
+            compactStatus?: string,
         ) {
             for (let i = 0; i < xs.length; i++) {
                 const link = i === 1 ? versionUrl : undefined
                 const right = headers[i] === 'BUILD'
                 const x = right ? xs[i] + Math.max(0, widths[i] - 2 - widthOf(cells[i])) : xs[i]
-                const end = i === 0 ? xs[1] - 2 : xs[i] + widths[i] - 2
+                let end = i === 0 ? xs[1] - 2 : xs[i] + widths[i] - 2
+                // If the short status still won't fit, use the whole first line.
+                const short = i === 0 ? compactStatus : undefined
+                const span = !!short && widthOf(short) > end - x
+                if (span) end = rect.columns - 1
                 const fg =
                     cells === headers
                         ? theme.text.tertiary
@@ -91,10 +97,11 @@ export function createTable() {
                     fg,
                     bg,
                     cells !== headers && i === 1,
-                    cells[i],
+                    short && widthOf(cells[i]) > end - x ? short : cells[i],
                     link,
                     !!link && current,
                 )
+                if (span) break
             }
         }
         const id = submit ? 'submit-table' : 'build-table'
@@ -163,6 +170,7 @@ export function createTable() {
                         record.statusColor ?? color,
                         record.versionUrl,
                         i === selected,
+                        record.compactStatus,
                     )
                     if (record.primary) {
                         const { label, press, variant, disabled } = record.primary

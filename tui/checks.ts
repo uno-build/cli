@@ -1358,8 +1358,17 @@ test('Submit excludes missing files and blocks closed iOS versions and duplicate
             },
         ],
     })
-    assert.ok(app.find('raise "version" and "build"'))
-    assert.ok(app.find('raise "build"'))
+    for (const width of [60, 80, 105]) {
+        app.resize(width, 35)
+        const closed = app.find(`Can't submit: raise "version" and "build"`)!
+        const duplicate = app.find(`Can't submit: raise "build"`)!
+        assert.ok(app.screen()[closed.y + 1].includes(join('old', 'game.ipa')))
+        assert.ok(app.screen()[duplicate.y + 1].includes(join('same', 'game.ipa')))
+        if (width === 105) {
+            assert.ok(app.screen()[closed.y].includes('uno.config.json'))
+            assert.ok(app.screen()[closed.y].includes('1.9'))
+        }
+    }
     assert.ok(app.find('Released'))
     assert.ok(app.find('Processing'))
     assert.ok(app.find('Invalid'))
@@ -1405,7 +1414,13 @@ test('Google Play compares version codes across versions, shows tracks and submi
             },
         ],
     })
-    assert.ok(app.find('raise build in uno.config.json'))
+    const blocked = app.find("Can't submit: raise build in uno.config.json")!
+    const file = app.find(join('taken', 'game.aab'))!
+    assert.equal(file.y, blocked.y + 1)
+    if (canReveal()) {
+        assert.equal(app.cell(file.x, file.y).fg, palette.blue.toLowerCase())
+        assert.ok(app.cell(file.x, file.y).underline)
+    }
     assert.ok(app.find('In testing'))
     assert.ok(app.find('Internal testing'))
     assert.ok(app.find('Production · 25% of users'))

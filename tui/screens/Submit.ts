@@ -34,23 +34,15 @@ function record(
     value: ReturnType<typeof pendingRow | typeof uploadedRow | typeof releaseRow>,
 ): RecordRow {
     const { cells, second, mark, colors } = value
-    const reason = 'reason' in value && value.reason
     const row: RecordRow = {
         key,
         mark,
-        cells: [
-            reason ? "Can't submit" : cells.status,
-            String(cells.version),
-            String(cells.build),
-            '',
-        ],
+        cells: [cells.status, String(cells.version), String(cells.build), ''],
         statusColor: colors.status,
+        compactStatus: 'compactStatus' in value ? value.compactStatus : undefined,
         detail: '',
     }
-    if (reason) {
-        row.detail = reason
-        row.detailColor = theme.highlight
-    } else if ('file' in second) {
+    if ('file' in second) {
         row.path = second.path
         row.size = second.size ?? undefined
     } else {
