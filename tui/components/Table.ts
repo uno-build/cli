@@ -22,8 +22,9 @@ export interface RecordRow {
     statusColor?: string
     detailColor?: string
     path?: string
+    size?: string
     reveal?: () => void
-    version?: () => void
+    versionUrl?: string
     primary?: TableAction
     actions?: TableAction[]
 }
@@ -67,11 +68,11 @@ export function createTable() {
             cells: string[],
             bg: string,
             status = theme.text.secondary,
-            version?: () => void,
+            versionUrl?: string,
             current = false,
         ) {
             for (let i = 0; i < xs.length; i++) {
-                const link = i === 1 ? version : undefined
+                const link = i === 1 ? versionUrl : undefined
                 const right = headers[i] === 'BUILD'
                 const x = right ? xs[i] + Math.max(0, widths[i] - 2 - widthOf(cells[i])) : xs[i]
                 const end = i === 0 ? xs[1] - 2 : xs[i] + widths[i] - 2
@@ -87,7 +88,7 @@ export function createTable() {
                     frame,
                     row(rect, 0, x, end - x),
                     cells[i],
-                    link ? theme.brand.text : fg,
+                    fg,
                     bg,
                     cells !== headers && i === 1,
                     cells[i],
@@ -160,7 +161,7 @@ export function createTable() {
                         record.cells,
                         bg,
                         record.statusColor ?? color,
-                        record.version,
+                        record.versionUrl,
                         i === selected,
                     )
                     if (record.primary) {
@@ -184,13 +185,11 @@ export function createTable() {
                     )
                     let x = rect.columns - 1 - widths.reduce((sum, w) => sum + w + 1, 0)
                     const detail = row(rect, 1, 3, x - 4)
-                    const fg = record.reveal
-                        ? theme.brand.text
-                        : failed
-                          ? theme.status.danger
-                          : busy
-                            ? theme.text.secondary
-                            : theme.text.tertiary
+                    const fg = failed
+                        ? theme.status.danger
+                        : busy
+                          ? theme.text.secondary
+                          : theme.text.tertiary
                     selection.cell(
                         frame,
                         detail,
@@ -198,10 +197,18 @@ export function createTable() {
                         record.detailColor ?? fg,
                         bg,
                         false,
-                        record.detail,
-                        record.reveal,
+                        record.path ?? record.detail,
+                        record.reveal ? { reveal: record.reveal } : undefined,
                         !!record.reveal && i === selected,
                     )
+                    if (record.path && record.size)
+                        label(
+                            frame,
+                            row(detail, 0, widthOf(record.path)),
+                            ' · ' + record.size,
+                            theme.text.tertiary,
+                            bg,
+                        )
                     actions.forEach((action, index) => {
                         button(
                             frame,

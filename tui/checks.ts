@@ -13,6 +13,7 @@ import { createLog } from './components/LogView.ts'
 import { createSelection } from './components/Selectable.ts'
 import { createWelcome } from './screens/Welcome.ts'
 import { palette, theme } from './lib/theme.js'
+import { canReveal } from './lib/reveal.js'
 import { createView } from './app.ts'
 import { Command } from './lib/runner.js'
 import { session } from './lib/session.js'
@@ -424,7 +425,13 @@ test('local build history, rectangular cell copying and credential navigation', 
     )
     writeFileSync(join(folder, 'dist.aab'), '')
     click('Build')
-    assert.ok(app.find('dist.aab'))
+    const file = app.find('dist.aab')!
+    assert.ok(file)
+    if (canReveal()) {
+        assert.equal(app.cell(file.x, file.y).fg, palette.blue.toLowerCase())
+        assert.ok(app.cell(file.x, file.y).underline)
+        assert.equal(app.cell(file.x + 'dist.aab'.length + 1, file.y).underline, false)
+    }
     const { x, y } = app.find('VERSION')!
     const to = app.find('12')!
     app.input('\x1b[<0;' + (x + 1) + ';' + (y + 1) + 'M')
@@ -1263,6 +1270,11 @@ test('Submit waits for App Store Connect, uploads the selected IPA, follows proc
     assert.equal(calls.length, 1)
     await complete(apple)
     assert.ok(app.find('Ready'))
+    if (canReveal()) {
+        const path = app.find('game.ipa')!
+        assert.equal(app.cell(path.x, path.y).fg, palette.blue.toLowerCase())
+        assert.ok(app.cell(path.x, path.y).underline)
+    }
     action('Submit')
     assert.deepEqual(calls[1].args, [
         'submit',
@@ -1308,6 +1320,11 @@ test('Submit waits for App Store Connect, uploads the selected IPA, follows proc
         ],
     })
     assert.ok(app.find('In TestFlight'))
+    const version = app.find('1.0')!
+    const link = app.cell(version.x, version.y)
+    assert.equal(link.link, 'https://appstoreconnect.apple.com/apps/123/testflight/ios/1')
+    assert.equal(link.fg, palette.blue.toLowerCase())
+    assert.ok(link.underline)
     assert.equal(app.find('game.ipa'), null)
     click('Build')
     click('Submit')
@@ -1736,8 +1753,14 @@ test('Android keystore create, export, cancel by default, explicit removal and r
     app.press('enter')
     assert.deepEqual(calls[2].args, [...base, 'export', '--id', key.id, '--dir', out])
     await complete({ file: join(out, 'release.jks'), passwordFile: join(out, 'release.password') })
-    assert.ok(app.find('release.jks'))
-    assert.ok(app.find('release.password'))
+    for (const name of ['release.jks', 'release.password']) {
+        const path = app.find(name)
+        assert.ok(path)
+        if (canReveal()) {
+            assert.equal(app.cell(path.x, path.y).fg, palette.blue.toLowerCase())
+            assert.ok(app.cell(path.x, path.y).underline)
+        }
+    }
     click('Remove')
     assert.ok(app.find('› Cancel'))
     app.press('enter')

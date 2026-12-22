@@ -123,9 +123,8 @@ export function createBuilds(
                 })
         }
         if (file && build.status === 'exited') {
-            const size = sizeOf(data, file)
             row.path = shownPath(dir, file)
-            row.detail = row.path + (size ? ' · ' + size : '')
+            row.size = sizeOf(data, file) ?? undefined
             if (canReveal()) row.reveal = () => reveal(file)
             const { platform, kinds } = installTarget(data)
             const id = build.id ?? historyId(build)

@@ -1,5 +1,4 @@
 import { inset, widthOf, type Frame, type Rect } from 'tui'
-import { openBrowser } from '../../lib/browser.js'
 import { storeKeyPlace } from '../lib/places.js'
 import {
     pendingActions,
@@ -53,7 +52,7 @@ function record(
         row.detailColor = theme.highlight
     } else if ('file' in second) {
         row.path = second.path
-        row.detail = second.path + (second.size ? ' · ' + second.size : '')
+        row.size = second.size ?? undefined
     } else {
         row.detail = second.text
         if ('color' in second) row.detailColor = second.color
@@ -112,8 +111,7 @@ export function createSubmit(
         })
         for (const build of store.data?.builds ?? []) {
             const row = record(build.id, uploadedRow(build))
-            const url = build.url
-            if (url) row.version = () => openBrowser(url)
+            row.versionUrl = build.url
             records.push(row)
         }
         for (const release of store.data?.releases ?? []) {

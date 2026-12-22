@@ -38,46 +38,48 @@ function checkProfile(file) {
     return file.endsWith('.mobileprovision') ? true : `Not a .mobileprovision file: ${file}`
 }
 
-// Looked up once: they are asked, checked and passed on.
+// Retry empty or incomplete results when the user returns from Xcode Settings.
 let teams
 function xcodeTeamList() {
-    teams ??= xcodeTeams()
-    if (teams.length === 0) {
-        fail(
-            'There is no Apple account in Xcode to sign the app for a device. Add one, a free one is enough, in Xcode → Settings → Accounts.',
-        )
-    }
-    return teams
+    const found = teams ?? xcodeTeams()
+    if (found.length && !found[0].lastSelected) teams = found
+    return found
 }
 
-// The teams of Xcode that sign the distribution given: a free team signs for development only.
-function teamsFor(distribution) {
-    const all = xcodeTeamList()
-    if (!distribution || distribution === 'app-development') return all
-    const paid = all.filter((team) => !team.free)
-    if (paid.length === 0) {
+// A missing membership record does not mean a free team. For App Store and
+// Ad hoc, let Xcode verify the remembered team's eligibility when signing.
+function teamsFor(all, distribution) {
+    const development = !distribution || distribution === 'app-development'
+    if (!all.length || (distribution === 'enterprise' && all[0].lastSelected)) {
+        fail(
+            'Uno could not verify the signing teams in Xcode. Check your Apple account in Xcode → Settings → Accounts, then try again.',
+        )
+    }
+    if (development) return all
+    const eligible = all.filter((team) => team.free !== true)
+    if (eligible.length === 0) {
         fail(
             `Only a paid team signs a build for ${distribution}, and Xcode has free ones only. Add the account of one in Xcode → Settings → Accounts.`,
         )
     }
-    return paid
+    return eligible
 }
 
 // The team of Xcode that signs a device build, for when signs(args) holds. Xcode signs with the
 // account of the team: it creates the certificate and the profile, and registers the device of
 // uno run, when they are missing. A paid team for a distribution that is not development.
-export function teamArg(signs) {
+export function teamArg(signs, list = xcodeTeamList) {
     return {
         badge: 'team',
         description: 'Which team should sign it?',
         options: (args = {}) =>
-            teamsFor(args.distribution).map((team) => ({
+            teamsFor(list(), args.distribution).map((team) => ({
                 value: team.id,
-                label: team.name,
+                label: team.name ?? 'Last selected Xcode team',
                 hint: `(${team.id}${team.free ? ', free' : ''})`,
-                aliases: [team.name],
+                aliases: team.name ? [team.name] : [],
             })),
-        default: (args = {}) => teamsFor(args.distribution)[0].id,
+        default: (args = {}) => teamsFor(list(), args.distribution)[0].id,
         when: signs,
     }
 }

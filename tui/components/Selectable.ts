@@ -42,12 +42,18 @@ export function createSelection(copy: (text: string) => void) {
         bg = theme.bg.page,
         bold = false,
         display = value,
-        action?: (() => void) | string,
+        action?: (() => void) | string | { reveal: () => void },
         focusable = false,
     ) {
         if (!rect.rows || !rect.columns || !display) return
         const url = typeof action === 'string' ? action : undefined
-        const activate = typeof action === 'string' ? () => openBrowser(action) : action
+        const external = typeof action === 'string' || typeof action === 'object'
+        const activate =
+            typeof action === 'string'
+                ? () => openBrowser(action)
+                : typeof action === 'object'
+                  ? action.reveal
+                  : action
         const shown = truncate(display, rect.columns)
         const area = { ...rect, columns: widthOf(shown) }
         const marked = picked.some(
@@ -98,7 +104,7 @@ export function createSelection(copy: (text: string) => void) {
                 },
             },
             ({ focused, hover }) => {
-                const color = url
+                const color = external
                     ? hover
                         ? palette.mist
                         : palette.blue
@@ -113,7 +119,7 @@ export function createSelection(copy: (text: string) => void) {
                     area.x,
                     area.y,
                     shown,
-                    { ...ink, underline: focused || !!url, link: url },
+                    { ...ink, underline: focused || external, link: url },
                     area,
                 )
             },

@@ -459,7 +459,7 @@ export function createAccount(project: Project, nav: Navigation, selection: Sele
                     theme.bg.page,
                     false,
                     password ? basename(path) : pathLabel(path, rest.columns),
-                    canReveal() ? () => reveal(path) : undefined,
+                    canReveal() ? { reveal: () => reveal(path) } : undefined,
                     canReveal(),
                 )
             }
