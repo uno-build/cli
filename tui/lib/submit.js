@@ -1,3 +1,4 @@
+import { symbols } from './symbols.js'
 // The commands, eligibility checks and table content shared by both interfaces.
 import { existsSync } from 'node:fs'
 import { relative } from 'node:path'
@@ -171,21 +172,21 @@ export function pendingRow(build, context) {
     const shown = (() => {
         switch (state.name) {
             case 'building':
-                return spinning('Building…', build.command.step)
+                return spinning(`Building${symbols.pending}`, build.command.step)
             case 'uploading':
-                return spinning('Uploading…', command?.step)
+                return spinning(`Uploading${symbols.pending}`, command?.step)
             case 'processing':
                 return spinning(
-                    'Processing…',
+                    `Processing${symbols.pending}`,
                     'Apple is processing it, which takes up to half an hour',
                 )
             case 'cancelling':
-                return spinning('Cancelling…', command?.step)
+                return spinning(`Cancelling${symbols.pending}`, command?.step)
             case 'checking':
-                return { ...spinning('Checking…'), color: theme.text.secondary, second: shownFile }
+                return { ...spinning(`Checking${symbols.pending}`), color: theme.text.secondary, second: shownFile }
             case 'failed':
                 return {
-                    mark: { symbol: '✖', color: theme.status.danger },
+                    mark: { symbol: symbols.failure, color: theme.status.danger },
                     status: 'Failed',
                     color: theme.status.danger,
                     second: {
@@ -196,14 +197,14 @@ export function pendingRow(build, context) {
                 }
             case 'cancelled':
                 return {
-                    mark: { symbol: '•', color: theme.text.disabled },
+                    mark: { symbol: symbols.dot, color: theme.text.disabled },
                     status: 'Cancelled',
                     color: theme.text.tertiary,
                     second: shownFile,
                 }
             case 'blocked':
                 return {
-                    mark: { symbol: '•', color: theme.highlight },
+                    mark: { symbol: symbols.dot, color: theme.highlight },
                     status: `Can't submit: ${state.reason} in uno.config.json`,
                     compactStatus: `Can't submit: ${state.reason}`,
                     color: theme.highlight,
@@ -211,7 +212,7 @@ export function pendingRow(build, context) {
                 }
             default:
                 return {
-                    mark: { symbol: '•', color: theme.brand.text },
+                    mark: { symbol: symbols.dot, color: theme.brand.text },
                     status: 'Ready',
                     color: theme.text.primary,
                     second: shownFile,
@@ -297,10 +298,10 @@ const APPROVED = [
 const RELEASED = ['READY_FOR_DISTRIBUTION', 'READY_FOR_SALE']
 const REJECTED = ['REJECTED', 'METADATA_REJECTED', 'INVALID_BINARY']
 function uploadedState(build) {
-    const dot = (color) => ({ symbol: '•', color })
-    const done = { symbol: '✔', color: theme.status.success }
+    const dot = (color) => ({ symbol: symbols.dot, color })
+    const done = { symbol: symbols.success, color: theme.status.success }
     const store = build.appStore?.state
-    const failed = { symbol: '✖', color: theme.status.danger }
+    const failed = { symbol: symbols.failure, color: theme.status.danger }
     if (build.processing === 'PROCESSING')
         return { mark: dot(theme.highlight), status: 'Processing' }
     if (build.processing === 'FAILED' || build.processing === 'INVALID')
@@ -364,8 +365,8 @@ const TRACKS = {
 // to everyone of its track, in production or in testing, rolling out to some of them, halted, or a
 // draft, which nobody gets until it is sent from the Play Console.
 function releaseState(release) {
-    const dot = (color) => ({ symbol: '•', color })
-    const done = { symbol: '✔', color: theme.status.success }
+    const dot = (color) => ({ symbol: symbols.dot, color })
+    const done = { symbol: symbols.success, color: theme.status.success }
     switch (release.status) {
         case 'completed':
             return {

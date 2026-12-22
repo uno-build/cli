@@ -1,3 +1,4 @@
+import { symbols } from '../lib/symbols.js'
 import {
     Dialog,
     Input,
@@ -350,7 +351,7 @@ export function question(
                                 frame,
                                 row(field, 0, field.columns - 11),
                                 id + '-browse',
-                                'Browse…',
+                                `Browse${symbols.pending}`,
                                 opts.browse,
                                 'secondary',
                             )
@@ -374,7 +375,7 @@ export function question(
                                     field.columns,
                                     Array.from(value).length - start,
                                 )
-                                label(frame, field, '•'.repeat(count), theme.text.primary, bg)
+                                label(frame, field, symbols.dot.repeat(count), theme.text.primary, bg)
                                 if (part.focused)
                                     frame.cursor = { x: field.x + cursor - start, y: field.y }
                             })

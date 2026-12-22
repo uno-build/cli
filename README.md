@@ -20,6 +20,8 @@ Run `uno` with no command to open its interactive TUI in the current folder:
 uno
 ```
 
+On Windows, Uno uses ASCII for the menu, status marks and spinner unless it detects Windows Terminal, VS Code or an xterm-compatible terminal. Other platforms default to Unicode. If symbols are missing, run `set UNO_ASCII=1` in Command Prompt before starting Uno. Use `set UNO_ASCII=0` to force Unicode or `set UNO_ASCII=` to restore automatic detection.
+
 The TUI checks npm for a newer CLI version when it opens. Select **Update** to update the global npm installation and reopen the current project, or **×** to dismiss the notice for this session. Update is available once all running commands have finished.
 
 Run `uno --help` to list the commands and use the CLI directly, without the TUI.

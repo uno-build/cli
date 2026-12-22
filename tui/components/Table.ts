@@ -1,3 +1,4 @@
+import { symbols } from '../lib/symbols.js'
 import { widthOf, type Frame, type Rect } from 'tui'
 import { theme } from '../lib/theme.js'
 import { label, row, rule } from './Layout.ts'
@@ -155,10 +156,10 @@ export function createTable() {
                             : busy
                               ? spinner(frame.time)
                               : failed
-                                ? '✖'
+                                ? symbols.failure
                                 : cancelled
-                                  ? '•'
-                                  : '✔',
+                                  ? symbols.dot
+                                  : symbols.success,
                         record.mark?.color ??
                             (busy || cancelled || failed ? color : theme.status.success),
                         bg,

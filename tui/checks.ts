@@ -1,3 +1,4 @@
+import { symbols } from './lib/symbols.js'
 import { testHome } from './testHome.ts'
 import { ARGS as BUILD_ARGS } from '../commands/build/args.mjs'
 import { CREDENTIALS_FILE, TYPES } from '../lib/credentials.js'
@@ -67,7 +68,7 @@ function setup(t: TestContext) {
 test('mouse and keyboard select targets, trap focus in the dialog and stop each run independently', (t) => {
     const { app, project, click } = setup(t)
     app.press('down')
-    const ios = app.screen().findIndex((s) => s.trimStart().startsWith('• iOS'))
+    const ios = app.screen().findIndex((s) => s.trimStart().startsWith(`${symbols.dot} iOS`))
     app.click(app.screen()[ios].indexOf('Run'), ios)
     assert.ok(app.find('Simulate output for iPhone 16?'))
     click('Build')
@@ -211,7 +212,7 @@ test('project layout matches Ink, including tabs, empty Run and command bar', (t
     const { app, click } = fixture(t)
     assert.deepEqual(app.find('Orbital'), { x: 3, y: 1 })
     assert.equal(app.cell(3, 1).fg, theme.highlight.toLowerCase())
-    assert.equal(app.screen()[3].trim(), 'Run  •  Build  •  Submit')
+    assert.equal(app.screen()[3].trim(), `Run  ${symbols.dot}  Build  ${symbols.dot}  Submit`)
     assert.deepEqual(app.find('+ Run'), { x: 4, y: 6 })
     assert.deepEqual(app.find('Nothing is running'), { x: 50, y: 13 })
     assert.deepEqual(app.find('No commands run yet'), { x: 3, y: 22 })
@@ -232,7 +233,7 @@ test('project layout matches Ink, including tabs, empty Run and command bar', (t
     assert.ok(app.find('Nothing to submit yet'))
     click('Play Store')
     assert.ok(app.find('an AAB release'))
-    click('☰')
+    click(symbols.menu + ' uno')
     assert.ok(app.find('Certificates (.p12)'))
     click('Android')
     assert.ok(app.find('Keystores'))
@@ -321,7 +322,7 @@ test('compact views leave room for their actions at the minimum terminal size', 
     assert.ok(app.find('Nothing is built yet'))
     click('+ Build')
     app.press('escape')
-    click('☰')
+    click(symbols.menu + ' uno')
     assert.ok(app.find('+ Create'))
     assert.ok(app.find('+ Import'))
     assert.equal(app.find('DEVICES'), null)
@@ -548,7 +549,7 @@ test('update banner blocks installation while a command runs and can be dismisse
     app.frame.redraw()
     app.settle()
     assert.ok(app.find('Update manually'))
-    const dismiss = app.find('×')!
+    const dismiss = app.find(symbols.close)!
     app.click(dismiss.x, dismiss.y)
     assert.deepEqual(app.find('Demo'), { x: 3, y: 1 })
 })
@@ -948,7 +949,7 @@ test('Build streams steps, prevents a second build, merges the saved result and 
     const { app, click, calls, dir, build, complete, flush, project } = buildFixture(t)
     click('Web')
     assert.deepEqual(calls[0].args, ['build', '--platform', 'web', '--config', 'uno.config.json'])
-    assert.ok(app.find('Building…'))
+    assert.ok(app.find(`Building${symbols.pending}`))
     click('+ Build')
     assert.equal(app.find('Which platform should we build?'), null)
     calls[0].ingest(
@@ -1014,7 +1015,7 @@ test('Android imports a dropped path and masks the password before chaining a si
     assert.ok(app.find('password of the keystore'))
     const password = ' s3cret! '
     app.type(password)
-    assert.ok(app.find('•••••••••'))
+    assert.ok(app.find(symbols.dot.repeat(9)))
     assert.equal(app.find('s3cret'), null)
     app.press('enter')
     assert.deepEqual(calls[0].args.slice(-3), ['import', '--file', join(dir, 'test upload.jks')])
@@ -1133,7 +1134,7 @@ test('iOS can create a certificate and profile before building with managed sign
     assert.equal(calls[2].args[0], 'build')
     assert.ok(calls[2].args.includes('managed'))
     assert.ok(!calls[2].args.includes('issuer'))
-    assert.ok(app.find('Building…'))
+    assert.ok(app.find(`Building${symbols.pending}`))
 })
 
 test('signing waits for the profile status, and the warning links to project credentials', async (t) => {
@@ -1188,7 +1189,7 @@ test('a failed delete keeps the row and can be retried', async (t) => {
     build('keep', { platform: 'web', dir: 'site' }, 'site')
     click('Build')
     click('Delete')
-    assert.ok(app.find('Deleting…'))
+    assert.ok(app.find(`Deleting${symbols.pending}`))
     await complete(undefined, 'Folder is locked')
     assert.ok(app.find('Folder is locked'))
     assert.ok(app.find('keep/site'))
@@ -1265,7 +1266,7 @@ test('Submit waits for App Store Connect, uploads the selected IPA, follows proc
         '--bundle-id',
         'com.studio.orbit',
     ])
-    assert.ok(app.find('Checking…'))
+    assert.ok(app.find(`Checking${symbols.pending}`))
     action('Submit')
     assert.equal(calls.length, 1)
     await complete(apple)
@@ -1287,12 +1288,12 @@ test('Submit waits for App Store Connect, uploads the selected IPA, follows proc
         '--wait',
     ])
     assert.equal(calls[1].cwd, dir)
-    assert.ok(app.find('Uploading…'))
+    assert.ok(app.find(`Uploading${symbols.pending}`))
     calls[1].ingest(
         JSON.stringify({ type: 'step', status: 'start', id: 1, title: 'Processing by Apple' }),
     )
     await flush()
-    assert.ok(app.find('Processing…'))
+    assert.ok(app.find(`Processing${symbols.pending}`))
     assert.ok(app.find('Apple is processing it'))
     action('Log')
     assert.ok(app.find('Processing by Apple'))
@@ -1306,7 +1307,7 @@ test('Submit waits for App Store Connect, uploads the selected IPA, follows proc
         state: 'VALID',
     })
     assert.deepEqual(calls[2].args, calls[0].args)
-    assert.equal(app.find('Uploading…'), null)
+    assert.equal(app.find(`Uploading${symbols.pending}`), null)
     await complete({
         ...apple,
         builds: [
@@ -1555,7 +1556,7 @@ test('Submit follows a build in progress and makes it eligible only after succes
     click('AAB')
     click('Submit')
     click('Play Store')
-    assert.ok(app.find('Building…'))
+    assert.ok(app.find(`Building${symbols.pending}`))
     assert.equal(app.find('Ready'), null)
     const aab = join(dir, 'game.aab')
     writeFileSync(aab, '')
@@ -1584,7 +1585,7 @@ test('Submit keeps successful files out of the queue during later uploads even i
     assert.ok(calls[1].args.includes(join('dist', 'builds', 'ios2', 'game.ipa')))
     assert.ok(calls[3].args.includes(join('dist', 'builds', 'ios1', 'game.ipa')))
     assert.equal(app.find('Ready'), null)
-    assert.ok(app.find('Uploading…'))
+    assert.ok(app.find(`Uploading${symbols.pending}`))
 })
 
 test('an upload protects its file in Build until the command ends', async (t) => {
@@ -1649,7 +1650,7 @@ const savedProvision = {
 test('empty credential sections match Ink and long guides scroll above Import', (t) => {
     const { app, click } = credentialFixture(t)
     app.resize(120, 34)
-    click('☰')
+    click(symbols.menu + ' uno')
     for (const platform of ['iOS', 'Android']) {
         click(platform)
         assert.deepEqual(app.find('Orbital'), { x: 3, y: 13 })
@@ -1696,7 +1697,7 @@ test('credentials group rows under one team and keep actions beside the selected
     ]
     const { app, click, complete } = credentialFixture(t, [teamKey, ...certs])
     app.resize(120, 34)
-    click('☰')
+    click(symbols.menu + ' uno')
     click('Certificates')
     await complete({ certificates: certs })
     assert.deepEqual(app.find('KIND'), { x: 3, y: 10 })
@@ -1720,7 +1721,7 @@ test('credentials group rows under one team and keep actions beside the selected
 
 test('credentials for a project without an id never offer to overwrite a key', (t) => {
     const { app, click } = fixture(t)
-    click('☰')
+    click(symbols.menu + ' uno')
     assert.ok(app.find('No id in its uno.config.json'))
     assert.equal(app.find('+ Create'), null)
     click('Android')
@@ -1729,7 +1730,7 @@ test('credentials for a project without an id never offer to overwrite a key', (
 
 test('missing credentials guide the user from profiles to certificates and team key import', (t) => {
     const { app, click, calls } = credentialFixture(t)
-    click('☰')
+    click(symbols.menu + ' uno')
     click('+ Create')
     assert.ok(app.find('To create a profile'))
     click('Certificates')
@@ -1744,7 +1745,7 @@ test('missing credentials guide the user from profiles to certificates and team 
 
 test('Android keystore create, export, cancel by default, explicit removal and refreshed list', async (t) => {
     const { dir, id, app, click, calls, complete } = credentialFixture(t)
-    click('☰')
+    click(symbols.menu + ' uno')
     click('Android')
     click('+ Create')
     click('+ Create')
@@ -1794,7 +1795,7 @@ test('credential passwords are masked and sent only through the per-command envi
     const { app, click, calls, complete, project, dir, id } = credentialFixture(t)
     const execute = t.mock.fn(project.execute!)
     project.execute = execute
-    click('☰')
+    click(symbols.menu + ' uno')
     for (const [index, [tab, file, variable]] of [
         ['Certificates', 'signing cert.p12', 'UNO_CERTIFICATE_PASSWORD'],
         ['Android', 'signing key.jks', 'UNO_KEYSTORE_PASSWORD'],
@@ -1806,7 +1807,7 @@ test('credential passwords are masked and sent only through the per-command envi
         app.press('enter')
         assert.ok(app.find('password'))
         app.type(' secret-value ')
-        assert.ok(app.find('••••'))
+        assert.ok(app.find(symbols.dot.repeat(4)))
         assert.equal(app.find('secret-value'), null)
         app.press('enter')
         const command = calls[index]
@@ -1828,7 +1829,7 @@ test('a rejected App Store Connect key preserves its file and asks for corrected
     const { app, dir, calls, click, flush, complete } = credentialFixture(t)
     const file = join(dir, 'AuthKey_TESTKEY123.p8')
     writeFileSync(file, 'placeholder')
-    click('☰')
+    click(symbols.menu + ' uno')
     click('App Store Connect API key')
     click('+ Import')
     app.type('AuthKey_TESTKEY123.p8')
@@ -1880,7 +1881,7 @@ test('certificates select an Apple team and display revocation and offline warni
         teamKey,
         { ...teamKey, id: 'key2', keyId: 'OTHER12345', issuerId: 'issuer2' },
     ])
-    click('☰')
+    click(symbols.menu + ' uno')
     click('Certificates')
     click('+ Create')
     click('Distribution')
@@ -1911,7 +1912,7 @@ test('profile creation limits distributions and registers a provisional id with 
         savedProvision,
     ])
     bundle('uno.build.demo')
-    click('☰')
+    click(symbols.menu + ' uno')
     assert.ok(app.find('App Store'))
     click('+ Create')
     assert.ok(app.find('› Ad hoc'))
@@ -1957,7 +1958,7 @@ test('profile creation limits distributions and registers a provisional id with 
 
 test('an unfinished Apple lookup cannot restore a profile after removal or change the next section', async (t) => {
     const { app, click, complete, calls } = credentialFixture(t, [savedProvision, teamKey])
-    click('☰')
+    click(symbols.menu + ' uno')
     assert.ok(app.find('App Store'))
     assert.deepEqual(calls[0].args.slice(4), ['profile', '--action', 'list', '--all'])
     click('Remove')
@@ -1973,7 +1974,7 @@ test('an unfinished Apple lookup cannot restore a profile after removal or chang
 
 test('Google service account import validates JSON paths, displays the account and removes by id', async (t) => {
     const { dir, app, click, calls, complete } = credentialFixture(t)
-    click('☰')
+    click(symbols.menu + ' uno')
     click('Android')
     click('Google Service')
     click('+ Import')
@@ -2028,7 +2029,7 @@ test('importing a profile for a recent project uses its id and its own provision
     writeFileSync(recent, JSON.stringify([{ id, path: other, opened: '2026-01-01' }]))
     t.after(() => rmSync(recent, { force: true }))
     writeFileSync(join(dir, 'profile.mobileprovision'), 'placeholder')
-    click('☰')
+    click(symbols.menu + ' uno')
     const owner = app.find('Sibling')!
     const label = app.screen()[owner.y + 1]
     assert.ok(label.includes('+ Import'))
@@ -2059,7 +2060,7 @@ test('the credentials list scrolls by keyboard and removes only the confirmed ac
         id: 'id' + index,
     }))
     const { app, click, calls, complete } = credentialFixture(t, keys)
-    click('☰')
+    click(symbols.menu + ' uno')
     click('Android')
     click('Google Service')
     await complete({ serviceAccountKeys: keys })
@@ -2081,7 +2082,7 @@ test('without an Apple key certificates show local expiry and never start a look
         signingCert,
         { ...signingCert, id: 'older', sha1: 'ABCDE', expires: '2000-01-01' },
     ])
-    click('☰')
+    click(symbols.menu + ' uno')
     click('Certificates')
     assert.ok(app.find('Expired'))
     assert.ok(app.find('No key'))

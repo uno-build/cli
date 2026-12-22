@@ -1,3 +1,4 @@
+import { symbols } from '../lib/symbols.js'
 import { Tabs, text, truncate, widthOf, type Frame, type Rect } from 'tui'
 import { palette, theme } from '../lib/theme.js'
 import { style } from '../theme.ts'
@@ -26,7 +27,7 @@ export function tabs<T extends string>(
             let x = 1
             items.forEach((item, i) => {
                 if (i) {
-                    label(frame, row(area, 0, x + Math.floor(gap / 2), 1), '•', theme.text.disabled)
+                    label(frame, row(area, 0, x + Math.floor(gap / 2), 1), symbols.dot, theme.text.disabled)
                     x += gap
                 }
                 const rect = row(area, 0, x, sizes[i])

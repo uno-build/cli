@@ -1,3 +1,4 @@
+import { symbols } from '../tui/lib/symbols.js'
 // The events of the commands as the lines of the logs of the TUI.
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -17,23 +18,23 @@ describe('line', () => {
 })
 
 describe('stepLine', () => {
-    test('is … while it runs, ✔ when done and ✖ when it fails', () => {
+    test(`is ${symbols.pending} while it runs, ${symbols.success} when done and ${symbols.failure} when it fails`, () => {
         assert.deepEqual(
             ['start', 'done', 'fail'].map((status) => {
                 const shown = stepLine({ title: 'Bundling', status })
                 return [shown.kind, text(shown)]
             }),
             [
-                ['note', '… Bundling'],
-                ['success', '✔ Bundling'],
-                ['error', '✖ Bundling'],
+                ['note', `${symbols.pending} Bundling`],
+                ['success', `${symbols.success} Bundling`],
+                ['error', `${symbols.failure} Bundling`],
             ],
         )
     })
 
     test('a step that ended says how long it took', () => {
-        assert.equal(text(stepLine({ title: 'Bundling', status: 'done', ms: 38 })), '✔ Bundling  38 ms')
-        assert.equal(text(stepLine({ title: 'Bundling', status: 'fail', ms: 4200 })), '✖ Bundling  4.2 s')
+        assert.equal(text(stepLine({ title: 'Bundling', status: 'done', ms: 38 })), `${symbols.success} Bundling  38 ms`)
+        assert.equal(text(stepLine({ title: 'Bundling', status: 'fail', ms: 4200 })), `${symbols.failure} Bundling  4.2 s`)
     })
 })
 
@@ -78,7 +79,7 @@ describe('eventLines', () => {
             hint: 'The whole log is in xcodebuild.log.',
         })
         assert.deepEqual(lines.map(text), [
-            '✖ xcodebuild failed: main.mm:1:1: one',
+            `${symbols.failure} xcodebuild failed: main.mm:1:1: one`,
             '  main.mm:2:5: two',
             '  line a',
             '  line b',
@@ -107,7 +108,7 @@ describe('eventLines', () => {
 
     test('an error says the rest of its fields under it, like the stack of a bug', () => {
         const lines = eventLines({ type: 'error', code: 'internal', message: 'boom', stack: 'Error: boom\n    at x (a.js:1:2)' })
-        assert.deepEqual(lines.map(text), ['✖ boom', '  code   internal', '  stack', '    Error: boom', '        at x (a.js:1:2)'])
+        assert.deepEqual(lines.map(text), [`${symbols.failure} boom`, '  code   internal', '  stack', '    Error: boom', '        at x (a.js:1:2)'])
     })
 
     test('the errors of Apple, which the message does not say, are all there', () => {
@@ -117,7 +118,7 @@ describe('eventLines', () => {
             message: 'Apple did not take the build.',
             errors: [{ code: 'ITMS-90', message: 'Bad icon' }],
         })
-        assert.deepEqual(lines.map(text), ['✖ Apple did not take the build.', '  Bad icon (ITMS-90)', '  code  processing_failed'])
+        assert.deepEqual(lines.map(text), [`${symbols.failure} Apple did not take the build.`, '  Bad icon (ITMS-90)', '  code  processing_failed'])
     })
 
     test('the output of a tool says the tool', () => {
@@ -230,7 +231,7 @@ describe('resultLines', () => {
             '/game',
         )
         assert.deepEqual(lines.map(text), [
-            '✔ Bundled web  src/main.ts',
+            `${symbols.success} Bundled web  src/main.ts`,
             '  platform  web',
             '  bundles',
             '    - platform  web',
@@ -244,7 +245,7 @@ describe('resultLines', () => {
 
     test('uno create says the title of what it created, and where', () => {
         const [shown] = resultLines(['create'], { title: 'My Game', dir: '/work/my-game', id: 'com.mycompany.mygame' }, '/work')
-        assert.equal(text(shown), '✔ Created My Game in my-game')
+        assert.equal(text(shown), `${symbols.success} Created My Game in my-game`)
     })
 
     test('a run says how it ended', () => {
@@ -259,7 +260,7 @@ describe('resultLines', () => {
             '/game',
         )
         assert.deepEqual(lines.map(text), [
-            '✔ 2 App Store Connect API keys',
+            `${symbols.success} 2 App Store Connect API keys`,
             '  - id     k1',
             '    keyId  A',
             '    team   null',
@@ -280,7 +281,7 @@ describe('resultLines', () => {
             '/game',
         )
         assert.deepEqual(lines.map(text), [
-            '✔ 1 build of Game in App Store Connect',
+            `${symbols.success} 1 build of Game in App Store Connect`,
             '  app',
             '    name  Game',
             '  builds',
@@ -297,7 +298,7 @@ describe('resultLines', () => {
             { app: { packageName: 'com.example.game' }, releases: [{ track: 'internal' }, { track: 'production' }], versionCodes: [] },
             '/game',
         )
-        assert.equal(text(lines[0]), '✔ 2 releases of com.example.game in Google Play')
+        assert.equal(text(lines[0]), `${symbols.success} 2 releases of com.example.game in Google Play`)
     })
 
     test('an .aab uploaded to Google Play says its app, its version code and where it is', () => {
@@ -313,7 +314,7 @@ describe('resultLines', () => {
             '/game',
         )
         assert.deepEqual(lines.slice(0, 2).map(text), [
-            '✔ Uploaded dist/build/android/game.aab  com.example.game (9)',
+            `${symbols.success} Uploaded dist/build/android/game.aab  com.example.game (9)`,
             '  It is in internal testing: its testers get it in minutes.',
         ])
     })

@@ -1,3 +1,4 @@
+import { symbols } from '../lib/symbols.js'
 import { inset, widthOf, type Frame, type Rect } from 'tui'
 import { storeKeyPlace } from '../lib/places.js'
 import {
@@ -178,7 +179,7 @@ export function createSubmit(
                 'link',
             )
         } else if (store.loading) {
-            const message = ios ? 'Asking App Store Connect…' : 'Asking Google Play…'
+            const message = ios ? `Asking App Store Connect${symbols.pending}` : `Asking Google Play${symbols.pending}`
             label(frame, centered(area, height, message), message)
         }
     }

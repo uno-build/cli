@@ -1,3 +1,4 @@
+import { symbols } from '../lib/symbols.js'
 import { resolve } from 'node:path'
 import { check } from '../../lib/args.js'
 import { droppedPath } from '../lib/paths.js'
@@ -121,7 +122,7 @@ export function createQuestions(project: Project, nav: Navigation) {
             step.description = resolveValue(arg.description, all)
             const prepare = current.prepare?.(next, values)
             if (prepare) {
-                step.busy = prepare.text + '…'
+                step.busy = prepare.text + symbols.pending
                 void prepare
                     .run()
                     .then(() => {
@@ -151,7 +152,7 @@ export function createQuestions(project: Project, nav: Navigation) {
             if (arg.path && canPickFile()) {
                 step.browse = async () => {
                     if (step.busy || signal.aborted) return
-                    step.busy = 'Choosing file…'
+                    step.busy = `Choosing file${symbols.pending}`
                     try {
                         const path = await pickFile({
                             prompt: step.description,
@@ -190,13 +191,13 @@ export function createQuestions(project: Project, nav: Navigation) {
                     if (arg.confirm) {
                         step.draft = raw
                         step.error = undefined
-                        step.busy = arg.confirm.text + '…'
+                        step.busy = arg.confirm.text + symbols.pending
                         await arg.confirm.run(value, all)
                         if (signal.aborted) return
                     }
                     const item = step.items?.find((item) => item.value === value)
                     const shown = arg.secret
-                        ? '••••••••'
+                        ? `${symbols.dot}${symbols.dot}${symbols.dot}${symbols.dot}${symbols.dot}${symbols.dot}${symbols.dot}${symbols.dot}`
                         : item
                           ? [item.label, item.hint].filter(Boolean).join(' ')
                           : raw

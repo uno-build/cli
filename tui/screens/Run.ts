@@ -1,3 +1,4 @@
+import { symbols } from '../lib/symbols.js'
 import { inset, widthOf, type Frame, type Rect } from 'tui'
 import { theme } from '../lib/theme.js'
 import { button } from '../components/Button.ts'
@@ -139,7 +140,7 @@ export function createRun(
                             : item.status === 'failed'
                               ? theme.status.danger
                               : theme.text.disabled
-                    label(frame, row(rect, 0, 0, 1), running ? spinner(frame.time) : '•', dot, bg)
+                    label(frame, row(rect, 0, 0, 1), running ? spinner(frame.time) : symbols.dot, dot, bg)
                     const name = title(item)
                     label(frame, row(rect, 0, 2), name, theme.text.primary, bg, item === target)
                     label(

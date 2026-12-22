@@ -1,3 +1,4 @@
+import { symbols } from '../tui/lib/symbols.js'
 // The events of the commands as text for a terminal, for uno run by hand (see tui/lib/print.js).
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -91,7 +92,7 @@ describe('createPrinter', () => {
             { type: 'step', id: '1', title: 'Bundling', status: 'done' },
         ])
         const lines = out.trimEnd().split('\n').map((text) => text.replace(/  \d+ ms$/, ''))
-        assert.deepEqual(lines, ['… Bundling', '  Inside', '  … Nested', '  ✔ Nested', '✔ Bundling'])
+        assert.deepEqual(lines, [`${symbols.pending} Bundling`, '  Inside', `  ${symbols.pending} Nested`, `  ${symbols.success} Nested`, `${symbols.success} Bundling`])
     })
 
     test('in colour, a step that ends right after it starts goes over its line', () => {
@@ -109,7 +110,7 @@ describe('createPrinter', () => {
         assert.equal(printed([{ type: 'result', data: { version: '1.0.0' } }], { args: ['--version'] }), 'version  1.0.0\n')
         assert.equal(
             printed([{ type: 'error', code: 'failed', message: 'It broke.', hint: 'Fix it.' }]),
-            '✖ It broke.\n  Fix it.\n  code  failed\n',
+            `${symbols.failure} It broke.\n  Fix it.\n  code  failed\n`,
         )
     })
 

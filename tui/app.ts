@@ -1,3 +1,4 @@
+import { symbols } from './lib/symbols.js'
 import {
     definePrimitive,
     paint,
@@ -42,7 +43,7 @@ export function createView(
     function copy(value: string) {
         clipboard(value)
         const count = value.split('\n').length
-        copied = count === 1 ? '✔ Copied' : '✔ Copied ' + count + ' lines'
+        copied = count === 1 ? `${symbols.success} Copied` : `${symbols.success} Copied ` + count + ' lines'
         expires = now + 2000
     }
     const selection = createSelection(copy)
@@ -119,7 +120,7 @@ export function createView(
 
     function drawScreen(frame: Frame, screen: Rect) {
         const running = project.commands.filter((c) => c.running).length
-        const note = closing ? (running ? 'Stopping…' : 'Closing…') : undefined
+        const note = closing ? (running ? `Stopping${symbols.pending}` : `Closing${symbols.pending}`) : undefined
         const body = header(
             frame,
             screen,
@@ -167,7 +168,7 @@ export function createView(
                 label(
                     frame,
                     frame.rect,
-                    'Resize to 60 × ' + (13 + banner) + ' or larger · q quit',
+                    `Resize to 60 ${symbols.close} ` + (13 + banner) + ' or larger · q quit',
                     theme.text.tertiary,
                 )
                 return

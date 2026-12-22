@@ -1,3 +1,4 @@
+import { symbols } from '../lib/symbols.js'
 import { existsSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { inset, widthOf, type Frame, type Rect } from 'tui'
@@ -191,7 +192,7 @@ export function createWelcome(
                             frame,
                             row(rect, 0, width - 2, 1),
                             'remove-' + i,
-                            '×',
+                            symbols.close,
                             () => remove(i),
                             'link',
                             { focusable: false },

@@ -1,3 +1,4 @@
+import { symbols } from './symbols.js'
 // Build choices and commands for the TUI.
 import { realpathSync, statSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
@@ -337,7 +338,7 @@ export function createBuildWorkflow(dir, execute) {
                 if (option.value === 'keystore') return id ? [] : [option]
                 if (option.value !== 'project') return [option]
                 if (keystore) {
-                    const sha = `${keystore.sha256.split(':').slice(0, 4).join(':')}…`
+                    const sha = `${keystore.sha256.split(':').slice(0, 4).join(':')}${symbols.pending}`
                     return [
                         {
                             ...option,
@@ -545,7 +546,7 @@ export function createBuildWorkflow(dir, execute) {
     function certificateHolder(name) {
         const holder = name.replace(/^[^:]*:\s*/, '').replace(/\s*\([^)]*\)$/, '')
         return holder.length > HOLDER_WIDTH
-            ? `${holder.slice(0, HOLDER_WIDTH - 1).trimEnd()}…`
+            ? `${holder.slice(0, HOLDER_WIDTH - symbols.pending.length).trimEnd()}${symbols.pending}`
             : holder
     }
 
@@ -573,7 +574,7 @@ export function createBuildWorkflow(dir, execute) {
                 value: certificate.id,
                 label: [
                     certificateHolder(certificate.name),
-                    certificate.appleId ?? `${certificate.sha1.slice(0, 8)}…`,
+                    certificate.appleId ?? `${certificate.sha1.slice(0, 8)}${symbols.pending}`,
                     `exp: ${dateText(certificate.expires, { time: false })}`,
                 ].join(' · '),
                 hint: index === 0 ? '(newest)' : undefined,

@@ -1,3 +1,4 @@
+import { symbols } from '../lib/symbols.js'
 import {
     clusterAt,
     clusterEnd,
@@ -58,12 +59,12 @@ export function pathLabel(path: string, columns: number) {
     let width = widthOf(value)
     if (width <= columns) return value
     let at = 0
-    while (width >= columns && at < value.length) {
+    while (width + symbols.pending.length > columns && at < value.length) {
         const cluster = clusterAt(value, at)
         width -= clusterWidth(cluster)
         at = clusterEnd(cluster)
     }
-    return '…' + value.slice(at)
+    return symbols.pending.slice(0, Math.max(0, columns)) + value.slice(at)
 }
 
 export function content(frame: Frame, area: Rect) {

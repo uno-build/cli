@@ -1,3 +1,4 @@
+import { symbols } from './symbols.js'
 // The events of the commands of uno (see lib/output.js) as the lines of a log, for people: each
 // line is { pieces, kind }, its pieces being { text, fg, bold, href } in the colours of the design
 // system, and kind the colour of the pieces without one (see LogView). A piece with href is a link
@@ -177,9 +178,9 @@ export function durationText(ms) {
 // long it took, ms, in grey, when the runner timed it.
 export function stepLine({ title, status, ms }) {
     const took = !ms ? null : muted(`  ${durationText(ms)}`)
-    if (status === "done") return line("success", "✔ ", { text: title, fg: theme.text.primary }, took)
-    if (status === "fail") return line("error", "✖ ", title, took)
-    return line("note", `… ${title}`)
+    if (status === "done") return line("success", `${symbols.success} `, { text: title, fg: theme.text.primary }, took)
+    if (status === "fail") return line("error", `${symbols.failure} `, title, took)
+    return line("note", `${symbols.pending} ${title}`)
 }
 
 // The frames of a stack, under the line they belong to.
@@ -259,14 +260,14 @@ const ERROR_FIELDS = ["type", "message", "errors", "log", "output", "checks", "o
 
 function errorLines(event) {
     if (event.code === "not_ready" && event.checks?.length) return doctorLines(event.checks)
-    const lines = [line("error", { text: `✖ ${event.message}`, bold: true })]
+    const lines = [line("error", { text: `${symbols.failure} ${event.message}`, bold: true })]
     const errors = event.errors ?? []
     // The first error is in the message already, most of the time.
     const said = errors.length > 0 && event.message?.includes(errors[0]?.text ?? errors[0]?.message ?? errors[0])
     for (const error of errors.slice(said ? 1 : 0)) lines.push(line("error", `  ${errorText(error)}`))
     if (event.log) lines.push(...logLines(event.log).slice(1))
     for (const text of String(event.output ?? "").split("\n").filter(Boolean)) lines.push(line("out", muted(`  ${text}`)))
-    for (const check of event.checks ?? []) lines.push(line(check.passed ? "success" : "error", `  ${check.passed ? "✔" : "✖"} ${check.label}`))
+    for (const check of event.checks ?? []) lines.push(line(check.passed ? "success" : "error", `  ${check.passed ? symbols.success : symbols.failure} ${check.label}`))
     // The message of an invalid one lists them already.
     if (event.options?.length && !/\(options: /.test(event.message)) {
         lines.push(line("note", `  Options: ${event.options.map((option) => option.label ? `${option.value} (${option.label})` : option.value).join(", ")}`))
@@ -298,7 +299,7 @@ const CREDENTIALS = {
 // returns { lines, shown }, shown being the fields of the result that its lines say all of, which
 // the whole result under them leaves out (see resultLines).
 const RESULTS = {
-    create: (data, cwd) => ({ lines: [line("success", `✔ Created ${data.title} in ${shortPath(cwd, data.dir)}`)] }),
+    create: (data, cwd) => ({ lines: [line("success", `${symbols.success} Created ${data.title} in ${shortPath(cwd, data.dir)}`)] }),
     // Set, with whether Apple has it in the team now, or said.
     "app-id": (data) =>
         "previous" in data
@@ -306,7 +307,7 @@ const RESULTS = {
                   lines: [
                       line(
                           "success",
-                          `✔ App id ${data.appId}`,
+                          `${symbols.success} App id ${data.appId}`,
                           muted(
                               data.apple
                                   ? `  ${data.apple.registered ? "registered in" : "already in"} the team ${data.apple.team ?? "of the key"}`
@@ -326,25 +327,25 @@ const RESULTS = {
                   shown: ["appId", "ios", "android", "provisional"],
               },
     bundle: (data, cwd) => ({
-        lines: data.bundles.map((bundle) => line("success", `✔ Bundled ${bundle.platform}`, muted(`  ${shortPath(cwd, bundle.entry)}`))),
+        lines: data.bundles.map((bundle) => line("success", `${symbols.success} Bundled ${bundle.platform}`, muted(`  ${shortPath(cwd, bundle.entry)}`))),
     }),
     build: (data, cwd) => ({
-        lines: [line("success", `✔ Built ${shortPath(cwd, data.ipa ?? data.app ?? data.aab ?? data.apk ?? data.dir)}`)],
+        lines: [line("success", `${symbols.success} Built ${shortPath(cwd, data.ipa ?? data.app ?? data.aab ?? data.apk ?? data.dir)}`)],
     }),
     // Where the build went, and whether Apple has processed it, with --wait, or still is, or the track of Google Play
     // it is in; or, with --action list, how many builds App Store Connect has of the app, or releases Google Play has.
     submit: (data, cwd) => ({
         lines: data.releases
-            ? [line("success", `✔ ${plural(data.releases.length, "release")} of ${data.app.packageName} in Google Play`)]
+            ? [line("success", `${symbols.success} ${plural(data.releases.length, "release")} of ${data.app.packageName} in Google Play`)]
             : data.builds
-            ? [line("success", `✔ ${plural(data.builds.length, "build")} of ${data.app.name} in App Store Connect`)]
+            ? [line("success", `${symbols.success} ${plural(data.builds.length, "build")} of ${data.app.name} in App Store Connect`)]
             : data.versionCode
             ? [
-                  line("success", `✔ Uploaded ${shortPath(cwd, data.aab)}`, muted(`  ${data.app.packageName} (${data.versionCode})`)),
+                  line("success", `${symbols.success} Uploaded ${shortPath(cwd, data.aab)}`, muted(`  ${data.app.packageName} (${data.versionCode})`)),
                   line("note", `  ${data.message}`),
               ]
             : [
-                  line("success", `✔ Uploaded ${shortPath(cwd, data.ipa)}`, muted(`  ${data.bundleId} ${data.version} (${data.buildNumber})`)),
+                  line("success", `${symbols.success} Uploaded ${shortPath(cwd, data.ipa)}`, muted(`  ${data.bundleId} ${data.version} (${data.buildNumber})`)),
                   line(
                       "note",
                       data.state
@@ -359,10 +360,10 @@ const RESULTS = {
         const action = flagOf(args, "action")
         if (action === "list") {
             const count = data[type.key].length
-            return { lines: [line(count ? "success" : "note", `${count ? "✔ " : ""}${plural(count, type.one)}`)] }
+            return { lines: [line(count ? "success" : "note", `${count ? `${symbols.success} ` : ""}${plural(count, type.one)}`)] }
         }
         const done = { create: "Created", import: "Imported", export: "Exported", remove: "Removed" }[action] ?? "Done:"
-        return { lines: [line("success", `✔ ${done} the ${type.one}`)] }
+        return { lines: [line("success", `${symbols.success} ${done} the ${type.one}`)] }
     },
     run: (data) => {
         const how = { closed: "The app closed", stopped: "Stopped", timeout: "Timed out", error: "Stopped on an error" }

@@ -1,3 +1,4 @@
+import { symbols } from '../lib/symbols.js'
 import { inset, widthOf, type Rect, type Frame } from 'tui'
 import { installTarget, listBuilds } from '../../lib/builds.js'
 import { builtFile, historyId, mergeBuilds, resultOf, shownPath, sizeOf } from '../lib/build.js'
@@ -28,8 +29,8 @@ interface Build {
 }
 
 const captions: Record<string, string> = {
-    running: 'Building…',
-    stopping: 'Cancelling…',
+    running: `Building${symbols.pending}`,
+    stopping: `Cancelling${symbols.pending}`,
     stopped: 'Cancelled',
     exited: 'Built',
     failed: 'Failed',
@@ -132,7 +133,7 @@ export function createBuilds(
                 actions.push({ label: 'Run', press: () => run({ id, platform, kinds }) })
         }
         if (deleting.has(build.key)) {
-            row.detail = 'Deleting…'
+            row.detail = `Deleting${symbols.pending}`
             row.path = undefined
             row.reveal = undefined
             row.actions = []

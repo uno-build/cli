@@ -1,3 +1,4 @@
+import { symbols } from '../lib/symbols.js'
 import { cloudIcon as icon } from '../assets.ts'
 import { basename } from 'node:path'
 import { center, inset, widthOf, type Frame, type Rect } from 'tui'
@@ -463,7 +464,7 @@ export function createAccount(project: Project, nav: Navigation, selection: Sele
                     canReveal(),
                 )
             }
-            pathLine(status, '✔ Exported to ', file)
+            pathLine(status, `${symbols.success} Exported to `, file)
             if (footer === 2) {
                 const extraLine = row(content, statusY + 1)
                 if (passwordFile) pathLine(extraLine, ' with its password in ', passwordFile, true)

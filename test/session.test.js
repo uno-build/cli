@@ -1,3 +1,4 @@
+import { symbols } from '../tui/lib/symbols.js'
 // The commands the TUI runs, each with its log, in the session, whoever runs them: runUno, for what
 // the TUI asks, and the runner, for what runs and builds.
 import { after, describe, test } from 'node:test'
@@ -32,7 +33,7 @@ describe('runUno', () => {
         })
         assert.equal(last().status, 'failed')
         assert.equal(last().code, 2)
-        assert.deepEqual(texts(last().lines).slice(0, 2), ['$ uno devices --platform web', `✖ ${last().error.message}`])
+        assert.deepEqual(texts(last().lines).slice(0, 2), ['$ uno devices --platform web', `${symbols.failure} ${last().error.message}`])
     })
 })
 
@@ -164,20 +165,20 @@ describe('nested step tree guides', () => {
         // Strip variable durations (e.g. "  12 ms") to assert exact tree structure and guides.
         const normalized = texts(command.lines).map((line) => line.replace(/  \d+(?:\.\d+)? (?:ms|s)$/, ''))
         assert.deepEqual(normalized, [
-            '✔ Bundling src/main.ts for native with esbuild',
+            `${symbols.success} Bundling src/main.ts for native with esbuild`,
             '└─ dist/native.js  4.0 KB (1.0 KB gzip)',
             '   ├─ three  3.0 KB  75.0%',
             '   └─ app    1.0 KB  25.0%',
-            '✔ Compiling to Hermes',
+            `${symbols.success} Compiling to Hermes`,
             '├─ $ hermesc -O dist/native.js',
             '└─ dist/native.hbc  8.0 KB (2.0 KB gzip)',
-            '✔ Using uno.xcframework 0.9.0',
+            `${symbols.success} Using uno.xcframework 0.9.0`,
             '└─ ~/.uno/runtime/0.9.0/ios/uno.xcframework',
-            '✔ Compiling with Xcode',
+            `${symbols.success} Compiling with Xcode`,
             '└─ $ xcodebuild -scheme App',
-            '✔ Installing on iPhone 16 Pro',
+            `${symbols.success} Installing on iPhone 16 Pro`,
             '└─ $ xcrun simctl install UDID dist/App.app',
-            '✔ Launching com.example.game',
+            `${symbols.success} Launching com.example.game`,
             '└─ $ xcrun simctl launch UDID com.example.game',
         ])
     })

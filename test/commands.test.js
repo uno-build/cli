@@ -1,3 +1,4 @@
+import { symbols } from '../tui/lib/symbols.js'
 // The commands as an agent runs them: the events they print, one JSON per line, and their exit
 // codes. Each one runs in a process of its own, in a project made for the test.
 import { after, describe, test } from 'node:test'
@@ -103,7 +104,7 @@ describe('uno', () => {
         assert.equal(shown.stdout, `version  ${version}\n`)
         const unknown = run(['nope'])
         assert.equal(unknown.status, 2)
-        assert.match(unknown.stdout, /^✖ Unknown command: nope\n/)
+        assert.ok(unknown.stdout.startsWith(symbols.failure + ' Unknown command: nope\n'))
         const help = run(['doctor', '--help'])
         assert.equal(help.status, 0)
         assert.match(help.stdout, /\nUSAGE\n {2}\$ uno doctor\n/)

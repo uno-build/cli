@@ -1,3 +1,4 @@
+import { symbols } from '../lib/symbols.js'
 import { paint, widthOf, type Rect, type Frame } from 'tui'
 import { checkForUpdate, installUpdate } from '../lib/update.js'
 import { palette, theme } from '../lib/theme.js'
@@ -52,7 +53,7 @@ export function createUpdate(
         const message = {
             available:
                 widthOf(full) <= rect.columns - 17 ? full : 'Uno CLI ' + current + ' → ' + latest,
-            installing: 'Updating Uno CLI to ' + latest + '…',
+            installing: 'Updating Uno CLI to ' + latest + symbols.pending,
             installed: 'Uno CLI updated to ' + installed + '. Reopen uno to finish.',
             failed: 'Update failed.',
             manual: 'Update manually to ' + latest + ". This isn't npm's global install.",
@@ -74,7 +75,7 @@ export function createUpdate(
                 frame,
                 row(rect, 1, rect.columns - 3),
                 'dismiss',
-                '×',
+                symbols.close,
                 () => {
                     update = null
                 },

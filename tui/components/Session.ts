@@ -1,3 +1,4 @@
+import { symbols } from '../lib/symbols.js'
 import {
     definePrimitive,
     inset,
@@ -23,20 +24,20 @@ import { createList } from './ScrollView.ts'
 
 const raised = theme.bg.raised
 const clock = (time: number) => timeText(time).slice(0, 8)
-export const spinner = (time: number) => '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[Math.floor(time / 80) % 10]
+export const spinner = (time: number) => symbols.frames[Math.floor(time / 80) % symbols.frames.length]
 
 function mark(frame: Frame, rect: Rect, command: SessionCommand, bar = false, bg = raised) {
-    if (command.running) label(frame, rect, bar ? spinner(frame.time) : '•', theme.highlight, bg)
+    if (command.running) label(frame, rect, bar ? spinner(frame.time) : symbols.dot, theme.highlight, bg)
     else if (command.status === 'exited')
         label(
             frame,
             rect,
-            '✔',
+            symbols.success,
             bar || Date.now() - command.ended! < 4000 ? theme.status.success : theme.text.tertiary,
             bg,
         )
-    else if (command.status === 'failed') label(frame, rect, '✖', theme.status.danger, bg)
-    else label(frame, rect, '•', theme.text.disabled, bg)
+    else if (command.status === 'failed') label(frame, rect, symbols.failure, theme.status.danger, bg)
+    else label(frame, rect, symbols.dot, theme.text.disabled, bg)
 }
 function status(command: SessionCommand) {
     const took = command.ended == null ? '' : durationText(command.ended - command.started)
@@ -44,7 +45,7 @@ function status(command: SessionCommand) {
         case 'running':
             return 'Running'
         case 'stopping':
-            return 'Stopping…'
+            return `Stopping${symbols.pending}`
         case 'exited':
             return 'Done in ' + took
         case 'failed':

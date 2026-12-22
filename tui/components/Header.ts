@@ -1,3 +1,4 @@
+import { symbols } from '../lib/symbols.js'
 import { basename } from 'node:path'
 import { widthOf, type Frame, type Rect } from 'tui'
 import { theme } from '../lib/theme.js'
@@ -15,7 +16,7 @@ export function header(
     toggle: () => void,
     note?: string,
 ) {
-    const action = note ?? (account ? '× Close' : '☰ uno')
+    const action = note ?? (account ? `${symbols.close} Close` : `${symbols.menu} uno`)
     const x = area.columns - widthOf(action) - 2
     const left = row(area, 0, 2, x - 4)
     if (account) label(frame, left, 'uno', theme.text.primary, theme.bg.page, true)

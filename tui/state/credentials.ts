@@ -1,3 +1,4 @@
+import { symbols } from '../lib/symbols.js'
 import { apiKeyOptions } from '../../commands/credentials/args.mjs'
 import { keptCertificates } from '../../commands/credentials/ios/certificate.mjs'
 import { keptProfiles } from '../../commands/credentials/ios/profile.mjs'
@@ -260,7 +261,7 @@ export function createCredentials(project: Project, nav: Navigation) {
             ] +
             ' ' +
             name +
-            '…'
+            symbols.pending
         try {
             const { data, warnings } = await project.execute<Exported>(args, request.signal, env)
             changed = action !== 'export'

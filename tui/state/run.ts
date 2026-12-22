@@ -1,3 +1,4 @@
+import { symbols } from '../lib/symbols.js'
 import { ARGS, deviceOption, devicesOfKinds, setDevices } from '../../commands/run/args.mjs'
 import { check } from '../../lib/args.js'
 import { appIdArg } from '../lib/app-id.js'
@@ -92,7 +93,7 @@ export function createRunDialog(project: Project, launch: (spec: RunSpec) => voi
         if (!project.execute || discovery) return
         const controller = new AbortController()
         discovery = controller
-        notice = 'Looking for devices…'
+        notice = `Looking for devices${symbols.pending}`
         try {
             const {
                 data: { devices },
@@ -134,7 +135,7 @@ export function createRunDialog(project: Project, launch: (spec: RunSpec) => voi
         const step: Step = {
             badge: 'Device',
             description: ARGS.device.description,
-            busy: 'Looking for devices…',
+            busy: `Looking for devices${symbols.pending}`,
         }
         steps.push(step)
         if (!project.execute) {
@@ -216,7 +217,7 @@ export function createRunDialog(project: Project, launch: (spec: RunSpec) => voi
                     step.error = String(valid)
                     return
                 }
-                step.busy = arg.confirm.text + '…'
+                step.busy = arg.confirm.text + symbols.pending
                 step.error = undefined
                 try {
                     await arg.confirm.run(value, answers)
