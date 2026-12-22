@@ -168,7 +168,7 @@ export function createView(
                 label(
                     frame,
                     frame.rect,
-                    `Resize to 60 ${symbols.close} ` + (13 + banner) + ' or larger · q quit',
+                    `Resize to 60 ${symbols.times} ` + (13 + banner) + ' or larger · q quit',
                     theme.text.tertiary,
                 )
                 return

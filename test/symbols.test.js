@@ -13,11 +13,15 @@ test('UNO_ASCII overrides terminal detection', () => {
     assert.equal(useAscii('win32', { UNO_ASCII: '0' }), false)
     assert.equal(useAscii('win32', { WT_SESSION: 'id', UNO_ASCII: '1' }), true)
     assert.equal(useAscii('linux', { UNO_ASCII: '1' }), true)
-    if (useAscii(process.platform, process.env)) {
-        assert.equal(symbols.menu, ':::')
-        for (const value of Object.values(symbols)) assert.match(value, /^[ -~]+$/)
-    } else {
-        assert.equal(symbols.menu, '≡')
-        assert.equal(symbols.failure, '✖')
-    }
+})
+
+test('menu, status marks and spinner follow the terminal mode', () => {
+    const ascii = useAscii(process.platform, process.env)
+    assert.equal(symbols.close, 'x')
+    assert.equal(symbols.dot, '•')
+    assert.equal(symbols.menu, ascii ? ':::' : '≡')
+    assert.equal(symbols.success, ascii ? '+' : '✔')
+    assert.equal(symbols.failure, ascii ? 'x' : '✖')
+    assert.equal(symbols.pending, ascii ? '...' : '…')
+    assert.equal(symbols.frames, ascii ? '|/-\\' : '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏')
 })

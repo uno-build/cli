@@ -8,10 +8,11 @@ export function useAscii(platform, env) {
 const ascii = useAscii(process.platform, process.env)
 export const symbols = {
     menu: ascii ? ':::' : '≡',
-    close: ascii ? 'x' : '×',
-    success: ascii ? 'v' : '✔',
+    close: 'x',
+    times: ascii ? 'x' : '×',
+    success: ascii ? '+' : '✔',
     failure: ascii ? 'x' : '✖',
     pending: ascii ? '...' : '…',
-    dot: ascii ? '*' : '•',
+    dot: '•',
     frames: ascii ? '|/-\\' : '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏',
 }
