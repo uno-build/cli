@@ -44,7 +44,7 @@ export function revealCommands(file, platform = process.platform) {
 export function reveal(file, platform = process.platform) {
     const tryFrom = ([{ command, args, options }, ...rest]) => {
         // Detached, so that what it opens outlives the terminal.
-        const child = spawn(command, args, { stdio: "ignore", detached: true, ...options })
+        const child = spawn(command, args, { stdio: "ignore", detached: true, windowsHide: true, ...options })
         let failed = false
         const next = () => {
             if (failed || rest.length === 0) return

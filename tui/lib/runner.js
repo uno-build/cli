@@ -97,7 +97,8 @@ export class Command extends EventEmitter {
             cwd: this.cwd,
             // NDJSON, the events this reads, whatever stdout is (see bin/uno.js).
             env: { ...process.env, ...this.#env, UNO_OUTPUT: "ndjson" },
-            detached: this.#detached,
+            detached: this.#detached && process.platform !== "win32",
+            windowsHide: true,
             stdio: ["ignore", "pipe", "pipe"],
         })
         this.#child = child
@@ -135,6 +136,21 @@ export class Command extends EventEmitter {
     }
 
     #signal(signal) {
+        if (!this.#child?.pid) return
+        if (process.platform === "win32") {
+            const killer = spawn("taskkill", ["/PID", String(this.#child.pid), "/T", "/F"], {
+                stdio: "ignore",
+                windowsHide: true,
+            })
+            killer.on("error", () => {
+                try {
+                    this.#child.kill()
+                } catch {
+                    // The process is gone already.
+                }
+            })
+            return
+        }
         try {
             if (this.#detached) process.kill(-this.#child.pid, signal)
             else this.#child.kill(signal)

@@ -58,6 +58,7 @@ async function startEmulator(sdk, adb, name) {
     const emulator_args = ['-avd', name, '-port', String(port), '-gpu', 'host']
     const child = spawn(emulator, emulator_args, {
         detached: true,
+        windowsHide: true,
         stdio: 'ignore',
     })
     child.unref()
