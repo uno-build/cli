@@ -233,21 +233,67 @@ const DOCTOR_HINTS = {
     xcrun: "Select Xcode in Settings → Locations → Command Line Tools.",
 }
 
+const HOST_PLATFORMS = {
+    darwin: "macOS",
+    linux: "Linux",
+    win32: "Windows",
+}
+
 // Both a successful result and a not_ready error contain the complete set of checks.
-function doctorLines(checks) {
+function doctorLines(checks, { platform, arch, node, cli, config } = {}) {
     const lines = []
-    for (const [platform, group] of Map.groupBy(checks, (check) => check.platform)) {
+    if (platform || typeof config === "boolean") {
+        lines.push(line("out", { text: "Environment", fg: theme.text.primary, bold: true }))
+        if (platform) {
+            const host = HOST_PLATFORMS[platform] ?? platform
+            const rest = [
+                arch && `(${arch})`,
+                node && `Node ${node}`,
+                cli && `uno ${cli}`,
+            ].filter(Boolean)
+            lines.push(
+                line(
+                    "out",
+                    "  ",
+                    plain(host),
+                    ...(rest.length ? [muted(` ${rest.join(" · ")}`)] : []),
+                ),
+            )
+        }
+        if (typeof config === "boolean") {
+            lines.push(
+                config
+                    ? line("out", "  ", { text: symbols.success, fg: theme.status.success }, " ", plain("uno.config.json"))
+                    : line("out", muted("  - no uno.config.json")),
+            )
+        }
+    }
+    const labelWidth = Math.max(0, ...checks.map((check) => check.label.length))
+    for (const [name, group] of Map.groupBy(checks, (check) => check.platform)) {
         const passed = group.filter((check) => check.passed).length
-        const name = platform === "android" ? "Android" : platform === "ios" ? "iOS" : platform
+        const title = name === "android" ? "Android" : name === "ios" ? "iOS" : name
         if (lines.length) lines.push(line("out"))
         const fg = passed === group.length ? theme.status.success : theme.status.danger
         lines.push(
-            line("out", { text: name, fg: theme.text.primary, bold: true }, "  ", { text: `${passed}/${group.length}`, fg }),
+            line("out", { text: title, fg: theme.text.primary, bold: true }, "  ", { text: `${passed}/${group.length}`, fg }),
         )
         for (const check of group) {
-            lines.push(line(check.passed ? "success" : "error", `  - ${check.label}`))
+            const mark = check.passed
+                ? { text: symbols.success, fg: theme.status.success }
+                : { text: symbols.failure, fg: theme.status.danger }
+            const pad = check.version ? " ".repeat(labelWidth - check.label.length + 2) : ""
+            lines.push(
+                line(
+                    "out",
+                    "  ",
+                    mark,
+                    " ",
+                    plain(check.label),
+                    ...(check.version ? [muted(`${pad}${check.version}`)] : []),
+                ),
+            )
             if (!check.passed) {
-                const hint = DOCTOR_HINTS[check.label.startsWith("JDK ") ? "JDK" : check.label]
+                const hint = DOCTOR_HINTS[check.label.startsWith("JDK") ? "JDK" : check.label]
                 if (hint) lines.push(line("note", `    ${hint}`))
             }
         }
@@ -259,7 +305,7 @@ function doctorLines(checks) {
 const ERROR_FIELDS = ["type", "message", "errors", "log", "output", "checks", "options", "hint"]
 
 function errorLines(event) {
-    if (event.code === "not_ready" && event.checks?.length) return doctorLines(event.checks)
+    if (event.code === "not_ready" && event.checks?.length) return doctorLines(event.checks, event)
     const lines = [line("error", { text: `${symbols.failure} ${event.message}`, bold: true })]
     const errors = event.errors ?? []
     // The first error is in the message already, most of the time.
@@ -370,7 +416,7 @@ const RESULTS = {
         const counts = data.logs === undefined ? "" : ` · ${data.logs} logs, ${data.errors} errors`
         return { lines: [line("note", `${how[data.ended] ?? data.ended}${counts}`)] }
     },
-    doctor: (data) => ({ lines: doctorLines(data.checks), shown: ["checks", "ready"] }),
+    doctor: (data) => ({ lines: doctorLines(data.checks, data), shown: ["platform", "arch", "node", "cli", "config", "checks", "ready"] }),
     devices: (data) => ({
         lines: data.devices.map((device) =>
             line(

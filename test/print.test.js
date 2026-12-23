@@ -37,41 +37,56 @@ describe('lineText', () => {
 })
 
 describe('createPrinter', () => {
-    test('doctor groups checks with counts, without repeating the ready platforms', () => {
+    test('doctor groups checks with counts and prints the host platform, without repeating the ready platforms', () => {
         const checks = [
             { platform: 'android', label: 'Android SDK', passed: true },
-            { platform: 'android', label: 'adb', passed: true },
-            { platform: 'ios', label: 'macOS', passed: true },
+            { platform: 'android', label: 'adb', passed: true, version: '1.0.41' },
+            { platform: 'ios', label: 'Xcode', passed: true, version: '26.6' },
         ]
-        const events = [{ type: 'result', data: { checks, ready: ['android', 'ios'] } }]
+        const events = [{ type: 'result', data: { platform: 'darwin', arch: 'arm64', node: 'v22.0.0', cli: '2.0.4', config: true, checks, ready: ['android', 'ios'] } }]
         const args = ['doctor']
-        assert.equal(printed(events, { args }), 'Android  2/2\n  - Android SDK\n  - adb\n\niOS  1/1\n  - macOS\n')
+        assert.equal(printed(events, { args }), [
+            'Environment',
+            '  macOS (arm64) · Node v22.0.0 · uno 2.0.4',
+            `  ${symbols.success} uno.config.json`,
+            '',
+            'Android  2/2',
+            `  ${symbols.success} Android SDK`,
+            `  ${symbols.success} adb          1.0.41`,
+            '',
+            'iOS  1/1',
+            `  ${symbols.success} Xcode        26.6`,
+            '',
+        ].join('\n'))
         const color = printed(events, { args, color: true })
-        assert.ok(color.startsWith('\x1b[1mAndroid\x1b[0m  \x1b[32m2/2\x1b[0m\n'))
-        assert.ok(color.includes('\x1b[32m  - adb\x1b[0m\n'))
+        assert.ok(color.includes('\x1b[1mAndroid\x1b[0m  \x1b[32m2/2\x1b[0m\n'))
+        assert.ok(color.includes(`  \x1b[32m${symbols.success}\x1b[0m adb\x1b[2m          1.0.41\x1b[0m\n`))
     })
 
     test('doctor shows a hint directly below a failed check and still lists the ready platform', () => {
         const checks = [
             { platform: 'android', label: 'adb', passed: true },
-            { platform: 'android', label: 'JDK 17–24 · Gradle 8.14', passed: false },
+            { platform: 'android', label: 'JDK', passed: false, version: '17–24 · Gradle 8.14' },
             { platform: 'ios', label: 'Xcode', passed: true },
         ]
-        const events = [{ type: 'error', code: 'not_ready', message: 'Some checks failed for android.', checks, ready: ['ios'] }]
+        const events = [{ type: 'error', code: 'not_ready', message: 'Some checks failed for android.', platform: 'darwin', checks, ready: ['ios'] }]
         const args = ['doctor']
         assert.equal(printed(events, { args }), [
+            'Environment',
+            '  macOS',
+            '',
             'Android  1/2',
-            '  - adb',
-            '  - JDK 17–24 · Gradle 8.14',
+            `  ${symbols.success} adb`,
+            `  ${symbols.failure} JDK    17–24 · Gradle 8.14`,
             '    Install a compatible JDK or set JAVA_HOME to one.',
             '',
             'iOS  1/1',
-            '  - Xcode',
+            `  ${symbols.success} Xcode`,
             '',
         ].join('\n'))
         const color = printed(events, { args, color: true })
         assert.ok(color.includes('\x1b[31m1/2\x1b[0m'))
-        assert.ok(color.includes('\x1b[31m  - JDK 17–24 · Gradle 8.14\x1b[0m\n'))
+        assert.ok(color.includes(`  \x1b[31m${symbols.failure}\x1b[0m JDK\x1b[2m    17–24 · Gradle 8.14\x1b[0m\n`))
         assert.ok(color.includes('\x1b[2m    Install a compatible JDK'))
     })
 
