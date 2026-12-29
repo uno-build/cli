@@ -105,8 +105,8 @@ export function runNativeConsole(
         child.on('error', (error) =>
             reject(new CommandError(`Failed to run ${command}: ${error.message}`)),
         )
-        child.on('close', (status) => onClose(status).catch(reject))
-        const onClose = async (status) => {
+        child.on('close', (status, signal) => onClose(status, signal).catch(reject))
+        const onClose = async (status, signal) => {
             clearTimeout(timer)
             process.off('SIGINT', onInterrupt)
             // Whatever the command exits with: devicectl exits with 0 or 1 when the app crashes.
@@ -125,12 +125,12 @@ export function runNativeConsole(
                         ...counts,
                     }),
                 )
-            } else if (ended !== 'closed' || !status || !failed(status) || crash) {
+            } else if (ended !== 'closed' || status === 0 || (!signal && !failed(status)) || crash) {
                 resolve({ ended, ...counts })
             } else {
                 const hint = failureHint?.(stderr)
                 reject(
-                    new CommandError(`${path.basename(command)} failed with exit code ${status}.`, {
+                    new CommandError(`${path.basename(command)} failed with ${signal ?? `exit code ${status}`}.`, {
                         code: 'launch_failed',
                         ...(hint ? { hint } : {}),
                         ...(stderr.trim() ? { output: stderr.trim() } : {}),

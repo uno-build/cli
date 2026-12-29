@@ -149,6 +149,13 @@ describe('runNativeConsole', () => {
         params: { entry: { timestamp: 1, text: 'boom' } },
     })
 
+    test('a native process killed by a signal fails the launch', { skip: process.platform === 'win32' }, async () => {
+        await assert.rejects(
+            runNativeConsole(dir, process.execPath, ['-e', 'process.kill(process.pid, "SIGTERM")'], process.env),
+            { code: 'launch_failed', message: /SIGTERM/ },
+        )
+    })
+
     test('ends with the command, counting the logs and the errors', async () => {
         let ran
         const out = await events(async () => {

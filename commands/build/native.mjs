@@ -1,4 +1,4 @@
-// What the native builds share, those of build/ios and build/android: the native bundle of the app, which they package,
+// What the native builds share: the native bundle of the app, which they package,
 // and the runtime of the version of @uno.build/runtime in the project, which they download from its release into the
 // cache of ~/.uno/runtime.
 import { createHash } from 'node:crypto'

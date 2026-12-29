@@ -127,10 +127,12 @@ export function createBuilds(
             row.path = shownPath(dir, file)
             row.size = sizeOf(data, file) ?? undefined
             if (canReveal()) row.reveal = () => reveal(file)
-            const { platform, kinds } = installTarget(data)
+            const target = installTarget(data)
             const id = build.id ?? historyId(build)
-            if (id && kinds)
+            if (id && 'kinds' in target) {
+                const { platform, kinds } = target
                 actions.push({ label: 'Run', press: () => run({ id, platform, kinds }) })
+            }
         }
         if (deleting.has(build.key)) {
             row.detail = `Deleting${symbols.pending}`
@@ -178,7 +180,7 @@ export function createBuilds(
             const heading = 'Nothing is built yet'
             label(frame, centered(area, area.rows < 7 ? 2 : 3, heading), heading)
             if (area.rows >= 10) {
-                const note = 'for iOS, Android or the web'
+                const note = 'for iOS, Android, macOS or the web'
                 const group = { ...centered(area, 5, note), columns: widthOf(note), rows: 2 }
                 const line = centered(group, 0, '+ Build builds the app')
                 button(frame, line, 'new-link', '+ Build', dialog.open, 'link', { disabled })

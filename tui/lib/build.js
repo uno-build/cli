@@ -3,13 +3,14 @@ import { symbols } from './symbols.js'
 import { realpathSync, statSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
 import { keystoreOpens, keystorePassword } from '../../commands/build/android/sign.mjs'
-import { ARGS as BUILD_ARGS } from '../../commands/build/args.mjs'
+import { ARGS as BUILD_ARGS, IOS_DEVICE_DISTRIBUTIONS, MAC_DISTRIBUTIONS, forMacStore } from '../../commands/build/args.mjs'
 import { P12_PASSWORD_ARG, asFlags as buildFlags } from '../../commands/build/ios/args.mjs'
+import { developerIds } from '../../commands/build/macos/sign.mjs'
 import { apiKeyOptions, profileCertificateOptions } from '../../commands/credentials/args.mjs'
 import { toOptions } from '../../lib/args.js'
 import { DISTRIBUTIONS, IDENTITY_KINDS } from '../../lib/apple.js'
 import { tildePath } from './paths.js'
-import { dateText, formatBytes } from './events.js'
+import { buildArtifact, dateText, formatBytes } from './events.js'
 import { PLACES } from './places.js'
 import {
     IOS_DISTRIBUTIONS,
@@ -28,13 +29,9 @@ import { appIdArg } from './app-id.js'
 // which its command says, nor that it is a release build, which every build of the TUI is, signed.
 // store is the platform of a build that goes to a store, which the tab of Submit has (see
 // SubmitTable): one for the App Store on iOS, and an AAB on Android, which the TUI always signs.
-export const PLATFORM_NAMES = { ios: 'iOS', android: 'Android', web: 'Web' }
-const DISTRIBUTION_NAMES = {
-    'app-development': 'App development',
-    'ad-hoc': 'Ad hoc',
-    'app-store': 'App Store',
-    enterprise: 'Enterprise',
-}
+export const PLATFORM_NAMES = { ios: 'iOS', android: 'Android', macos: 'macOS', web: 'Web' }
+const DISTRIBUTION_NAMES = Object.fromEntries(IOS_DEVICE_DISTRIBUTIONS.map(({ value, label }) => [value, label]))
+
 function buildDetail({ platform, target, configuration, distribution, signing, format }) {
     if (platform === 'ios') {
         const debug = configuration === 'debug' ? ', debug' : ''
@@ -44,6 +41,11 @@ function buildDetail({ platform, target, configuration, distribution, signing, f
         return `${DISTRIBUTION_NAMES[distribution] ?? 'Unsigned'}${debug}`
     }
     if (platform === 'android') return format?.toUpperCase() ?? '—'
+    if (platform === 'macos') {
+        const mode = distribution ?? (signing === 'developer-id' ? 'developer-id' : 'local')
+        const { label } = MAC_DISTRIBUTIONS.find((option) => option.value === mode)
+        return configuration === 'debug' ? `${label}, debug` : label
+    }
     return 'Site'
 }
 
@@ -86,10 +88,10 @@ export function resultOf(build) {
     return built?.gotResult ? built.result : null
 }
 
-// The file a build made, once built: the .ipa, the .aab, the .apk, the .app or the site.
+// The file to reveal in the build history.
 export function builtFile(build) {
     const data = resultOf(build)
-    return data && (data.ipa ?? data.aab ?? data.apk ?? data.app ?? data.dir)
+    return data && buildArtifact(data)
 }
 
 // The size of a file, or null for a folder, like an .app or the site of the web, or one gone.
@@ -598,27 +600,29 @@ export function createBuildWorkflow(dir, execute) {
                 BUILD_ARGS.certificate.when({ ...args, signing: 'managed' })),
     }
 
-    // How an iOS build is distributed, as the TUI asks it: App Store first, and without enterprise,
-    // which needs an Enterprise team that almost nobody has; --distribution enterprise still takes it.
+    // A Mac build starts local. iOS starts on App Store and leaves Enterprise to the CLI.
     const DISTRIBUTION_ARG = {
         ...BUILD_ARGS.distribution,
-        options: BUILD_ARGS.distribution.options.filter((option) => option.value !== 'enterprise'),
-        default: 'app-store',
+        options: (args) =>
+            args.platform === 'macos'
+                ? MAC_DISTRIBUTIONS
+                : IOS_DEVICE_DISTRIBUTIONS.filter((option) => option.value !== 'enterprise'),
+        default: (args) => args.platform === 'macos' ? 'local' : 'app-store',
     }
 
     // The variant of an Android build, which the TUI never asks: release, like an iOS build, since a
     // debug APK is what uno run makes. On the command line it is debug unless --release.
     const RELEASE_ARG = { ...BUILD_ARGS.release, default: true, ask: false }
 
-    // The app id, last, while the project has the provisional one: a signed iOS build for a device
-    // registers it in Apple, and an AAB goes to Google Play, which takes it with its first upload.
+    // Signed iOS device builds, the Mac App Store and Google Play need a final app ID.
     const APP_ID_ARG = appIdArg(
         (args) =>
             (args.platform === 'ios' &&
                 args.target !== 'simulator' &&
                 args.signing !== 'unsigned') ||
+            forMacStore(args) ||
             (args.platform === 'android' && args.format === 'aab'),
-        { dir, execute, team: (args) => (args.platform === 'ios' ? signingTeam(args) : undefined) },
+        { dir, execute, team: (args) => (args.platform === 'ios' ? signingTeam(args) : args.team) },
     )
 
     // The format of an Android build, as the TUI asks it: AAB by default, since a release build is
@@ -629,6 +633,7 @@ export function createBuildWorkflow(dir, execute) {
         Object.entries({
             ...BUILD_ARGS,
             distribution: DISTRIBUTION_ARG,
+            'developer-id': { ...BUILD_ARGS['developer-id'], options: developerIds },
             release: RELEASE_ARG,
             format: FORMAT_ARG,
             signing: SIGNING_ARG,

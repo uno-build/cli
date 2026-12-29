@@ -2,7 +2,7 @@
 title: uno build
 ---
 
-Builds the app for `ios`, `android`, or `web` using the options in `uno.config.json`.
+Builds the app for `ios`, `android`, `macos`, or `web` using the options in `uno.config.json`.
 
 ## Usage
 
@@ -15,20 +15,27 @@ uno build [platform] [options]
 ```text
 --platform <platform>     Target platform.                              positional
                           default: ios
-                          ios | android | web
+                          ios | android | macos | web
 
 --target <target>         iOS only: where it runs.                      positional
                           default: device
                           device | simulator
 
---configuration <conf>    iOS only: release is optimized, debug         positional
-                          has native debug symbols.
+--configuration <conf>    iOS and macOS. Release is optimized,          positional
+                          debug has native debug symbols.
                           default: release
                           release | debug
 
---distribution <dist>     iOS device only: how it is distributed.       positional
-                          default: app-development
+--developer-id <identity> macOS Developer ID Application identity.
+                          Implies --distribution developer-id.
+
+--notary-profile <name>   With --developer-id, submit the ZIP to
+                          Apple using a notarytool keychain profile.
+
+--distribution <dist>     iOS devices (default app-development)         positional
                           app-store | ad-hoc | app-development | enterprise
+                          macOS (default local)
+                          local | developer-id | app-store
 
 --release                 Android only: a signed release build
                           instead of a debug APK.
@@ -44,8 +51,8 @@ uno build [platform] [options]
                           Android: project | keystore
                           Both: unsigned
 
---team <team-id>          Apple team that signs it, with
-                          --signing team.
+--team <team-id>          Apple team for iOS --signing team or
+                          macOS app-store with multiple teams.
 
 --identity-p12 <file>     The .p12 with the signing identity.
                           required with --signing p12
@@ -76,10 +83,26 @@ uno build [platform] [options]
 
 Positional options can be given without their flag: `uno build ios simulator debug` is `uno build --platform ios --target simulator --configuration debug`. Options for another platform, target or signing method are left out.
 
+## macOS
+
+The build produces a universal `.app` for macOS 14 or later and separate debug symbols.
+Local and Developer ID builds also include a ZIP. The bundle identifier comes from the iOS project. Without one, Uno derives a
+provisional identifier from the title. Developer ID signing enables Hardened Runtime and timestamps
+the signatures of both the framework and the app. With `--notary-profile`, Uno waits for Apple's
+acceptance, staples the ticket and recreates the ZIP.
+
+For `app-store`, set a final app ID with `uno app-id --set`. Install Apple Distribution and Mac
+Installer Distribution identities for the same team in Keychain. Uno enables App Sandbox and
+outgoing connections, sets the Games category and signs a `.pkg` for separate upload. This flow
+does not embed a provisioning profile for TestFlight or restricted entitlements.
+
 ## Examples
 
 ```bash command
 uno build web
+uno build macos
+uno build macos app-store --team TEAMID --build-number 12
+uno build macos --developer-id "Developer ID Application: Example (TEAMID)" --notary-profile uno
 uno build ios simulator debug
 uno build ios device release app-store --signing managed --build-number 12
 uno build android --release aab --signing project

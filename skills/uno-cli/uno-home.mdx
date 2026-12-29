@@ -13,6 +13,7 @@ title: ~/.uno
 └─ runtime/            the native runtime, by version
    └─ 0.1.0/
       ├─ ios/          uno.xcframework
+      ├─ macos/        uno.xcframework
       └─ android/      maven/
 ```
 
@@ -34,9 +35,9 @@ The projects uno knows: the folder, `id` and `title` of each one, and when the T
 
 ## runtime
 
-The native runtime of uno, which [`uno build`](./commands/build.mdx) and [`uno run`](./commands/run.mdx) put into the iOS and Android apps. uno downloads it from the releases of `uno-build/runtime` the first time a project needs a version, the one of `@uno.build/runtime` in the project, and then uses that copy.
+The native runtime of uno, which [`uno build`](./commands/build.mdx) and [`uno run`](./commands/run.mdx) put into the iOS, macOS and Android apps. uno downloads it from the releases of `uno-build/runtime` the first time a project needs a version, the one of `@uno.build/runtime` in the project, and then uses that copy.
 
-- `runtime/<version>/ios/` has `uno.xcframework`.
+- `runtime/<version>/ios/` and `runtime/<version>/macos/` each contain their own `uno.xcframework`.
 - `runtime/<version>/android/` has the Maven repository of the Android library.
 
 ## Deleting and backing up

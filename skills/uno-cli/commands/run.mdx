@@ -2,7 +2,7 @@
 title: uno run
 ---
 
-Builds the app, installs it on a simulator, emulator, or device, launches it, and streams its console output.
+Builds and launches the app, then streams its console output. On macOS, it builds for this Mac and opens the app directly. Use `--build` to launch a saved app without rebuilding.
 
 ## Usage
 
@@ -14,7 +14,7 @@ uno run [platform] [options]
 
 ```text
 --platform <platform>     Target platform.                              positional
-                          web | ios | android
+                          web | ios | android | macos
                           default: the one of --build or --device,
                           or else web
 
@@ -45,6 +45,7 @@ Positional options can be given without their flag: `uno run ios` is `uno run --
 
 ```bash command
 uno run web
+uno run macos
 uno run --device "iPhone 16 Pro"
 uno run android --timeout 20 --exit-on-error
 uno run --build 20261203-141205-ios

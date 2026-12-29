@@ -3,7 +3,7 @@
 ## Requirements
 
 - **[Node.js](https://nodejs.org/en/download)** 22 or newer (`node >= 22`)
-- **iOS builds (macOS only)**: [Xcode](https://apps.apple.com/app/xcode/id497799835) and [Xcode Command Line Tools](https://developer.apple.com/xcode/resources/)
+- **iOS and macOS builds (Mac only)**: [Xcode](https://apps.apple.com/app/xcode/id497799835) and [Xcode Command Line Tools](https://developer.apple.com/xcode/resources/)
 - **Android builds**: [Android SDK](https://developer.android.com/studio), [platform tools](https://developer.android.com/tools/releases/platform-tools) (`adb`), and a [JDK](https://adoptium.net/) 17 or newer
 
 ## Installation
@@ -25,6 +25,21 @@ On Windows, Uno uses ASCII for the menu, status marks and spinner unless it dete
 The TUI checks npm for a newer CLI version when it opens. Select **Update** to update the global npm installation and reopen the current project, or **x** to dismiss the notice for this session. Update is available once all running commands have finished.
 
 Run `uno --help` to list the commands and use the CLI directly, without the TUI.
+
+## macOS
+
+Run `uno run macos` on macOS 14 or later to build for this Mac and stream the app console.
+Use `uno build macos` to create a universal app for Apple silicon and Intel. Choose the distribution
+in **Build → macOS** or pass it on the command line.
+
+- **Local** (default) signs the app ad hoc. Use `uno run --build <id>` to open it again.
+- **Developer ID** creates a ZIP for direct download. Pass `--developer-id <identity>`. An optional
+  `--notary-profile <name>` submits it to Apple with a saved `notarytool` profile and staples the ticket.
+- **Mac App Store** (`uno build macos app-store`) creates a sandboxed app and a signed `.pkg`.
+  Set a final app ID and install Apple Distribution and Mac Installer Distribution identities for the
+  same team in Keychain. Use `--team <id>` if several teams qualify. Upload the package separately.
+
+`uno builds macos` lists the builds, their artifacts and debug symbols.
 
 ## Agent Skill
 

@@ -2,7 +2,7 @@
 // newest first, as their manifests have them, with their paths absolute and folder, the folder of each, or deletes
 // one, its folder and all it has, by its id. Its result is { builds }, or { id, folder } of the one deleted.
 //
-// Usage: uno builds [--action list|delete] [--id <id>] [--platform ios|android|web|all]
+// Usage: uno builds [--action list|delete] [--id <id>] [--platform ios|android|macos|web|all]
 import { defineArgs, fail, parseFlags, resolveArgs, run } from '../lib/args.js'
 import { deleteBuild, listBuilds } from '../lib/builds.js'
 
@@ -25,9 +25,10 @@ const ARGS = defineArgs({
     platform: {
         description: 'Of which platform?',
         options: [
-            { value: 'all', hint: '(iOS, Android and the web)' },
+            { value: 'all', hint: '(iOS, Android, macOS and the web)' },
             { value: 'ios', label: 'iOS' },
             { value: 'android', label: 'Android' },
+            { value: 'macos', label: 'macOS' },
             { value: 'web', label: 'Web' },
         ],
         default: 'all',

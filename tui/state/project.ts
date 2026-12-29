@@ -26,7 +26,7 @@ export interface SessionCommand {
 }
 
 export interface RunSpec {
-    platform: 'web' | 'ios' | 'android'
+    platform: 'web' | 'ios' | 'android' | 'macos'
     os?: string
     key: string
     label: string

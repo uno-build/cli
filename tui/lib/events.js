@@ -12,6 +12,11 @@ import { theme } from "./theme.js"
 
 export { formatBytes }
 
+export function buildArtifact(data) {
+    if (data.signing === "developer-id") return data.zip
+    return data.pkg ?? data.ipa ?? data.app ?? data.aab ?? data.apk ?? data.dir
+}
+
 // The colour of each kind of line, for its pieces without one of their own: what was run, what the
 // command prints, its notes, warnings, what went well and errors.
 export const KIND_COLORS = {
@@ -271,7 +276,7 @@ function doctorLines(checks, { platform, arch, node, cli, config } = {}) {
     const labelWidth = Math.max(0, ...checks.map((check) => check.label.length))
     for (const [name, group] of Map.groupBy(checks, (check) => check.platform)) {
         const passed = group.filter((check) => check.passed).length
-        const title = name === "android" ? "Android" : name === "ios" ? "iOS" : name
+        const title = ({ android: "Android", ios: "iOS", macos: "macOS" })[name] ?? name
         if (lines.length) lines.push(line("out"))
         const fg = passed === group.length ? theme.status.success : theme.status.danger
         lines.push(
@@ -376,7 +381,7 @@ const RESULTS = {
         lines: data.bundles.map((bundle) => line("success", `${symbols.success} Bundled ${bundle.platform}`, muted(`  ${shortPath(cwd, bundle.entry)}`))),
     }),
     build: (data, cwd) => ({
-        lines: [line("success", `${symbols.success} Built ${shortPath(cwd, data.ipa ?? data.app ?? data.aab ?? data.apk ?? data.dir)}`)],
+        lines: [line("success", `${symbols.success} Built ${shortPath(cwd, buildArtifact(data))}`)],
     }),
     // Where the build went, and whether Apple has processed it, with --wait, or still is, or the track of Google Play
     // it is in; or, with --action list, how many builds App Store Connect has of the app, or releases Google Play has.

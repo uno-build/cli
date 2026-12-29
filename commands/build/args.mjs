@@ -1,13 +1,11 @@
-// The questions of uno build: the platform; for iOS where it runs, its configuration, how a device build is
-// distributed and signed; for Android whether it is a release one, its format and how it is signed; and the config.
-// Both take an unsigned build, to sign it later, which only the command line offers: the TUI does not (see tui/lib/build.js).
-// commands/build.js asks them on the command line, and the TUI in a dialog of its own, so both
-// ask the same.
+// Shared build questions for the CLI and TUI. Only the CLI offers unsigned mobile builds.
+// macOS builds use ad hoc signing locally or distribution identities from Keychain.
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineArgs } from '../../lib/args.js'
 import { checkBuildNumber } from '../../lib/build-number.js'
 import { CONFIG_ARG, signingArgs } from './ios/args.mjs'
+import { storeTeams } from './macos/sign.mjs'
 
 // A device build of iOS: one not for the simulator, since the TUI never asks the target, which is a
 // device then.
@@ -17,6 +15,19 @@ const { signing: _, ...IOS_REST } = IOS_SIGNING
 // Whether an argument is of the platform; true before the platform is known, so that a flag is
 // checked against every option it may have.
 const onPlatform = (platform) => (args) => !args.platform || args.platform === platform
+const forDeveloperId = (args) => args.platform === 'macos' && args.distribution === 'developer-id'
+export const forMacStore = (args = {}) => args.platform === 'macos' && args.distribution === 'app-store'
+export const IOS_DEVICE_DISTRIBUTIONS = [
+    { value: 'app-store', label: 'App Store', hint: '(TestFlight and the store)' },
+    { value: 'ad-hoc', label: 'Ad hoc', hint: '(devices registered in the team)' },
+    { value: 'app-development', label: 'App development', hint: '(devices of the team, debuggable)' },
+    { value: 'enterprise', label: 'Enterprise', hint: '(any device, Enterprise teams)' },
+]
+export const MAC_DISTRIBUTIONS = [
+    { value: 'local', label: 'Local', hint: '(this Mac, ad hoc signing)' },
+    { value: 'developer-id', label: 'Developer ID', hint: '(direct download, signed app in a ZIP)' },
+    { value: 'app-store', label: 'Mac App Store', hint: '(signed .pkg for App Store Connect)' },
+]
 const forAndroidRelease = (args) => args.platform === 'android' && args.release
 const signedWith = (way) => (args) => forAndroidRelease(args) && args.signing === way
 const ANDROID_SIGNING = [
@@ -31,6 +42,7 @@ export const ARGS = defineArgs({
         options: [
             { value: 'ios', label: 'iOS' },
             { value: 'android', label: 'Android' },
+            { value: 'macos', label: 'macOS' },
             { value: 'web', label: 'Web' },
         ],
         default: 'ios',
@@ -58,27 +70,37 @@ export const ARGS = defineArgs({
         ],
         default: 'release',
         ask: false,
-        when: (args) => args.platform === 'ios',
+        when: (args) => args.platform === 'ios' || args.platform === 'macos',
     },
-    // What the profile of a device build lets: App Store goes to TestFlight and the store, ad hoc
-    // and development install on the devices registered in the team, and enterprise anywhere, for
-    // an Enterprise team, which the TUI does not offer. Development by default, the only one that
-    // needs no credentials, with the team of Xcode; the TUI starts on App Store.
     distribution: {
         badge: 'for',
         description: 'How will it be distributed?',
         options: [
-            { value: 'app-store', label: 'App Store', hint: '(TestFlight and the store)' },
-            { value: 'ad-hoc', label: 'Ad hoc', hint: '(devices registered in the team)' },
-            {
-                value: 'app-development',
-                label: 'App development',
-                hint: '(devices of the team, debuggable)',
-            },
-            { value: 'enterprise', label: 'Enterprise', hint: '(any device, Enterprise teams)' },
+            { value: 'app-store', label: 'App Store', hint: '(iOS and macOS)' },
+            ...IOS_DEVICE_DISTRIBUTIONS.filter((option) => option.value !== 'app-store')
+                .map((option) => ({ ...option, when: onPlatform('ios') })),
+            ...MAC_DISTRIBUTIONS.filter((option) => option.value !== 'app-store')
+                .map((option) => ({ ...option, when: onPlatform('macos') })),
         ],
-        default: 'app-development',
-        when: forIosDevice,
+        default: (args, given = {}) => {
+            if (args.platform === 'macos') return given['developer-id'] ? 'developer-id' : 'local'
+            return 'app-development'
+        },
+        when: (args) => forIosDevice(args) || args.platform === 'macos',
+    },
+    'developer-id': {
+        badge: 'identity',
+        description: 'Which Developer ID Application identity should sign it?',
+        required: true,
+        validate: (value) => value !== '-' || 'Omit --developer-id for local signing.',
+        when: forDeveloperId,
+    },
+    'notary-profile': {
+        badge: 'notary',
+        description: 'Which notarytool keychain profile? Leave empty to skip notarization.',
+        warning: 'Entering a profile submits the ZIP to Apple for notarization.',
+        default: '',
+        when: forDeveloperId,
     },
     // A release build of Android instead of the debug one, signed as --signing says.
     release: {
@@ -129,6 +151,16 @@ export const ARGS = defineArgs({
         when: (args) => IOS_SIGNING.signing.when(args) || forAndroidRelease(args),
     },
     ...IOS_REST,
+    team: {
+        ...IOS_REST.team,
+        when: (args) => forMacStore(args) || IOS_REST.team.when(args),
+        options: (args) => forMacStore(args) ? storeTeams() : IOS_REST.team.options(args),
+        default: (args) => {
+            if (!forMacStore(args)) return IOS_REST.team.default(args)
+            const teams = storeTeams()
+            return teams.length === 1 ? teams[0].value : undefined
+        },
+    },
     keystore: {
         badge: 'keystore',
         description: 'Which keystore signs it?',
@@ -151,7 +183,7 @@ export const ARGS = defineArgs({
     },
     config: CONFIG_ARG,
     // The build number, which the stores take once for each app (see lib/build-number.js):
-    // CFBundleVersion on iOS, versionCode on Android. Never asked, and empty by default, so the
+    // CFBundleVersion on iOS and macOS, versionCode on Android. Never asked, and empty by default, so the
     // builder takes build of the config, which is where it is changed; --build-number
     // overrides it, like in CI, which may count its own. Without either, the app keeps the one of
     // its native project. The command of the TUI goes without it, unlike the other defaults: a copy

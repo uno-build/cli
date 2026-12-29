@@ -11,7 +11,7 @@
 // Each platform is a script of its own in run/, which run.js runs with the arguments as flags.
 // "uno run --help" lists the options, generated from ARGS.
 //
-// Usage: uno run [--build <id>] [--platform ios|android|web] [--device <udid|serial|name>] [--team <id|name>]
+// Usage: uno run [--build <id>] [--platform ios|android|macos|web] [--device <udid|serial|name>] [--team <id|name>]
 //                [--config <file>] [--timeout <seconds>] [--exit-on-error]
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -28,24 +28,22 @@ export { ARGS }
 async function main() {
     const flags = parseFlags(ARGS, {
         description:
-            'Builds the app, installs it on a simulator, an emulator or a device and launches it, with its console.',
+            'Builds and launches the app on macOS, the web, a simulator, an emulator or a device, with its console.',
     })
     const args = resolveArgs(ARGS, flags)
     // The file of the build of --build, which the runner installs instead of building.
     const built = buildTarget(args.build)
     if (built && built.platform !== args.platform) platformMismatch(args)
 
-    // The web runner serves the app and opens it in the browser: it takes no device nor team.
-    if (args.platform === 'web') {
-        const { config, timeout } = args
-        const web_args = asFlags({ config, timeout, 'exit-on-error': args['exit-on-error'], site: built?.file ?? '' })
-        return forward(join(RUNNERS, 'web.mjs'), web_args, {
-            failure: 'Running on the web failed.',
+    const { platform, build: _build, ...rest } = args
+    if (platform === 'web' || platform === 'macos') {
+        if (built) rest[platform === 'web' ? 'site' : 'app'] = built.file
+        return forward(join(RUNNERS, `${platform}.mjs`), asFlags(rest), {
+            failure: platform === 'web' ? 'Running on the web failed.' : 'Running on macOS failed.',
         })
     }
 
     // The runner gets the device by UDID, and for iOS what to build for, which the device says.
-    const { platform, build: _build, ...rest } = args
     const device = findDevice(platform, args.device)
     if (rest.team) rest.team = teamId(rest.team)
     if (platform === 'ios') rest.target = device.kind

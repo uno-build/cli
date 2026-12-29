@@ -132,6 +132,7 @@ export const ARGS = defineArgs({
             { value: 'web', label: 'Web' },
             { value: 'ios', label: 'iOS' },
             { value: 'android', label: 'Android' },
+            { value: 'macos', label: 'macOS' },
         ],
         // The one of the build or of the device, when they are given.
         default: (args, given) =>
@@ -142,7 +143,7 @@ export const ARGS = defineArgs({
         description: 'Where should it run?',
         options: (args) => devicesFor(args).map((device) => deviceOption(args.platform, device)),
         default: (args) => devicesFor(args)[0].udid,
-        when: (args) => args.platform !== 'web',
+        when: (args) => args.platform === 'ios' || args.platform === 'android',
     },
     // A build of the history is signed already.
     team: teamArg((args) => !args.build && forDevice(args)),

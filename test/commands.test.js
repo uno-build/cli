@@ -3,7 +3,7 @@ import { symbols } from '../tui/lib/symbols.js'
 // codes. Each one runs in a process of its own, in a project made for the test.
 import { after, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -318,6 +318,64 @@ describe('uno run --build', () => {
     })
 })
 
+describe('macOS', () => {
+    test('compiles the default icon for standard and Retina displays', { skip: process.platform !== 'darwin' }, () => {
+        const script = join(import.meta.dirname, '../commands/build/macos/icon.sh')
+        const source = join(import.meta.dirname, '../templates/base/platforms/macos/icon.png')
+        const icon = join(dir, 'AppIcon.icns')
+        const iconset = join(dir, 'AppIcon.iconset')
+        execFileSync('bash', [script, source, icon])
+        execFileSync('iconutil', ['-c', 'iconset', icon, '-o', iconset])
+        for (const size of [16, 32, 128, 256, 512]) {
+            assert.ok(existsSync(join(iconset, `icon_${size}x${size}.png`)))
+            assert.ok(existsSync(join(iconset, `icon_${size}x${size}@2x.png`)))
+        }
+    })
+
+    test('rejects mobile flags and notarization without a signing identity', () => {
+        const root = project('macos-flags', '')
+        for (const [command, flag, value] of [
+            ['run', '--device', 'Mac'],
+            ['build', '--target', 'device'],
+            ['build', '--notary-profile', 'profile'],
+        ]) {
+            const { code, events } = uno([command, 'macos', flag, value], { cwd: root })
+            assert.equal(code, 2)
+            assert.equal(events.at(-1).code, 'arg_not_applicable')
+            assert.equal(events.at(-1).arg, flag.slice(2))
+        }
+    })
+
+    test('validates the window before fetching the SDK', { skip: process.platform !== 'darwin' }, () => {
+        const root = project('macos-window', '')
+        writeFileSync(join(root, 'custom.json'), JSON.stringify({ entry: 'src/main.ts', dist: 'dist', window: { width: 0 } }))
+        const { code, events } = uno(['build', 'macos', 'debug', '--config', 'custom.json'], { cwd: root })
+        assert.equal(code, 1)
+        assert.equal(events.at(-1).code, 'invalid_config')
+        assert.match(events.at(-1).message, /window.width/)
+        assert.deepEqual(listBuilds(root), [])
+    })
+
+    test('runs a saved app directly, without the SDK or a device', { skip: process.platform !== 'darwin' }, () => {
+        const root = project('macos-run', '')
+        const folder = join(root, 'dist/builds/test-macos')
+        const app = join(folder, 'Game.app')
+        mkdirSync(join(app, 'Contents/MacOS'), { recursive: true })
+        writeFileSync(join(app, 'Contents/Info.plist'), JSON.stringify({ CFBundleExecutable: 'game' }))
+        writeFileSync(join(app, 'Contents/MacOS/game'), '#!/bin/sh\necho "cdp=$UNO_CDP"\n', { mode: 0o755 })
+        writeFileSync(join(folder, 'build.json'), JSON.stringify({
+            id: 'test-macos', platform: 'macos', status: 'built', app: 'Game.app', zip: 'Game.zip',
+        }))
+        const [build] = uno(['builds', 'macos'], { cwd: root }).events.at(-1).data.builds
+        assert.equal(build.zip, join(folder, 'Game.zip'))
+        assert.equal(build.app, app)
+        const { code, events } = uno(['run', '--build', build.id], { cwd: root })
+        assert.equal(code, 0)
+        assert.equal(events.find((event) => event.type === 'log').text, 'cdp=true')
+        assert.deepEqual(events.at(-1).data, { platform: 'macos', app, ended: 'closed', logs: 1, errors: 0 })
+    })
+})
+
 describe('uno run --platform web', () => {
     test('emits the bundle artifact with module breakdown and serves URLs inside a step', () => {
         const root = project('run-web', "import { hi } from 'demo-lib'\nconsole.log(hi())\n")
@@ -586,10 +644,10 @@ describe('uno doctor', () => {
         assert.match(cli, /^\d+\.\d+\.\d+/)
         assert.equal(config, false)
         const expected = process.platform === 'darwin'
-            ? ['android', 'android', 'android', 'ios', 'ios']
+            ? ['android', 'android', 'android', 'ios', 'ios', 'macos', 'macos']
             : ['android', 'android', 'android']
         assert.deepEqual(checks.map((check) => check.platform), expected)
-        const platforms = process.platform === 'darwin' ? ['android', 'ios'] : ['android']
+        const platforms = process.platform === 'darwin' ? ['android', 'ios', 'macos'] : ['android']
         assert.deepEqual(ready, platforms.filter((name) =>
             checks.every((check) => check.platform !== name || check.passed),
         ))
@@ -604,11 +662,11 @@ describe('uno doctor', () => {
         assert.equal(error.code, 'not_ready')
         assert.equal(error.platform, process.platform)
         assert.deepEqual(error.checks[0], { platform: 'android', label: 'Android SDK', passed: false })
-        assert.equal(error.checks.at(-1).platform, process.platform === 'darwin' ? 'ios' : 'android')
+        assert.equal(error.checks.at(-1).platform, process.platform === 'darwin' ? 'macos' : 'android')
         assert.ok(!error.ready.includes('android'))
     })
 
-    test('skips iOS checks when not running on macOS', async () => {
+    test('skips Apple checks when not running on macOS', async () => {
         const { doctorChecks } = await import('../commands/doctor.js')
         const linux = doctorChecks('linux')
         assert.equal(linux.platform, 'linux')

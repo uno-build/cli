@@ -29,13 +29,16 @@ export const platforms: Choice[] = [
     { value: 'web', label: 'Web' },
     { value: 'android', label: 'Android' },
     { value: 'ios', label: 'iOS' },
+    { value: 'macos', label: 'macOS' },
 ]
 
 export function runSpec({
     device,
     team,
     build,
+    local = 'web',
 }: {
+    local?: 'web' | 'macos'
     device?: Device
     team?: string
     build?: string
@@ -44,11 +47,11 @@ export function runSpec({
     if (build) args.push('--build', build)
     if (!device)
         return {
-            key: 'web',
-            platform: 'web',
-            label: 'Web',
-            detail: 'Browser',
-            args: [...args, '--platform', 'web'],
+            key: local,
+            platform: local,
+            label: local === 'macos' ? 'macOS' : 'Web',
+            detail: local === 'macos' ? 'This Mac' : 'Browser',
+            args: [...args, '--platform', local],
         }
     const { platform, udid, name, kind, os } = device
     args.push('--platform', platform, '--device', udid)
@@ -116,7 +119,8 @@ export function createRunDialog(project: Project, launch: (spec: RunSpec) => voi
         cancel()
         install = build
         if (build) {
-            if (build.platform === 'web') start(runSpec({ build: build.id }))
+            if (build.platform === 'web' || build.platform === 'macos')
+                start(runSpec({ build: build.id, local: build.platform }))
             else void devices(build.platform)
             return
         }
@@ -125,7 +129,7 @@ export function createRunDialog(project: Project, launch: (spec: RunSpec) => voi
             description: ARGS.platform.description,
             items: platforms,
             accept(value) {
-                if (value === 'web') start(runSpec())
+                if (value === 'web' || value === 'macos') start(runSpec({ local: value }))
                 else void devices(value as Device['platform'])
             },
         })

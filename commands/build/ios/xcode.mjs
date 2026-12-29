@@ -31,7 +31,7 @@ import {
     realpathSync,
     writeFileSync,
 } from 'node:fs'
-import { cp, mkdir, rm, symlink } from 'node:fs/promises'
+import { cp, rm, symlink } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { Writable } from 'node:stream'
@@ -39,9 +39,9 @@ import { fileURLToPath } from 'node:url'
 import { fail, parseEvent, run, setOutput } from '../../../lib/output.js'
 import { buildNumberOf, checkBuildNumber } from '../../../lib/build-number.js'
 import { loadUnoConfig } from '../../bundle/config.mjs'
+import { appName, appVersion, copyResources, ensureFramework } from '../apple.mjs'
 import {
     bundleNative,
-    ensureRuntime,
     exec,
     homePath,
     nativeBundlePath,
@@ -50,8 +50,6 @@ import {
 
 // The other iOS steps run their tools with it.
 export { exec, homePath }
-
-const FRAMEWORK_ASSET = 'uno-ios.xcframework.zip'
 
 // The orientations iOS may launch in, the same ones main.mm allows before it applies the config.
 const LAUNCH_ORIENTATIONS = {
@@ -68,18 +66,6 @@ const LAUNCH_ORIENTATIONS = {
     'landscape-secondary': ['UIInterfaceOrientationLandscapeLeft'],
 }
 
-// The path of uno.xcframework of the release given, in the cache of ~/.uno/runtime.
-function ensureFramework(version) {
-    return ensureRuntime({
-        version,
-        platform: 'ios',
-        asset: FRAMEWORK_ASSET,
-        name: 'uno.xcframework',
-        label: 'uno.xcframework',
-        unzip: (zip_path, dir) => exec('ditto', ['-x', '-k', zip_path, dir], { announce: true }),
-    })
-}
-
 // iOS lays out the launch screen before any code runs, so the orientations it may launch in go
 // in Info.plist.
 function launchOrientations(uno_config) {
@@ -91,22 +77,6 @@ function launchOrientations(uno_config) {
         )
     }
     return orientations
-}
-
-// The version of the app, CFBundleShortVersionString, from the version of uno.config.json, which
-// is where it is changed. Without one, the app keeps MARKETING_VERSION of the Xcode project. Apple
-// takes up to three numbers separated by periods, so a semver with a prerelease or a build, like
-// 1.0.0-beta.1, fails instead of reaching the App Store as something else.
-function appVersion(uno_config) {
-    const { version } = uno_config
-    if (version === undefined) return undefined
-    if (typeof version !== 'string' || !/^\d+(\.\d+){0,2}$/.test(version)) {
-        fail(
-            `The \`version\` of uno.config.json must be up to three numbers separated by periods for iOS, like 1.2.3: ${version}`,
-            { code: 'invalid_config' },
-        )
-    }
-    return version
 }
 
 // The build number of the app, CFBundleVersion, which App Store Connect takes once for each app:
@@ -122,17 +92,6 @@ function appBuildNumber(uno_config) {
     return buildNumberOf(uno_config, flag)
 }
 
-// The name of the app under its icon, CFBundleDisplayName, from the title of uno.config.json, which
-// is where it is changed. Without one, the app keeps CFBundleName, the name it was created with.
-function appName(uno_config) {
-    const { title } = uno_config
-    if (title === undefined) return undefined
-    if (typeof title !== 'string' || title.trim() === '') {
-        fail('The `title` of uno.config.json must be a non-empty string.', { code: 'invalid_config' })
-    }
-    return title
-}
-
 // Copies into the app the resources the runtime reads from its bundle, the config, the assets and
 // the native bundle, and writes into its Info.plist the title, the version and the build number of
 // uno.config.json, the launch orientations, and whether it needs the whole screen on iPad.
@@ -141,19 +100,7 @@ async function copyUnoResources(root, { config_path, uno_config, bundle_path, ap
     const name = appName(uno_config)
     const version = appVersion(uno_config)
     const build_number = appBuildNumber(uno_config)
-    // The runtime reads it as uno.config.json, whatever the name of the file given with --config.
-    await cp(path.resolve(root, config_path), path.join(app_path, 'uno.config.json'))
-    // A project without its assets folder yet builds without one.
-    const assets_path =
-        typeof uno_config.assets === 'string' && uno_config.assets.length > 0
-            ? path.join(root, uno_config.assets)
-            : undefined
-    await rm(path.join(app_path, 'assets'), { recursive: true, force: true })
-    if (assets_path && existsSync(assets_path)) {
-        await cp(assets_path, path.join(app_path, 'assets'), { recursive: true })
-    }
-    await mkdir(path.dirname(path.join(app_path, bundle_path)), { recursive: true })
-    await cp(path.join(root, bundle_path), path.join(app_path, bundle_path))
+    await copyResources(root, { config_path, uno_config, bundle_path, app_path })
 
     if (name) {
         await exec('plutil', [
@@ -275,7 +222,7 @@ export async function prepare(root, uno_config) {
     appName(uno_config)
     appVersion(uno_config)
     await bundleNative(root, uno_config)
-    await linkFramework(root, await ensureFramework(readRuntimeVersion(root)))
+    await linkFramework(root, await ensureFramework(readRuntimeVersion(root), 'ios'))
 }
 
 const PHASES = {

@@ -20,7 +20,7 @@ The identifier of the project. uno keeps the credentials of the project under it
 
 ## title
 
-**Required.** The name of the app, as it shows under its icon. `uno build` writes it into the app: `CFBundleDisplayName` on iOS and `android:label` on Android.
+**Required.** The name of the app, as it shows under its icon. `uno build` writes it into the app: `CFBundleDisplayName` on iOS and macOS and `android:label` on Android.
 
 ```json
 {
@@ -121,9 +121,19 @@ The orientations the app may run in on iOS and Android. It defaults to `any`.
 }
 ```
 
+## window
+
+Optional macOS window settings. The title defaults to the app title. Width and height are positive numbers in points. The defaults are 1280 by 720 in a resizable window. Set `fullscreen` to `true` to start in full screen.
+
+```json
+{
+    "window": { "title": "My game", "width": 1280, "height": 720, "fullscreen": false }
+}
+```
+
 ## bundles
 
-**Required.** How the app is bundled: `bundles.native` for the iOS and Android apps, and `bundles.web` for the web. Each one is an object with the fields below.
+**Required.** How the app is bundled: `bundles.native` for the iOS, macOS and Android apps, and `bundles.web` for the web. Each one is an object with the fields below.
 
 ```json
 {

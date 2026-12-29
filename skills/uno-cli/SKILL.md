@@ -1,11 +1,11 @@
 ---
 name: uno-cli
-description: Create, run, bundle, build, sign, and publish uno apps for Web, iOS, and Android with the uno CLI (@uno.build/cli). Use when running uno commands, configuring uno.config.json, managing iOS/Android signing credentials, symbolicating stack traces, or parsing uno NDJSON output in scripts and CI.
+description: Create, run, bundle, build, sign, and publish uno apps for Web, iOS, macOS, and Android with the uno CLI (@uno.build/cli). Use when running uno commands, configuring uno.config.json, managing iOS/Android signing credentials, symbolicating stack traces, or parsing uno NDJSON output in scripts and CI.
 ---
 
 # uno CLI
 
-`uno` (`@uno.build/cli`) is the command-line tool for creating, running, bundling, building, signing, and submitting uno projects to Web, iOS, and Android.
+`uno` (`@uno.build/cli`) is the command-line tool for creating, running, bundling, building, signing, and submitting uno projects for Web, iOS, macOS, and Android.
 
 ## Rules for agents and scripts
 
@@ -19,12 +19,12 @@ description: Create, run, bundle, build, sign, and publish uno apps for Web, iOS
 ## Commands
 
 - `uno`: open the interactive TUI in the current folder (needs a terminal; without one it prints the help).
-- `uno doctor`: verify iOS (Xcode) and Android (SDK/Gradle) build environment.
+- `uno doctor`: verify the build tools for iOS, macOS and Android.
 - `uno create`: scaffold a new project (`--title`, `--engine`, `--ui`, `--app-id`, `--dir`).
 - `uno devices`: list iOS simulators, Android emulators, and connected devices.
 - `uno run`: build, install, launch, and stream console logs (`--platform`, `--device`, `--timeout`, `--exit-on-error`).
 - `uno bundle`: bundle JS/TS and WGSL shaders for `web`, `native`, or `all`.
-- `uno build`: produce distributable Web, iOS (`.ipa` / `.app`), or Android (`.apk` / `.aab`) builds.
+- `uno build`: produce distributable Web, iOS (`.ipa` / `.app`), macOS (`.app` / `.zip` / `.pkg`), or Android (`.apk` / `.aab`) builds.
 - `uno builds`: list or delete builds produced by `uno build`.
 - `uno credentials`: manage keystores, Google service account keys, Apple certificates, provisioning profiles, and App Store Connect API keys.
 - `uno submit`: upload builds to App Store Connect (TestFlight) or Google Play, or list store builds.

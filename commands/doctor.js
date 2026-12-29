@@ -1,4 +1,4 @@
-// Checks that the environment can build for Android and, on macOS, for iOS. Its result has the
+// Checks that the environment can build for Android and, on a Mac, for iOS and macOS. Its result has the
 // host platform, each check as { platform, label, passed }, and the platforms that are ready;
 // when a check fails, it is a not_ready error with the same fields.
 //
@@ -49,13 +49,23 @@ function iosChecks() {
     ]
 }
 
+function macosChecks() {
+    const [sdk_ok, version] = commandVersion('xcrun', ['--sdk', 'macosx', '--show-sdk-version'], /(\d+(?:\.\d+)+)/)
+    const clang = runCommand('xcrun', ['--sdk', 'macosx', '--find', 'clang++'])
+    return [
+        ['macOS SDK', sdk_ok && Number.parseInt(version, 10) >= 14, version],
+        ['Clang++', clang.passed],
+    ]
+}
+
 const PLATFORMS = [
     ['android', androidChecks],
     ['ios', iosChecks],
+    ['macos', macosChecks],
 ]
 
 export function doctorChecks(platform = process.platform, cwd = process.cwd()) {
-    const platforms = PLATFORMS.filter(([name]) => name !== 'ios' || platform === 'darwin')
+    const platforms = PLATFORMS.filter(([name]) => name === 'android' || platform === 'darwin')
     const checks = platforms.flatMap(([name, platformChecks]) =>
         platformChecks().map(([label, passed, version]) => ({
             platform: name,
@@ -77,7 +87,7 @@ function main() {
         {},
         parseFlags(
             {},
-            { description: 'Checks that the environment can build for Android and for iOS.' },
+            { description: 'Checks that the environment can build for Android, iOS and macOS.' },
         ),
     )
     const { platform, arch, node, cli, config, checks, ready, failed } = doctorChecks()
