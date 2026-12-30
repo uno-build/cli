@@ -104,6 +104,7 @@ function generatedFiles(dirs, args, id, pkg) {
         dist: 'dist/',
         ...(transforms.length > 0 ? { transforms } : {}),
         orientation: 'any',
+        window: { title: args.title, width: 1280, height: 720, fullscreen: false },
         bundles: {
             native: { output: 'bundle/native.js', format: 'esm', minify: true, hermes: true },
             web: { output: 'bundle/web.js', format: 'esm', minify: true },

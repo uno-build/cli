@@ -24,7 +24,7 @@ description: Create, run, bundle, build, sign, and publish uno apps for Web, iOS
 - `uno devices`: list iOS simulators, Android emulators, and connected devices.
 - `uno run`: build, install, launch, and stream console logs (`--platform`, `--device`, `--timeout`, `--exit-on-error`).
 - `uno bundle`: bundle JS/TS and WGSL shaders for `web`, `native`, or `all`.
-- `uno build`: produce distributable Web, iOS (`.ipa` / `.app`), macOS (`.app` / `.zip` / `.pkg`), or Android (`.apk` / `.aab`) builds.
+- `uno build`: produce distributable Web, iOS (`.ipa` / `.app`), macOS (`.app` / `.dmg` / `.pkg`), or Android (`.apk` / `.aab`) builds.
 - `uno builds`: list or delete builds produced by `uno build`.
 - `uno credentials`: manage keystores, Google service account keys, Apple certificates, provisioning profiles, and App Store Connect API keys.
 - `uno submit`: upload builds to App Store Connect (TestFlight) or Google Play, or list store builds.

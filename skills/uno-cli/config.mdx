@@ -123,11 +123,11 @@ The orientations the app may run in on iOS and Android. It defaults to `any`.
 
 ## window
 
-Optional macOS window settings. The title defaults to the app title. Width and height are positive numbers in points. The defaults are 1280 by 720 in a resizable window. Set `fullscreen` to `true` to start in full screen.
+`uno create` writes these macOS window settings using the project title. Width and height are positive numbers in points. Set `fullscreen` to `true` to start in full screen. If you omit `window`, macOS uses the app title and a resizable 1280 by 720 window.
 
 ```json
 {
-    "window": { "title": "My game", "width": 1280, "height": 720, "fullscreen": false }
+    "window": { "title": "My Game", "width": 1280, "height": 720, "fullscreen": false }
 }
 ```
 

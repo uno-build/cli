@@ -25,7 +25,11 @@ import process from 'node:process'
 import forge from 'node-forge'
 
 const TEAM = 'ABCDE12345'
-const NAMES = { DEVELOPMENT: 'Apple Development: Jo Doe (FGHIJ67890)', DISTRIBUTION: `Apple Distribution: Game (${TEAM})` }
+const NAMES = {
+    DEVELOPMENT: 'Apple Development: Jo Doe (FGHIJ67890)',
+    DISTRIBUTION: `Apple Distribution: Game (${TEAM})`,
+    MAC_INSTALLER_DISTRIBUTION: `3rd Party Mac Developer Installer: Game (${TEAM})`,
+}
 const DEVICE = { udid: '00008150-000168A61445401C', name: 'iPhone' }
 
 // The certificates issued and not revoked, as resources of the API.
@@ -207,11 +211,13 @@ const ROUTES = {
         })
     },
     'POST /certificates': (_params, body) => {
-        const status = Number(process.env.FAKE_APPLE_STATUS)
+        const { attributes } = JSON.parse(body).data
+        const status = Number(attributes.certificateType === 'MAC_INSTALLER_DISTRIBUTION'
+            ? process.env.FAKE_INSTALLER_STATUS : process.env.FAKE_APPLE_STATUS)
         if (status) {
             return answer(status, { errors: [{ title: 'Refused', detail: 'You already have a current certificate' }] })
         }
-        const resource = issueCertificate(JSON.parse(body).data.attributes)
+        const resource = issueCertificate(attributes)
         save([...issued(), resource])
         return answer(201, { data: resource })
     },

@@ -1,11 +1,11 @@
 // Shared build questions for the CLI and TUI. Only the CLI offers unsigned mobile builds.
-// macOS builds use ad hoc signing locally or distribution identities from Keychain.
+// macOS builds use ad hoc signing locally or distribution identities from Uno or Keychain.
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineArgs } from '../../lib/args.js'
 import { checkBuildNumber } from '../../lib/build-number.js'
 import { CONFIG_ARG, signingArgs } from './ios/args.mjs'
-import { storeTeams } from './macos/sign.mjs'
+import { defaultStoreSigning, storeTeams } from './macos/sign.mjs'
 
 // A device build of iOS: one not for the simulator, since the TUI never asks the target, which is a
 // device then.
@@ -24,8 +24,8 @@ export const IOS_DEVICE_DISTRIBUTIONS = [
     { value: 'enterprise', label: 'Enterprise', hint: '(any device, Enterprise teams)' },
 ]
 export const MAC_DISTRIBUTIONS = [
-    { value: 'local', label: 'Local', hint: '(this Mac, ad hoc signing)' },
-    { value: 'developer-id', label: 'Developer ID', hint: '(direct download, signed app in a ZIP)' },
+    { value: 'local', label: 'Local', hint: '(.app for this Mac, ad hoc signing)' },
+    { value: 'developer-id', label: 'Developer ID', hint: '(direct download, signed DMG)' },
     { value: 'app-store', label: 'Mac App Store', hint: '(signed .pkg for App Store Connect)' },
 ]
 const forAndroidRelease = (args) => args.platform === 'android' && args.release
@@ -98,7 +98,7 @@ export const ARGS = defineArgs({
     'notary-profile': {
         badge: 'notary',
         description: 'Which notarytool keychain profile? Leave empty to skip notarization.',
-        warning: 'Entering a profile submits the ZIP to Apple for notarization.',
+        warning: 'Entering a profile submits the DMG to Apple for notarization.',
         default: '',
         when: forDeveloperId,
     },
@@ -134,30 +134,31 @@ export const ARGS = defineArgs({
                 .filter((option) => option.value !== 'unsigned')
                 .map((option) => ({
                     ...option,
-                    when: (args) => onPlatform('ios')(args) && (!option.when || option.when(args)),
+                    when: (args) => forMacStore(args)
+                        ? ['managed', 'keychain'].includes(option.value)
+                        : onPlatform('ios')(args) && (!option.when || option.when(args)),
                 })),
             ...ANDROID_SIGNING.map((option) => ({ ...option, when: onPlatform('android') })),
-            // The same on both.
-            IOS_SIGNING.signing.options.find((option) => option.value === 'unsigned'),
+            {
+                ...IOS_SIGNING.signing.options.find((option) => option.value === 'unsigned'),
+                when: (args) => !forMacStore(args),
+            },
         ],
-        default: (args, given = {}) =>
-            args.platform === 'android'
-                ? given.keystore
-                    ? 'keystore'
-                    : given.unsigned
-                      ? 'unsigned'
-                      : 'project'
-                : IOS_SIGNING.signing.default(args, given),
-        when: (args) => IOS_SIGNING.signing.when(args) || forAndroidRelease(args),
+        default: (args, given = {}) => {
+            if (forMacStore(args)) return defaultStoreSigning(given.team)
+            if (args.platform === 'android') return given.keystore ? 'keystore' : given.unsigned ? 'unsigned' : 'project'
+            return IOS_SIGNING.signing.default(args, given)
+        },
+        when: (args) => forMacStore(args) || IOS_SIGNING.signing.when(args) || forAndroidRelease(args),
     },
     ...IOS_REST,
     team: {
         ...IOS_REST.team,
         when: (args) => forMacStore(args) || IOS_REST.team.when(args),
-        options: (args) => forMacStore(args) ? storeTeams() : IOS_REST.team.options(args),
+        options: (args) => forMacStore(args) ? storeTeams({ signing: args.signing }) : IOS_REST.team.options(args),
         default: (args) => {
             if (!forMacStore(args)) return IOS_REST.team.default(args)
-            const teams = storeTeams()
+            const teams = storeTeams({ signing: args.signing })
             return teams.length === 1 ? teams[0].value : undefined
         },
     },

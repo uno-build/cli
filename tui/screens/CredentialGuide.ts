@@ -111,7 +111,7 @@ export function credentialGuide(frame: Frame, area: Rect, section: Section, sele
         steps.forEach((pieces, i) => paragraph(pieces, i + 1))
     } else if (section === 'certificates')
         paragraph(
-            ['No certificates: the device builds can only be signed by Xcode.'],
+            ['No certificates yet. Import a .p12 or create one with an App Store Connect team key.'],
             undefined,
             theme.text.disabled,
         )

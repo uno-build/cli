@@ -1,5 +1,5 @@
 import { listArgs, storeInfo, startUpload, UPLOADED_FOR } from '../lib/submit.js'
-import type { Platform } from './navigation.ts'
+import type { StorePlatform } from './navigation.ts'
 import type { Project } from './project.ts'
 
 interface StoreListing {
@@ -28,11 +28,11 @@ interface Store {
 // the list or eligibility of another, even if the user switches tabs mid-query.
 export function createStores(project: Project) {
     const { dir, submitter, execute } = project
-    const stores = new Map<Platform, Store>()
-    let current: Platform | undefined
+    const stores = new Map<StorePlatform, Store>()
+    let current: StorePlatform | undefined
     let closed = false
 
-    async function load(platform: Platform, store: Store) {
+    async function load(platform: StorePlatform, store: Store) {
         if (!execute || !store.appId || !store.hasKey || closed) return
         store.loading?.abort()
         const request = new AbortController()
@@ -65,7 +65,7 @@ export function createStores(project: Project) {
 
     // Only read the native project and credential files on entry or after a
     // submission. The runner keeps the last command per platform across tabs.
-    function read(platform: Platform) {
+    function read(platform: StorePlatform) {
         const job = submitter?.targets.get(platform)
         const finished = job && !job.command ? job.commands.at(-1)?.id : undefined
         let store = stores.get(platform)
@@ -85,7 +85,7 @@ export function createStores(project: Project) {
         return store
     }
 
-    function upload(build: { store: Platform; key: string }) {
+    function upload(build: { store: StorePlatform; key: string }) {
         if (!dir || !submitter || closed) return
         const store = stores.get(build.store)
         if (!store?.hasKey || store.loading) return
@@ -95,7 +95,7 @@ export function createStores(project: Project) {
     return {
         read,
         upload,
-        retry(platform: Platform) {
+        retry(platform: StorePlatform) {
             const store = stores.get(platform)
             if (store && !store.loading) void load(platform, store)
         },

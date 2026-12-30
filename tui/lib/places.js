@@ -4,10 +4,10 @@
 // a place from here, never its ids by hand: SECTIONS is what CredentialsTab draws, so a place that
 // is not in it fails the test of places.
 export const PLACES = {
-    iosProfiles: { platform: 'ios', section: 'projects', label: 'Profiles' },
-    iosCertificates: { platform: 'ios', section: 'certificates', label: 'Certificates (.p12)' },
+    iosProfiles: { platform: 'apple', section: 'projects', label: 'Profiles (iOS)' },
+    appleCertificates: { platform: 'apple', section: 'certificates', label: 'Certificates (.p12)' },
     appStoreConnectKey: {
-        platform: 'ios',
+        platform: 'apple',
         section: 'app-store-connect',
         label: 'App Store Connect API key (.p8)',
     },
@@ -21,7 +21,7 @@ export const PLACES = {
 
 // The sections of each platform of the credentials, in the order of their tabs.
 export const SECTIONS = {
-    ios: [PLACES.iosProfiles, PLACES.iosCertificates, PLACES.appStoreConnectKey],
+    apple: [PLACES.iosProfiles, PLACES.appleCertificates, PLACES.appStoreConnectKey],
     android: [PLACES.androidKeystores, PLACES.serviceAccountKey],
 }
 
@@ -38,7 +38,7 @@ export function errorPlace(error) {
     if (error?.code !== 'missing_credentials') return undefined
     if (/keystore/i.test(error.message)) return PLACES.androidKeystores
     if (/provisioning profile of this project/i.test(error.message)) return PLACES.iosProfiles
-    if (/certificate/i.test(error.message)) return PLACES.iosCertificates
+    if (/certificate|Mac App Store|Mac Installer Distribution|macOS signing/i.test(error.message)) return PLACES.appleCertificates
     return undefined
 }
 

@@ -7,13 +7,13 @@
 //                        [--config <file>]
 //        uno credentials --platform android --type service-account-key --action import|list|export|remove
 //                        [--file <key>.json] [--id <id>] [--dir <folder>]
-//        uno credentials --platform ios --type certificate --action create|import|list|export|remove
-//                        [--kind development|distribution] [--issuer-id <id>] [--file <.p12>] [--id <id>]
+//        uno credentials --platform apple|ios|macos --type certificate --action create|ensure|import|list|export|remove
+//                        [--kind development|distribution|mac-installer] [--issuer-id <id>] [--file <.p12>] [--id <id>]
 //                        [--dir <folder>]
 //        uno credentials --platform ios --type profile --action create|import|list|export|remove
 //                        [--distribution app-store|ad-hoc|development] [--certificate <id>]
 //                        [--file <.mobileprovision>] [--project <project id>] [--all] [--id <id>] [--dir <folder>]
-//        uno credentials --platform ios --type api-key --action import|list|export|remove
+//        uno credentials --platform apple|ios|macos --type api-key --action import|list|export|remove
 //                        [--file <AuthKey_XXXX.p8>] [--key-id <id>] [--issuer-id <id>] [--id <id>] [--dir <folder>]
 //
 // Each credential kept has an id, which list gives, and export and remove take with --id. export writes a copy of it
@@ -29,7 +29,8 @@
 // A Google service account key is of the account, not of a project: import takes the .json that Google Cloud lets
 // download once, once Google takes it, and fails when its service account has one, which has to be removed first.
 //
-// A certificate of iOS is of the account, not of a project: create has Apple make one of --kind, with the API key
+// iOS and macOS share Apple credentials. For the Mac App Store, ensure creates the missing app and installer
+// identities for the selected team. The create action requests a certificate of --kind using the API key
 // kept for the team of --issuer-id, which it takes when uno keeps one only, import takes a .p12, whose password is
 // UNO_CERTIFICATE_PASSWORD, or its .password file, and list gives them all, with their id in Apple and whether Apple
 // still has them, asked with the API keys kept. A provisioning profile is of a project, like the keystore, one for
@@ -68,6 +69,7 @@ import {
 } from './credentials/ios/certificate.mjs'
 import { createProfile, exportProfile, importProfile, listProfiles, removeProfile } from './credentials/ios/profile.mjs'
 import { exportApiKey, importApiKey, listApiKeys, removeApiKey } from './credentials/ios/api-key.mjs'
+import { ensureStoreCertificates } from './credentials/macos.mjs'
 
 // The questions live in credentials/args.mjs, which the TUI asks too.
 export { ARGS }
@@ -108,16 +110,18 @@ async function main() {
 
     if (args.type === 'certificate') {
         switch (args.action) {
+            case 'ensure':
+                return ensureStoreCertificates(args['issuer-id'])
             case 'create':
                 return createCertificate(args.kind, args['issuer-id'])
             case 'import':
-                return importCertificate(args.file)
+                return importCertificate(args.file, args.platform)
             case 'list':
-                return listCertificates()
+                return listCertificates(args.platform)
             case 'export':
-                return exportCertificate(args.id, args.dir)
+                return exportCertificate(args.id, args.dir, args.platform)
             case 'remove':
-                return removeCertificate(args.id)
+                return removeCertificate(args.id, args.platform)
         }
     }
     if (args.type === 'api-key') {

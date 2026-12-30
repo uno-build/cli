@@ -45,7 +45,8 @@ async function main() {
     // signing, which the flags of the signing say to it.
     const { platform, signing, ...rest } = args
     if (platform === 'ios' && rest.team) rest.team = teamId(rest.team)
-    if (signing === 'managed') rest.managed = true
+    if (platform === 'macos' && signing) rest.signing = signing
+    else if (signing === 'managed') rest.managed = true
     // An unsigned build of iOS is for no distribution yet: it is signed for one later. The
     // distribution is asked before the signing, so its default is dropped here, and one given fails.
     if (platform === 'ios' && signing === 'unsigned') {

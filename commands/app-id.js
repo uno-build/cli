@@ -34,7 +34,7 @@ async function registeringKey(team) {
     if (!team) return keys.length === 1 ? keyWithTeam(keys[0]).catch(() => keys[0]) : undefined
     for (const key of keys) {
         const found = await keyWithTeam(key).catch(() => key)
-        if (found.team === team) return found
+        if (found.team === team || found.issuerId === team) return found
     }
     return undefined
 }

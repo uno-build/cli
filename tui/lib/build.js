@@ -5,7 +5,7 @@ import { relative, resolve } from 'node:path'
 import { keystoreOpens, keystorePassword } from '../../commands/build/android/sign.mjs'
 import { ARGS as BUILD_ARGS, IOS_DEVICE_DISTRIBUTIONS, MAC_DISTRIBUTIONS, forMacStore } from '../../commands/build/args.mjs'
 import { P12_PASSWORD_ARG, asFlags as buildFlags } from '../../commands/build/ios/args.mjs'
-import { developerIds } from '../../commands/build/macos/sign.mjs'
+import { developerIds, storeTeams } from '../../commands/build/macos/sign.mjs'
 import { apiKeyOptions, profileCertificateOptions } from '../../commands/credentials/args.mjs'
 import { toOptions } from '../../lib/args.js'
 import { DISTRIBUTIONS, IDENTITY_KINDS } from '../../lib/apple.js'
@@ -21,6 +21,7 @@ import {
 } from '../../lib/credentials.js'
 import { projectConfig } from '../../lib/projects.js'
 import { appIdArg } from './app-id.js'
+import { API_KEY, API_KEY_ARGS, MAC_CERTIFICATE, importCredential } from './credentials.js'
 
 // What to build for the answers of the build dialog, as a target of the runner: "uno build" with
 // every answer as a flag, so it asks nothing. Each build has a row of its own, apart from the ones
@@ -149,12 +150,12 @@ export function createBuildWorkflow(dir, execute) {
     // them: the keystore of Android, or the provisioning profile of iOS, and the certificate it includes
     // when uno keeps none of its kind. The team key that creates the certificate is an argument of uno
     // credentials, not of uno build.
-    const CREDENTIALS_ONLY = ['issuer-id', 'app-id']
+    const CREDENTIALS_ONLY = ['issuer-id', 'app-id', 'file', 'key-id', 'mac-issuer-id']
     function buildTarget(asked) {
         const { platform, ...given } = asked
         const making = given.signing === 'create' || given.signing === 'import'
         const answers = making
-            ? { ...given, signing: platform === 'ios' ? 'managed' : 'project' }
+            ? { ...given, signing: platform === 'android' ? 'project' : 'managed' }
             : given
         const flags = Object.fromEntries(
             Object.entries(answers).filter(
@@ -170,6 +171,18 @@ export function createBuildWorkflow(dir, execute) {
                 .map(([name, variable]) => [variable, answers[name]]),
         )
         const type = buildDetail({ platform, ...answers })
+        let before = []
+        if (forMacStore(asked) && making) {
+            const issuer = given['mac-issuer-id'] ?? given.team
+            before.push([...MAC_CERTIFICATE, '--action', 'ensure', '--issuer-id', issuer])
+            flags.team = signingTeam(asked)
+        } else if (platform === 'ios') {
+            before = iosCredentialsFirst(given)
+        } else if (given.signing === 'create') {
+            before.push([...ANDROID_KEYSTORE, 'create'])
+        } else if (given.signing === 'import') {
+            before.push([...ANDROID_KEYSTORE, 'import', '--file', resolve(dir, given.keystore)])
+        }
         const store =
             (platform === 'ios' && given.distribution === 'app-store') ||
             (platform === 'android' && given.format === 'aab')
@@ -181,20 +194,17 @@ export function createBuildWorkflow(dir, execute) {
             store: store ? platform : undefined,
             args: ['build', '--platform', platform, ...buildFlags(flags)],
             env: Object.keys(env).length > 0 ? env : undefined,
-            before:
-                platform === 'ios'
-                    ? iosCredentialsFirst(given)
-                    : given.signing === 'create'
-                      ? [[...ANDROID_KEYSTORE, 'create']]
-                      : given.signing === 'import'
-                        ? [[...ANDROID_KEYSTORE, 'import', '--file', resolve(dir, given.keystore)]]
-                        : [],
+            before,
         }
     }
 
-    // The team of Apple that signs an iOS build, which the app id is registered in: the one of Xcode, or
-    // the one of the certificate, or of the key that creates it; undefined when it is not known.
+    // Register the app ID with the team that will sign the build.
     function signingTeam(given) {
+        if (forMacStore(given)) {
+            if (given.signing === 'managed' || given.signing === 'keychain') return given.team
+            const issuer = given['mac-issuer-id'] ?? given.team
+            return savedApiKeys().find((key) => key.issuerId === issuer)?.team ?? issuer
+        }
         if (given.signing === 'team') return given.team
         if (given.certificate)
             return savedCertificates().find((certificate) => certificate.id === given.certificate)
@@ -288,6 +298,21 @@ export function createBuildWorkflow(dir, execute) {
     // passwords, which only the TUI asks.
     const AFTER = {
         signing: [['issuer-id', ISSUER_ARG]],
+        team: [
+            ['file', { ...API_KEY_ARGS.file, when: importingMacKey }],
+            ['key-id', { ...API_KEY_ARGS['key-id'], when: importingMacKey }],
+            ['mac-issuer-id', {
+                ...API_KEY_ARGS['issuer-id'],
+                when: importingMacKey,
+                confirm: {
+                    text: 'Checking the team key with Apple and saving it',
+                    async run(issuer, answers) {
+                        const { args } = importCredential(API_KEY, { ...answers, 'issuer-id': issuer })
+                        await execute(args)
+                    },
+                },
+            }],
+        ],
         'identity-p12': [['identity-password', P12_PASSWORD_ARG]],
         keystore: [['keystore-password', KEYSTORE_PASSWORD_ARG]],
     }
@@ -325,6 +350,7 @@ export function createBuildWorkflow(dir, execute) {
             return Boolean(id) && !keystore
         },
         options: (args) => {
+            if (forMacStore(args)) return macSigningOptions()
             const options = toOptions(BUILD_ARGS.signing.options).filter(
                 (option) => !option.when || option.when(args),
             )
@@ -381,6 +407,7 @@ export function createBuildWorkflow(dir, execute) {
                   }
                 : undefined,
         default: (args, given) => {
+            if (forMacStore(args)) return macSigningOptions()[0].value
             const way = BUILD_ARGS.signing.default(args, given)
             if (args.platform === 'ios') {
                 if (way === 'team') return way
@@ -449,16 +476,16 @@ export function createBuildWorkflow(dir, execute) {
     // ASK_APPLE_FOR. Without an answer, as without a network, there is no warning but the one of a
     // profile expired, and no certificate is left out but the expired ones.
     const ASK_APPLE_FOR = 8000
-    function askApple() {
+    function askApple(platform = 'ios') {
         const id = projectConfig(dir)?.id
         appleSays = new Map()
         certificateStatus = new Map()
         const certificates =
-            savedCertificates().length > 0
+            savedCertificates(platform).length > 0
                 ? execute([
                       'credentials',
                       '--platform',
-                      'ios',
+                      platform,
                       '--type',
                       'certificate',
                       '--action',
@@ -475,7 +502,7 @@ export function createBuildWorkflow(dir, execute) {
                       .catch(() => {})
                 : Promise.resolve()
         const profiles =
-            id && IOS_DISTRIBUTIONS.some((distribution) => savedProfile(id, distribution))
+            platform === 'ios' && id && IOS_DISTRIBUTIONS.some((distribution) => savedProfile(id, distribution))
                 ? execute([
                       'credentials',
                       '--platform',
@@ -497,8 +524,8 @@ export function createBuildWorkflow(dir, execute) {
     const BUILD_PREPARE = {
         signing: {
             text: 'Asking Apple about the profiles and certificates',
-            async run({ platform }) {
-                if (platform !== 'ios' || !asking) return
+            async run() {
+                if (!asking) return
                 let timer
                 try {
                     await Promise.race([
@@ -614,6 +641,43 @@ export function createBuildWorkflow(dir, execute) {
     // debug APK is what uno run makes. On the command line it is debug unless --release.
     const RELEASE_ARG = { ...BUILD_ARGS.release, default: true, ask: false }
 
+    function unoMacTeams() {
+        const certificates = savedCertificates('macos').map((item) => ({
+            ...item, status: certificateStatus.get(item.id),
+        }))
+        return storeTeams({ signing: 'managed', certificates, prepare: true })
+    }
+
+    function macTeams(signing) {
+        if (signing === 'keychain') return storeTeams({ signing })
+        return unoMacTeams().filter((team) => Boolean(team.create) === (signing === 'create'))
+    }
+
+    function macSigningOptions() {
+        const teams = unoMacTeams()
+        const options = []
+        if (teams.some((team) => !team.create))
+            options.push({ value: 'managed', label: 'Uno credentials', hint: '(app and installer)' })
+        if (teams.some((team) => team.create))
+            options.push({ value: 'create', label: 'Create Mac App Store certificates', hint: '(only missing certificates)' })
+        if (!teams.length)
+            options.push({ value: 'import', label: 'Create Mac App Store certificates', hint: '(import a team key)' })
+        options.push({ value: 'keychain', label: 'Keychain', hint: '(use certificates on this Mac)' })
+        return options
+    }
+
+    function importingMacKey(args) {
+        return forMacStore(args) && args.signing === 'import'
+    }
+
+    const TEAM_ARG = {
+        ...BUILD_ARGS.team,
+        when: (args) => BUILD_ARGS.team.when(args) && !importingMacKey(args),
+        ask: (args) => !forMacStore(args) || macTeams(args.signing).length > 1,
+        default: (args) => forMacStore(args) ? macTeams(args.signing)[0].value : BUILD_ARGS.team.default(args),
+        options: (args) => forMacStore(args) ? macTeams(args.signing) : BUILD_ARGS.team.options(args),
+    }
+
     // Signed iOS device builds, the Mac App Store and Google Play need a final app ID.
     const APP_ID_ARG = appIdArg(
         (args) =>
@@ -622,7 +686,7 @@ export function createBuildWorkflow(dir, execute) {
                 args.signing !== 'unsigned') ||
             forMacStore(args) ||
             (args.platform === 'android' && args.format === 'aab'),
-        { dir, execute, team: (args) => (args.platform === 'ios' ? signingTeam(args) : args.team) },
+        { dir, execute, team: (args) => (args.platform === 'android' ? undefined : signingTeam(args)) },
     )
 
     // The format of an Android build, as the TUI asks it: AAB by default, since a release build is
@@ -634,6 +698,7 @@ export function createBuildWorkflow(dir, execute) {
             ...BUILD_ARGS,
             distribution: DISTRIBUTION_ARG,
             'developer-id': { ...BUILD_ARGS['developer-id'], options: developerIds },
+            team: TEAM_ARG,
             release: RELEASE_ARG,
             format: FORMAT_ARG,
             signing: SIGNING_ARG,

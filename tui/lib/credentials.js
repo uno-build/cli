@@ -13,9 +13,10 @@ import { downloadsFolder, tildePath } from './paths.js'
 import { appIdArg } from './app-id.js'
 
 export const KEYSTORE = ['credentials', '--platform', 'android', '--type', 'keystore']
-export const CERTIFICATE = ['credentials', '--platform', 'ios', '--type', 'certificate']
+export const CERTIFICATE = ['credentials', '--platform', 'apple', '--type', 'certificate']
 export const PROFILE = ['credentials', '--platform', 'ios', '--type', 'profile']
-export const API_KEY = ['credentials', '--platform', 'ios', '--type', 'api-key']
+export const API_KEY = ['credentials', '--platform', 'apple', '--type', 'api-key']
+export const MAC_CERTIFICATE = ['credentials', '--platform', 'macos', '--type', 'certificate']
 export const SERVICE_ACCOUNT_KEY = [
     'credentials',
     '--platform',
@@ -67,7 +68,11 @@ export const CERTIFICATE_ARGS = {
 // The questions of creating a certificate: its kind, distribution by default, and the team whose key
 // has Apple make it, asked only when uno keeps the keys of more than one. keys: apiKeyOptions().
 export const createCertificateArgs = (keys) => ({
-    kind: { ...CREDENTIALS_ARGS.kind, when: undefined, default: 'distribution' },
+    kind: {
+        ...CREDENTIALS_ARGS.kind,
+        when: undefined,
+        default: 'distribution',
+    },
     'issuer-id': {
         badge: 'team',
         description: 'With the key of which team?',
@@ -302,7 +307,13 @@ export function certificateTeams(certificates) {
     return [...teams.values()]
 }
 
-export const CERTIFICATE_KINDS = { development: 'Development', distribution: 'Distribution' }
+export const CERTIFICATE_KINDS = {
+    development: 'Development',
+    distribution: 'Distribution',
+    'mac-installer': 'Installer',
+    'mac-application': 'Mac App',
+    'developer-id': 'Developer ID',
+}
 
 export function profileProjects(profiles, dir) {
     // The profiles by project, as projectRows takes them.
@@ -323,7 +334,7 @@ export function profileProjects(profiles, dir) {
 export const removeCertificateArgs = (record) =>
     confirmArgs(
         `Delete the certificate ${record.name}?`,
-        'Without a copy of its .p12 it no longer signs here, but you can create another one: the apps of the App Store are not affected. Revoking it in Apple stops the ad hoc builds it signed.',
+        'This removes the local copy for every project and platform that uses it. Keep a backup of the .p12. The certificate stays active at Apple.',
     )
 
 export const removeApiKeyArgs = (record) =>

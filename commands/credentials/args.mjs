@@ -14,7 +14,8 @@ const doing =
 // For an option: parseFlags checks a flag before the arguments above it are known, and resolveArgs
 // with them, so it holds while the one it depends on is not known.
 const ofType = (type) => (args) => !args.type || args.type === type
-const onPlatform = (platform) => (args) => !args.platform || args.platform === platform
+const onPlatform = (...platforms) => (args) => !args.platform || platforms.includes(args.platform)
+const onApple = onPlatform('apple', 'ios', 'macos')
 const importing = (type) => (args) => args.type === type && args.action === 'import'
 const creating = (type) => (args) => args.type === type && args.action === 'create'
 // The types of the account, not of a project, which take neither --project nor --all.
@@ -62,7 +63,9 @@ export const ARGS = defineArgs({
         description: 'Which platform?',
         options: [
             { value: 'android', label: 'Android' },
+            { value: 'apple', label: 'Apple' },
             { value: 'ios', label: 'iOS' },
+            { value: 'macos', label: 'macOS' },
         ],
     },
     type: {
@@ -84,8 +87,8 @@ export const ARGS = defineArgs({
             {
                 value: 'certificate',
                 label: 'Certificate',
-                hint: '(a .p12 of the account, which signs the apps of every project)',
-                when: onPlatform('ios'),
+                hint: '(a .p12 signing identity of the account)',
+                when: onApple,
             },
             {
                 value: 'profile',
@@ -97,7 +100,7 @@ export const ARGS = defineArgs({
                 value: 'api-key',
                 label: 'App Store Connect API key',
                 hint: '(a team .p8, which makes certificates and profiles and uploads to the App Store)',
-                when: onPlatform('ios'),
+                when: onApple,
             },
         ],
     },
@@ -106,6 +109,12 @@ export const ARGS = defineArgs({
         description: 'What should we do?',
         options: [
             { value: 'list', label: 'List', hint: '(the ones uno keeps)' },
+            {
+                value: 'ensure',
+                label: 'Prepare Mac App Store certificates',
+                hint: '(create only missing signing identities for this team)',
+                when: (args) => onPlatform('macos')(args) && ofType('certificate')(args),
+            },
             {
                 value: 'create',
                 label: 'Create',
@@ -148,10 +157,11 @@ export const ARGS = defineArgs({
         options: [
             {
                 value: 'distribution',
-                label: 'Distribution',
-                hint: '(signs for the App Store and ad hoc)',
+                label: 'Apple Distribution',
+                hint: '(signs iOS and macOS apps for the App Store)',
             },
-            { value: 'development', label: 'Development', hint: '(signs for the devices of the team)' },
+            { value: 'development', label: 'Development', hint: '(signs for the devices of the team)', when: onPlatform('apple', 'ios') },
+            { value: 'mac-installer', label: 'Mac Installer Distribution', hint: '(signs the .pkg)', when: onPlatform('apple', 'macos') },
         ],
         when: creating('certificate'),
     },
@@ -187,7 +197,7 @@ export const ARGS = defineArgs({
         placeholder: '57246542-96fe-1a63-e053-0824d011072a',
         required: true,
         default: (args) => {
-            if (args.action !== 'create') return undefined
+            if (!doing('create', 'ensure')(args)) return undefined
             const options = apiKeyOptions()
             if (options.length === 1) return options[0].value
             if (options.length === 0) {
@@ -206,10 +216,10 @@ export const ARGS = defineArgs({
         validate: (value, args) => {
             if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value))
                 return `Not an issuer id: ${value}`
-            if (args.action !== 'create' || apiKeyOptions().some((option) => option.value === value)) return true
+            if (!doing('create', 'ensure')(args) || apiKeyOptions().some((option) => option.value === value)) return true
             return `uno keeps no App Store Connect API key of the team ${value}: --type api-key --action list gives the ones it keeps.`
         },
-        when: (args) => importing('api-key')(args) || creating('certificate')(args),
+        when: (args) => importing('api-key')(args) || creating('certificate')(args) || args.action === 'ensure',
     },
     // The certificate that the profile to create includes, by its id, as list gives it. It takes the one there is of its
     // kind by default (see profileCertificateOptions); without any it fails with no_certificate, and with more than one

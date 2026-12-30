@@ -13,6 +13,7 @@ import { theme } from "./theme.js"
 export { formatBytes }
 
 export function buildArtifact(data) {
+    if (data.dmg) return data.dmg
     if (data.signing === "developer-id") return data.zip
     return data.pkg ?? data.ipa ?? data.app ?? data.aab ?? data.apk ?? data.dir
 }
@@ -409,6 +410,8 @@ const RESULTS = {
     credentials: (data, _cwd, args) => {
         const type = CREDENTIALS[flagOf(args, "type")] ?? CREDENTIALS.keystore
         const action = flagOf(args, "action")
+        if (action === "ensure")
+            return { lines: [line("success", `${symbols.success} Mac App Store certificates ready for team ${data.team}`)] }
         if (action === "list") {
             const count = data[type.key].length
             return { lines: [line(count ? "success" : "note", `${count ? `${symbols.success} ` : ""}${plural(count, type.one)}`)] }

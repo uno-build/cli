@@ -23,7 +23,7 @@ test('create can retry a failed lookup and keeps dependencies if npm install fai
     const PATH = win ? cwd + ';' + join(process.env.SystemRoot, 'System32') : cwd
     const npm = join(cwd, win ? 'npm.cmd' : 'npm')
     const run = () => spawnSync(process.execPath, [
-        create, '--title', 'My Game', '--dir', dir, '--engine', 'three', '--ui', 'react',
+        create, '--title', 'Space Race', '--dir', dir, '--engine', 'three', '--ui', 'react',
     ], {
         cwd, encoding: 'utf8',
         env: { ...process.env, HOME: cwd, USERPROFILE: cwd, PATH, UNO_OUTPUT: 'ndjson' },
@@ -44,6 +44,8 @@ test('create can retry a failed lookup and keeps dependencies if npm install fai
     assert.equal(install.status, 1, install.stderr)
     assert.match(install.stdout, /npm install failed/)
     assert.equal(existsSync(projects), false)
+    const config = JSON.parse(readFileSync(join(dir, 'uno.config.json'), 'utf8'))
+    assert.deepEqual(config.window, { title: 'Space Race', width: 1280, height: 720, fullscreen: false })
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
     assert.deepEqual({ ...pkg.dependencies, ...pkg.devDependencies }, peers)
     assert.deepEqual(Object.keys(pkg.devDependencies).sort(), ['@types/react', '@types/three'])

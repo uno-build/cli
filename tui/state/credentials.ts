@@ -42,7 +42,7 @@ const sections = {
         name: 'provisioning profile',
         read: () => keptProfiles(undefined),
     },
-    certificates: { command: CERTIFICATE, name: 'certificate', read: keptCertificates },
+    certificates: { command: CERTIFICATE, name: 'certificate', read: () => keptCertificates('apple') },
     apiKeys: { command: API_KEY, name: 'App Store Connect API key', read: savedApiKeys },
     keystores: {
         command: KEYSTORE,
@@ -131,7 +131,7 @@ interface Notice {
     text: string
     error?: boolean
     hint?: string
-    place?: typeof PLACES.iosCertificates
+    place?: typeof PLACES.appleCertificates
     exported?: Exported
 }
 type Action = 'create' | 'import' | 'export' | 'remove'
@@ -351,7 +351,7 @@ export function createCredentials(project: Project, nav: Navigation) {
             if (options.length) return prompt(createProfileArgs(options, owner?.path, confirmId))
             message = {
                 text: 'To create a profile you need a certificate. Create or import one in',
-                place: PLACES.iosCertificates,
+                place: PLACES.appleCertificates,
             }
         }
     }

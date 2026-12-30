@@ -1,5 +1,5 @@
-// The certificates of Apple that uno keeps, of the account and not of a project: each .p12 with its certificate and
-// its key, which signs the apps of every project whose provisioning profile includes it (see build/ios/credentials.mjs).
+// Apple certificates and their private keys are shared across projects. An Apple Distribution
+// certificate can sign both an iOS app and a Mac App Store app for the same team.
 // Kept in ~/.uno/credentials as an apple.certificate (see lib/credentials.js): a copy of the .p12, with what it says of
 // it in its record, so that nothing else has to open it: its SHA-1, its kind, its name, its team, its password, when
 // it expires and its id in Apple, which its page in developer.apple.com has.
@@ -18,6 +18,7 @@ import { spawnSync } from 'node:child_process'
 import { CERTIFICATES_URL, IDENTITY_KINDS, api, createToken, identityKind, p12Opens } from '../../../lib/apple.js'
 import {
     addCredential,
+    certificateFor,
     exportCredential,
     learnCredential,
     removeCredential,
@@ -81,13 +82,13 @@ function readCertificate(p12, file, password) {
 }
 
 // Imports the certificate of a .p12, with its password, as one of the account.
-export async function importCertificate(file) {
+export async function importCertificate(file, platform = 'ios') {
     const source = path.resolve(file)
     const password = certificatePassword(source)
     const { sha1, name, team, serialNumber, expires } = readCertificate(source, file, password)
     const kind = identityKind(name)
-    if (!kind) {
-        fail(`${file} is not an Apple Development or Apple Distribution certificate: it is ${name}.`, {
+    if (!certificateFor({ kind, name }, platform) || !team) {
+        fail(`The certificate in ${file} cannot sign for ${platform} (${name}).`, {
             code: 'invalid_credentials',
         })
     }
@@ -96,14 +97,14 @@ export async function importCertificate(file) {
             code: 'invalid_credentials',
         })
     }
-    failIfKept(sha1)
+    failIfKept(sha1, savedCertificates(platform))
     const { certificates } = await appleCertificates({ quiet: true })
     const id = certificates.find((certificate) => sameSerial(certificate.serialNumber, serialNumber))?.id
     return keepCertificate({ id, sha1, name, team, kind, serialNumber, expires, password, p12: readFileSync(source) })
 }
 
 // Fails when uno keeps the certificate of a SHA-1, among the ones given, or the ones it keeps.
-function failIfKept(sha1, certificates = savedCertificates()) {
+function failIfKept(sha1, certificates) {
     const kept = certificates.find((certificate) => certificate.sha1 === sha1)
     if (kept) fail(`uno keeps this certificate already: ${kept.id}.`, { code: 'credentials_exist' })
 }
@@ -120,7 +121,7 @@ async function keepCertificate({ id, sha1, name, team, kind, serialNumber, expir
     return describe(record)
 }
 
-// Has Apple create a certificate of the kind given, development or distribution, with the team key of App Store
+// Has Apple create a certificate of the kind given with the team key of App Store
 // Connect kept for the team of issuerId, and keeps it. Apple allows few distribution certificates at once in a team:
 // when it has them, it fails with certificate_limit.
 export async function createCertificate(kind, issuerId) {
@@ -198,16 +199,16 @@ export async function appleCertificates({ quiet = false } = {}) {
 
 // The certificates kept, the ones that expire last first, as uno knows them without asking Apple, which the TUI shows
 // while list asks.
-export function keptCertificates() {
-    return savedCertificates().map(describe)
+export function keptCertificates(platform = 'ios') {
+    return savedCertificates(platform).map(describe)
 }
 
 // The certificates kept, the ones that expire last first, each with its status in Apple: active, revoked when Apple
 // has the certificates of its team without it, expired, no_key when uno keeps no key of its team, as for one of a team
 // of another account, or unknown when a key could not ask Apple, which may be the one of its team, as without a
 // network. The id in Apple of each, once found, is kept with it.
-export async function listCertificates() {
-    const kept = savedCertificates()
+export async function listCertificates(platform = 'ios') {
+    const kept = savedCertificates(platform)
     const expired = (certificate) => new Date(certificate.expires) < new Date()
     if (kept.length === 0) return { certificates: [] }
     const apple = await appleCertificates()
@@ -232,26 +233,31 @@ export async function listCertificates() {
     return { certificates: listed }
 }
 
-// Writes a copy of a certificate into dir, as apple-<kind>-<start of its SHA-1>.p12, with its password next to it in a
-// .password file of that name, as import takes them back.
-export async function exportCertificate(id, dir) {
-    const saved =
-        savedCredential('certificate', id) ??
-        fail(`uno keeps no certificate ${id}.`, {
+function certificateOf(id, platform) {
+    const saved = savedCredential('certificate', id)
+    if (!saved || !certificateFor(saved, platform))
+        fail(`uno keeps no ${platform} certificate ${id}.`, {
             code: 'not_found',
-            hint: 'uno credentials --platform ios --type certificate --action list lists them.',
+            hint: `uno credentials --platform ${platform} --type certificate --action list lists them.`,
         })
+    return saved
+}
+
+// Export the .p12 with its password next to it as import expects.
+export async function exportCertificate(id, dir, platform = 'ios') {
+    const saved = certificateOf(id, platform)
     const files = await exportCredential(saved, dir, `apple-${saved.kind}-${saved.sha1.slice(0, 8)}.p12`)
     return { ...describe(saved), ...files }
 }
 
 // Removes a certificate by its id.
-export async function removeCertificate(id) {
+export async function removeCertificate(id, platform = 'ios') {
+    certificateOf(id, platform)
     const removed = await removeCredential('certificate', id)
     if (!removed) {
         fail(`uno keeps no certificate ${id}.`, {
             code: 'not_found',
-            hint: 'uno credentials --platform ios --type certificate --action list lists them.',
+            hint: `uno credentials --platform ${platform} --type certificate --action list lists them.`,
         })
     }
     return { removed: describe(removed) }

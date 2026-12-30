@@ -10,6 +10,7 @@ import { fail, step } from '../../../lib/output.js'
 import { slug } from '../../../lib/text.js'
 import { appName, appVersion, copyResources, ensureFramework } from '../apple.mjs'
 import { bundleNative, exec, nativeBundlePath, readRuntimeVersion } from '../native.mjs'
+import { withMacIdentity } from './sign.mjs'
 
 const TEMPLATE = fileURLToPath(new URL('../../../templates/base/platforms/macos/', import.meta.url))
 const MINIMUM = '14.0'
@@ -19,6 +20,13 @@ const ICON_FILE = 'AppIcon.icns'
 function hostFile(root, name) {
     const file = path.join(root, 'platforms/macos', name)
     return existsSync(file) ? file : path.join(TEMPLATE, name)
+}
+
+export function appIcon(root) {
+    const mac = path.join(root, 'platforms/macos/icon.png')
+    if (existsSync(mac)) return mac
+    const ios = path.join(root, 'platforms/ios/Assets.xcassets/AppIcon.appiconset/icon-1024.png')
+    return existsSync(ios) ? ios : path.join(TEMPLATE, 'icon.png')
 }
 
 export function requireMac() {
@@ -108,12 +116,13 @@ export async function buildApp(root, uno_config, options, dir, local = false) {
         await copyResources(root, { config_path: options.config, uno_config, bundle_path, app_path: resources })
         await exec('bash', [
             path.join(import.meta.dirname, 'icon.sh'),
-            hostFile(root, 'icon.png'),
+            appIcon(root),
             path.join(resources, ICON_FILE),
         ])
     })
     await step('Signing the macOS app', async () => {
-        const identity = store?.application ?? options['developer-id']
+        const identity = store?.application.hash ?? options['developer-id']
+        const certificate = store?.application.id ?? options.developer_certificate
         const flags = ['--force', '--sign', identity ?? '-']
         if (options['developer-id']) flags.push('--options', 'runtime', '--timestamp')
         let entitlements = hostFile(root, 'App.entitlements')
@@ -124,8 +133,11 @@ export async function buildApp(root, uno_config, options, dir, local = false) {
                 await exec('plutil', ['-replace', key.replaceAll('.', '\\.'), '-bool', 'YES', file])
             entitlements = file
         }
-        await exec('codesign', [...flags, embedded])
-        await exec('codesign', [...flags, '--entitlements', entitlements, app])
+        await withMacIdentity(certificate, async (keychain) => {
+            if (keychain) flags.push('--keychain', keychain)
+            await exec('codesign', [...flags, embedded])
+            await exec('codesign', [...flags, '--entitlements', entitlements, app])
+        })
         if (store) await rm(entitlements)
         await exec('codesign', ['--verify', '--deep', '--strict', app])
     })

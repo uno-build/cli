@@ -1651,16 +1651,16 @@ test('empty credential sections match Ink and long guides scroll above Import', 
     const { app, click } = credentialFixture(t)
     app.resize(120, 34)
     click(symbols.menu + ' uno')
-    for (const platform of ['iOS', 'Android']) {
+    for (const platform of ['Apple', 'Android']) {
         click(platform)
         assert.deepEqual(app.find('Orbital'), { x: 3, y: 13 })
         assert.deepEqual(app.find('+ Create'), { x: 4, y: 15 })
         assert.deepEqual(app.find('+ Import'), { x: 16, y: 15 })
     }
-    click('iOS')
+    click('Apple')
     click('Certificates')
     assert.equal(app.find('SHA-1'), null)
-    assert.deepEqual(app.find('No certificates:'), { x: 3, y: 10 })
+    assert.deepEqual(app.find('No certificates yet.'), { x: 3, y: 10 })
     assert.deepEqual(app.find('+ Import'), { x: 15, y: 12 })
     click('App Store Connect API key')
     assert.equal(app.find('ISSUER'), null)

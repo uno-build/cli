@@ -14,7 +14,7 @@ import { centered, label, row } from '../components/Layout.ts'
 import type { Selection } from '../components/Selectable.ts'
 import { createTable, type RecordRow, type TableAction } from '../components/Table.ts'
 import { tabs } from '../components/Tabs.ts'
-import { storeTabs, type Navigation, type Platform } from '../state/navigation.ts'
+import { storeTabs, type Navigation, type Platform, type StorePlatform } from '../state/navigation.ts'
 import type { Project } from '../state/project.ts'
 import { createStores } from '../state/submit.ts'
 import type { createBuilds } from './Build.ts'
@@ -84,7 +84,7 @@ export function createSubmit(
                 nav.openAccount(place.platform, place.section),
             onLogs: showLog,
             onSubmit: stores.upload,
-            onCancel: (key: Platform) => submitter?.stop(key),
+            onCancel: (key: StorePlatform) => submitter?.stop(key),
         }
         const pending = pendingBuilds(builds.forSubmit(), platform, context)
         const records: RecordRow[] = pending.map((build: { key: string }) => {
@@ -175,7 +175,7 @@ export function createSubmit(
                 row(line, 0, widthOf(prefix)),
                 'store-key',
                 place.label,
-                () => nav.openAccount(platform, place.section),
+                () => nav.openAccount(place.platform as Platform, place.section),
                 'link',
             )
         } else if (store.loading) {

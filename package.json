@@ -52,5 +52,8 @@
         "@types/qrcode": "^1.5.6",
         "qrcode": "^1.5.4",
         "tui": "0.5.3"
+    },
+    "optionalDependencies": {
+        "@jmole/appdmg": "0.6.10"
     }
 }

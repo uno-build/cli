@@ -32,12 +32,14 @@ Run `uno run macos` on macOS 14 or later to build for this Mac and stream the ap
 Use `uno build macos` to create a universal app for Apple silicon and Intel. Choose the distribution
 in **Build → macOS** or pass it on the command line.
 
-- **Local** (default) signs the app ad hoc. Use `uno run --build <id>` to open it again.
-- **Developer ID** creates a ZIP for direct download. Pass `--developer-id <identity>`. An optional
+- **Local** (default) creates a standalone `.app` with ad hoc signing for testing on this Mac. Use `uno run --build <id>` to open it again.
+- **Developer ID** creates a signed DMG with an Applications shortcut for direct download. Pass `--developer-id <identity>`. An optional
   `--notary-profile <name>` submits it to Apple with a saved `notarytool` profile and staples the ticket.
 - **Mac App Store** (`uno build macos app-store`) creates a sandboxed app and a signed `.pkg`.
-  Set a final app ID and install Apple Distribution and Mac Installer Distribution identities for the
-  same team in Keychain. Use `--team <id>` if several teams qualify. Upload the package separately.
+  Set a final app ID. The build dialog reuses Apple Distribution and Mac Installer Distribution
+  identities from Uno or Keychain. Select the team key to create missing certificates with Apple.
+  From the CLI, run `uno credentials macos certificate ensure` first. Use `--team <id>` if several
+  teams qualify for the build. Upload the package separately.
 
 `uno builds macos` lists the builds, their artifacts and debug symbols.
 

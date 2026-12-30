@@ -11,7 +11,7 @@ import { centered, label, row, rule } from '../components/Layout.ts'
 import { createTable, type RecordRow } from '../components/Table.ts'
 import type { Selection } from '../components/Selectable.ts'
 import { createBuildDialog } from '../state/build.ts'
-import type { Navigation, Platform } from '../state/navigation.ts'
+import type { Navigation, Platform, StorePlatform } from '../state/navigation.ts'
 import type { Project } from '../state/project.ts'
 import type { Install } from '../state/run.ts'
 
@@ -21,7 +21,7 @@ interface Build {
     status: string
     label: string
     type: string
-    store?: Platform
+    store?: StorePlatform
     created?: string
     started?: number
     error?: { code: string; message: string }

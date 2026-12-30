@@ -14,18 +14,19 @@ export const storeTabs = [
     { value: 'android', label: 'Play Store (Android)' },
 ] as const
 export const platforms = [
-    { value: 'ios', label: 'iOS' },
+    { value: 'apple', label: 'Apple' },
     { value: 'android', label: 'Android' },
 ] as const
+export type StorePlatform = (typeof storeTabs)[number]['value']
 export type Platform = keyof typeof SECTIONS
 export type ProjectTab = (typeof projectTabs)[number]['value']
 export class Navigation {
     tab: ProjectTab = 'run'
-    store: Platform = 'ios'
+    store: StorePlatform = 'ios'
     account?: (typeof accountTabs)[number]['value']
-    platform: Platform = 'ios'
-    section = SECTIONS.ios[0].section
-    openAccount(platform: Platform = 'ios', section = SECTIONS[platform][0].section) {
+    platform: Platform = 'apple'
+    section = SECTIONS.apple[0].section
+    openAccount(platform: Platform = 'apple', section = SECTIONS[platform][0].section) {
         this.account = 'credentials'
         this.platform = platform
         this.section = section

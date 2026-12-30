@@ -26,10 +26,11 @@ uno build [platform] [options]
                           default: release
                           release | debug
 
---developer-id <identity> macOS Developer ID Application identity.
+--developer-id <identity> Developer ID Application name in Keychain or SHA-1 in Uno
+                          or SHA-1 from the macOS certificate list.
                           Implies --distribution developer-id.
 
---notary-profile <name>   With --developer-id, submit the ZIP to
+--notary-profile <name>   With --developer-id, submit the DMG to
                           Apple using a notarytool keychain profile.
 
 --distribution <dist>     iOS devices (default app-development)         positional
@@ -86,13 +87,16 @@ Positional options can be given without their flag: `uno build ios simulator deb
 ## macOS
 
 The build produces a universal `.app` for macOS 14 or later and separate debug symbols.
-Local and Developer ID builds also include a ZIP. The bundle identifier comes from the iOS project. Without one, Uno derives a
+The app icon comes from `platforms/macos/icon.png`, then `platforms/ios/Assets.xcassets/AppIcon.appiconset/icon-1024.png`, then the Uno template.
+Local builds produce a standalone `.app` with ad hoc signing. Developer ID builds include a signed DMG with an Applications shortcut. The bundle identifier comes from the iOS project. Without one, Uno derives a
 provisional identifier from the title. Developer ID signing enables Hardened Runtime and timestamps
 the signatures of both the framework and the app. With `--notary-profile`, Uno waits for Apple's
-acceptance, staples the ticket and recreates the ZIP.
+acceptance and staples the ticket to the DMG.
 
-For `app-store`, set a final app ID with `uno app-id --set`. Install Apple Distribution and Mac
-Installer Distribution identities for the same team in Keychain. Uno enables App Sandbox and
+For `app-store`, set a final app ID with `uno app-id --set`. The app and installer identities
+can come from Uno or Keychain and must share a team. With a saved App Store Connect team key,
+[`uno credentials macos certificate ensure`](./credentials.mdx) creates missing identities.
+Uno enables App Sandbox and
 outgoing connections, sets the Games category and signs a `.pkg` for separate upload. This flow
 does not embed a provisioning profile for TestFlight or restricted entitlements.
 
