@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { cp, mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
@@ -20,6 +20,14 @@ const ICON_FILE = 'AppIcon.icns'
 function hostFile(root, name) {
     const file = path.join(root, 'platforms/macos', name)
     return existsSync(file) ? file : path.join(TEMPLATE, name)
+}
+
+// main.mm and the other sources next to it, like the native modules of the project.
+export function hostSources(root) {
+    const dir = path.dirname(hostFile(root, 'main.mm'))
+    return readdirSync(dir)
+        .filter((name) => /\.(mm|cpp)$/.test(name))
+        .map((name) => path.join(dir, name))
 }
 
 export function appIcon(root) {
@@ -76,12 +84,14 @@ export async function buildApp(root, uno_config, options, dir, local = false) {
         await mkdir(path.dirname(executable), { recursive: true })
         await mkdir(resources, { recursive: true })
         const archs = local ? [] : ['-arch', 'arm64', '-arch', 'x86_64']
+        // With modules, which Objective-C++ needs both flags for, it links the Apple frameworks that the sources import.
         await exec('xcrun', [
-            '--sdk', 'macosx', 'clang++', '-std=gnu++20', '-fobjc-arc', `-mmacosx-version-min=${MINIMUM}`,
+            '--sdk', 'macosx', 'clang++', '-std=gnu++20', '-fobjc-arc', '-fmodules', '-fcxx-modules',
+            `-mmacosx-version-min=${MINIMUM}`,
             ...archs, debug ? '-O0' : '-Os', debug ? '-g' : '-gline-tables-only',
             '-F', slice, '-I', path.join(slice, 'uno.framework/Headers'),
             '-framework', 'uno', '-framework', 'AppKit', '-framework', 'QuartzCore',
-            '-Wl,-rpath,@executable_path/../Frameworks', hostFile(root, 'main.mm'), '-o', executable,
+            '-Wl,-rpath,@executable_path/../Frameworks', ...hostSources(root), '-o', executable,
         ], { announce: true })
         const symbols = path.join(dir, `${name}.app.dSYM`)
         if (local) await rm(symbols, { recursive: true, force: true })

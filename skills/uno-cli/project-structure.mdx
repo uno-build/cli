@@ -48,7 +48,7 @@ You can open `App.xcodeproj` in Xcode and build it there, too. uno writes two fi
 
 ### macos
 
-`main.mm` hosts the runtime in an AppKit window. `App.entitlements` allows the Hermes JIT when Hardened Runtime is enabled. For projects created before macOS support, the CLI uses its bundled copies of these files.
+`main.mm` hosts the runtime in an AppKit window, and is where native modules of your own are registered. uno compiles it with the other `.mm` and `.cpp` files of `platforms/macos`, and links the Apple frameworks they import. `App.entitlements` allows the Hermes JIT when Hardened Runtime is enabled. For projects created before macOS support, the CLI uses its bundled copies of these files.
 
 Replace `platforms/macos/icon.png` with a 1024 × 1024 PNG to customize the app icon. Both `uno build macos` and `uno run macos` compile it into `AppIcon.icns` before signing. Projects without this file use the default Uno icon.
 

@@ -23,7 +23,7 @@ after(() => {
     rmSync(home, { recursive: true, force: true })
 })
 const { ARGS } = await import('../commands/build/args.mjs')
-const { appIcon, buildApp } = await import('../commands/build/macos/app.mjs')
+const { appIcon, buildApp, hostSources } = await import('../commands/build/macos/app.mjs')
 const { storePairs } = await import('../commands/build/macos/sign.mjs')
 const { ARGS: CREDENTIALS } = await import('../commands/credentials/args.mjs')
 const { certificatePlatforms, certificateTeams, createCertificateArgs } =
@@ -46,6 +46,18 @@ test('macOS prefers its own icon, then the iOS app icon, then the uno template',
     mkdirSync(mac)
     writeFileSync(join(mac, 'icon.png'), '')
     assert.equal(appIcon(root), join(mac, 'icon.png'))
+})
+
+test('macOS compiles the sources next to main.mm, or the uno template without one', () => {
+    const root = join(home, 'sources')
+    const mac = join(root, 'platforms/macos')
+    assert.deepEqual(hostSources(root), [join(import.meta.dirname, '../templates/base/platforms/macos/main.mm')])
+    mkdirSync(mac, { recursive: true })
+    for (const name of ['main.mm', 'MyModule.mm', 'MyModule.h', 'engine.cpp', 'icon.png']) writeFileSync(join(mac, name), '')
+    assert.deepEqual(
+        hostSources(root).sort(),
+        ['main.mm', 'MyModule.mm', 'engine.cpp'].map((name) => join(mac, name)).sort(),
+    )
 })
 
 test('macOS defaults to local signing and still accepts --developer-id on its own', () => {

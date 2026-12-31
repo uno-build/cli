@@ -429,6 +429,9 @@ static void AppRuntimeDestroyed(void*) {
     });
 }
 
+// The app installs its own modules at the end of the file.
+static void AppInstallModules();
+
 @implementation AppDelegate
 
 - (void)applicationDidFinishLaunching:(NSNotification*)notification {
@@ -477,6 +480,9 @@ static void AppRuntimeDestroyed(void*) {
     AppLog("[macos][debug] bundle '%s'", self.bundlePath.UTF8String);
     // The app delegate lives as long as the app, so the runtime can hold it without retaining it.
     runtime.onReady(AppRuntimeReady, (__bridge void*)self);
+
+    AppInstallModules();
+
     if (!runtime.start()) {
         AppLog("[macos][error] failed to start runtime");
         runtime = {};
@@ -583,4 +589,65 @@ int main() {
         [NSApp run];
     }
     return 0;
+}
+
+// #include <memory>
+// #include <uno/module.h>
+//
+// namespace jsi = facebook::jsi;
+//
+// // An example module of the host, which passes text both ways: the app sends it with
+// // NativeModules.get('mymodule').send(text) and gets what the host sends with on(listener). From the main thread, the
+// // host replies to each text and sends a tick every second, which post drops once the runtime is gone.
+// class AppMyModule final : public UnoModule {
+// public:
+//     bool install(jsi::Runtime& runtime, jsi::Object& module, UnoPost post) override {
+//         // From any thread: calls the listeners on the JS thread, which alone touches them.
+//         auto emit = [this, post](std::string text) {
+//             post([this, text = std::move(text)](jsi::Runtime& runtime) {
+//                 for (size_t i = 0; i < listeners_.size(); ++i) {
+//                     listeners_[i].call(runtime, text);
+//                 }
+//             });
+//         };
+//         module.setProperty(runtime, "on", jsi::Function::createFromHostFunction(
+//             runtime, jsi::PropNameID::forAscii(runtime, "on"), 1,
+//             [this](jsi::Runtime& runtime, const jsi::Value&, const jsi::Value* args, size_t count) {
+//                 if (count < 1) {
+//                     throw jsi::JSError(runtime, "mymodule.on(listener) expects a function");
+//                 }
+//                 listeners_.push_back(args[0].asObject(runtime).asFunction(runtime));
+//                 return jsi::Value::undefined();
+//             }));
+//         module.setProperty(runtime, "send", jsi::Function::createFromHostFunction(
+//             runtime, jsi::PropNameID::forAscii(runtime, "send"), 1,
+//             [emit](jsi::Runtime& runtime, const jsi::Value&, const jsi::Value* args, size_t count) {
+//                 if (count < 1) {
+//                     throw jsi::JSError(runtime, "mymodule.send(text) expects a string");
+//                 }
+//                 const std::string text = args[0].asString(runtime).utf8(runtime);
+//                 // The main thread, which AppKit needs. Work that must not block the UI goes to another queue, like
+//                 // dispatch_get_global_queue(QOS_CLASS_UTILITY, 0): emit reaches the JS thread from any of them.
+//                 dispatch_async(dispatch_get_main_queue(), ^{
+//                     AppLog("[macos][debug] mymodule got '%s' from the app", text.c_str());
+//                     emit("echo " + text);
+//                 });
+//                 return jsi::Value::undefined();
+//             }));
+//         dispatch_async(dispatch_get_main_queue(), ^{
+//             __block int tick = 0;
+//             [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer*) {
+//                 emit("tick " + std::to_string(++tick));
+//             }];
+//         });
+//         return true;
+//     }
+//
+// private:
+//     std::vector<jsi::Function> listeners_;
+// };
+
+static void AppInstallModules() {
+    // Uncomment it, with the example module above, to install it for the app as NativeModules.get('mymodule').
+    // runtime.installModule("mymodule", std::make_unique<AppMyModule>());
 }
