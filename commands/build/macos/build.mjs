@@ -2,7 +2,6 @@ import path from 'node:path'
 import process from 'node:process'
 import { parseArgs } from 'node:util'
 import { recordBuild } from '../../../lib/builds.js'
-import { savedCertificates } from '../../../lib/credentials.js'
 import { fail, run, step } from '../../../lib/output.js'
 import { loadUnoConfig } from '../../bundle/config.mjs'
 import { listCertificates } from '../../credentials/ios/certificate.mjs'
@@ -10,7 +9,8 @@ import { appName } from '../apple.mjs'
 import { exec } from '../native.mjs'
 import { buildApp, requireMac } from './app.mjs'
 import { createDmg } from './dmg.mjs'
-import { storeTeams, withMacIdentity } from './sign.mjs'
+import { notarize, notaryCredentials } from './notary.mjs'
+import { developerIdentity, storeTeams, withMacIdentity } from './sign.mjs'
 
 async function diskImage(app, title, options) {
     const dmg = await step('Creating the macOS disk image', () => createDmg(app, title))
@@ -23,18 +23,7 @@ async function diskImage(app, title, options) {
         )
         await exec('codesign', ['--verify', '--strict', dmg])
     })
-    const profile = options['notary-profile']
-    if (profile) {
-        await step('Notarizing the macOS disk image', async () => {
-            const result = JSON.parse(await exec('xcrun', [
-                'notarytool', 'submit', dmg, '--keychain-profile', profile, '--wait', '--output-format', 'json',
-            ]))
-            if (result.status !== 'Accepted')
-                fail(`Apple returned ${result.status} for submission ${result.id}.`, { code: 'notarization_failed' })
-            await exec('xcrun', ['stapler', 'staple', dmg])
-        })
-    }
-    return { dmg, notarized: Boolean(profile) }
+    return { dmg, notarized: await notarize(dmg, options.notary) }
 }
 
 async function main() {
@@ -49,29 +38,32 @@ async function main() {
             signing: { type: 'string' },
             'developer-id': { type: 'string' },
             'notary-profile': { type: 'string' },
+            'notary-issuer-id': { type: 'string' },
         },
     })
     const root = process.cwd()
     const uno_config = loadUnoConfig(root, options.config)
-    const { configuration, distribution, team } = options
+    const { configuration, distribution, team, signing } = options
+    const certificates = signing === 'managed' ? (await listCertificates('macos')).certificates : undefined
     if (distribution === 'app-store') {
-        const { signing } = options
-        const certificates = signing === 'managed' ? (await listCertificates('macos')).certificates : undefined
         options.store_team = storeTeams({ signing, certificates }).find((item) =>
             item.value === team || item.aliases.includes(team),
         )
         if (!options.store_team)
             fail(`No Mac App Store signing identities for team ${team}.`, { code: 'signing_failed' })
     }
-    if (options['developer-id']) {
-        options.developer_certificate = savedCertificates('macos')
-            .find((item) => item.kind === 'developer-id' && item.sha1 === options['developer-id'])?.id
+    if (distribution === 'developer-id') {
+        const identity = developerIdentity(signing, options['developer-id'], certificates)
+        options['developer-id'] = identity.value
+        options.developer_certificate = identity.id
+        options.developer_team = identity.team
+        options.notary = await notaryCredentials(identity.team, options)
     }
     const what = {
         configuration,
         distribution,
         signing: team ? 'apple-distribution' : options['developer-id'] ? 'developer-id' : 'ad-hoc',
-        ...(options.store_team && { team: options.store_team.value, signingSource: options.signing }),
+        ...(signing && { team: options.store_team?.value ?? options.developer_team, signingSource: signing }),
     }
     return recordBuild(root, uno_config.dist, 'macos', what, async (dir) => {
         const built = await buildApp(root, uno_config, options, dir)

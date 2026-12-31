@@ -82,11 +82,13 @@ function readCertificate(p12, file, password) {
 }
 
 // Imports the certificate of a .p12, with its password, as one of the account.
-export async function importCertificate(file, platform = 'ios') {
+export async function importCertificate(file, platform = 'ios', expected = 'auto') {
     const source = path.resolve(file)
     const password = certificatePassword(source)
     const { sha1, name, team, serialNumber, expires } = readCertificate(source, file, password)
     const kind = identityKind(name)
+    if (expected !== 'auto' && kind !== expected)
+        fail(`Choose a .p12 with a ${IDENTITY_KINDS[expected].name} certificate.`, { code: 'invalid_credentials' })
     if (!certificateFor({ kind, name }, platform) || !team) {
         fail(`The certificate in ${file} cannot sign for ${platform} (${name}).`, {
             code: 'invalid_credentials',
@@ -111,7 +113,7 @@ function failIfKept(sha1, certificates) {
 
 // Keeps a certificate, its .p12 and what it says of it, and returns it as list gives it. One kept fails. id is the one
 // of the certificate in Apple, when it is known.
-async function keepCertificate({ id, sha1, name, team, kind, serialNumber, expires, password, p12 }) {
+export async function keepCertificate({ id, sha1, name, team, kind, serialNumber, expires, password, p12 }) {
     const record = await addCredential(
         'certificate',
         { sha1, kind, name, team, serialNumber, appleId: id ?? null, password, expires: expires.toISOString() },

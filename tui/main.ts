@@ -16,7 +16,7 @@ if (!demo && !statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
     process.exit(1)
 }
 if (!process.stdin.isTTY || !process.stderr.isTTY) {
-    console.error('The Uno TUI needs an interactive terminal.')
+    console.error('The uno TUI needs an interactive terminal.')
     process.exit(1)
 }
 

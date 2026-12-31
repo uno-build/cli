@@ -139,7 +139,14 @@ export async function buildApp(root, uno_config, options, dir, local = false) {
             await exec('codesign', [...flags, '--entitlements', entitlements, app])
         })
         if (store) await rm(entitlements)
-        await exec('codesign', ['--verify', '--deep', '--strict', app])
+        // In addition to the pre-signing Keychain trust check, require Apple's Developer ID
+        // chain and the selected team on the signed app before packaging it.
+        const requirement = options.developer_team
+            ? ['-R', '=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6]' +
+                ' and certificate leaf[field.1.2.840.113635.100.6.1.13]' +
+                ` and certificate leaf[subject.OU] = "${options.developer_team}"`]
+            : []
+        await exec('codesign', ['--verify', '--deep', '--strict', ...requirement, app])
     })
     return { app, version, buildNumber: build_number, dsyms }
 }

@@ -5,11 +5,12 @@ import { droppedPath } from '../lib/paths.js'
 import { canPickFile, pickFile } from '../lib/picker.js'
 import { walk, optionsOf, resolveValue } from '../lib/questions.js'
 import { question } from '../components/Dialog.ts'
+import { developerIdWizard, type DeveloperIdWizard } from '../components/DeveloperIdWizard.ts'
 import type { Frame } from 'tui'
 import type { Navigation, Platform } from './navigation.ts'
 import type { Project } from './project.ts'
 
-type Prompt = Parameters<typeof question>[1]
+type Prompt = Parameters<typeof question>[1] & { wizard?: DeveloperIdWizard }
 export type Answers = Record<string, string>
 export interface Form {
     id: string
@@ -23,11 +24,19 @@ export interface Form {
             options?: unknown
             danger?: unknown
             warning?: unknown
+            wizard?: (
+                back: () => void,
+                close: () => void,
+                answers: Answers,
+                signal: AbortSignal,
+            ) => DeveloperIdWizard
+            pickFrom?: () => string
             default?: unknown
             placeholder?: unknown
             path?: boolean
             folder?: boolean
             secret?: boolean
+            backTo?: string
             confirm?: { text: string; run: (value: string, all: Answers) => Promise<unknown> }
         }
     >
@@ -66,9 +75,14 @@ export function createQuestions(project: Project, nav: Navigation) {
     function back() {
         if (!answers.length) return close()
         task?.abort()
-        const last = answers.pop()!
+        // After a credential was saved, go back to its source, never replay the import.
+        let last = answers.pop()!
+        const destination = form?.args[last.name].backTo
+        if (destination) {
+            while (answers.length && last.name !== destination) last = answers.pop()!
+        }
         form?.back?.(last.name)
-        advance()
+        advance(last)
     }
 
     function notice(step: Prompt, value?: Notice) {
@@ -89,7 +103,7 @@ export function createQuestions(project: Project, nav: Navigation) {
         }
     }
 
-    function advance() {
+    function advance(previous?: Answer) {
         if (!form) return
         const current = form
         const controller = new AbortController()
@@ -140,6 +154,8 @@ export function createQuestions(project: Project, nav: Navigation) {
             }
             const danger = resolveValue(arg.danger, all)
             step.danger = Boolean(danger)
+            step.wizard = arg.wizard?.(back, close, all, signal)
+            if (step.wizard && previous?.name === next) step.draft = previous.value
             notice(step, danger ?? resolveValue(arg.warning, all))
             step.initial = resolveValue(arg.default, all)
             step.placeholder = resolveValue(arg.placeholder, all)
@@ -159,7 +175,7 @@ export function createQuestions(project: Project, nav: Navigation) {
                             folder:
                                 arg.folder && step.initial
                                     ? droppedPath(step.initial)
-                                    : project.dir,
+                                    : arg.pickFrom?.() ?? project.dir,
                             directory: arg.folder,
                             signal,
                         })
@@ -167,7 +183,7 @@ export function createQuestions(project: Project, nav: Navigation) {
                         step.busy = undefined
                         if (path) {
                             step.onEdit?.(String(path))
-                            step.onAnswer(String(path))
+                            if (!step.wizard) step.onAnswer(String(path))
                         }
                     } catch (error) {
                         step.error = message(error)
@@ -188,11 +204,12 @@ export function createQuestions(project: Project, nav: Navigation) {
                         step.error = String(valid)
                         return
                     }
-                    if (arg.confirm) {
+                    const confirm = step.wizard?.confirm ?? arg.confirm
+                    if (confirm) {
                         step.draft = raw
                         step.error = undefined
-                        step.busy = arg.confirm.text + symbols.pending
-                        await arg.confirm.run(value, all)
+                        step.busy = confirm.text + symbols.pending
+                        await confirm.run(value, all)
                         if (signal.aborted) return
                     }
                     const item = step.items?.find((item) => item.value === value)
@@ -202,7 +219,12 @@ export function createQuestions(project: Project, nav: Navigation) {
                           ? [item.label, item.hint].filter(Boolean).join(' ')
                           : raw
                     current.answered?.(next, value)
-                    answers.push({ name: next, value, shown, badge: step.badge })
+                    answers.push({
+                        name: next,
+                        value,
+                        shown: step.wizard?.team ? 'Saved for team ' + step.wizard.team : shown,
+                        badge: step.badge,
+                    })
                     advance()
                 } catch (error) {
                     step.error = message(error)
@@ -236,7 +258,8 @@ export function createQuestions(project: Project, nav: Navigation) {
             return Boolean(prompt)
         },
         draw(frame: Frame) {
-            if (prompt) question(frame, prompt)
+            if (prompt?.wizard) developerIdWizard(frame, prompt.wizard, prompt)
+            else if (prompt) question(frame, prompt)
         },
     }
 }

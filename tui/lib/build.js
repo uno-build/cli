@@ -3,7 +3,7 @@ import { symbols } from './symbols.js'
 import { realpathSync, statSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
 import { keystoreOpens, keystorePassword } from '../../commands/build/android/sign.mjs'
-import { ARGS as BUILD_ARGS, IOS_DEVICE_DISTRIBUTIONS, MAC_DISTRIBUTIONS, forMacStore } from '../../commands/build/args.mjs'
+import { ARGS as BUILD_ARGS, IOS_DEVICE_DISTRIBUTIONS, MAC_DISTRIBUTIONS, forDeveloperId, forMacStore } from '../../commands/build/args.mjs'
 import { P12_PASSWORD_ARG, asFlags as buildFlags } from '../../commands/build/ios/args.mjs'
 import { developerIds, storeTeams } from '../../commands/build/macos/sign.mjs'
 import { apiKeyOptions, profileCertificateOptions } from '../../commands/credentials/args.mjs'
@@ -21,7 +21,7 @@ import {
 } from '../../lib/credentials.js'
 import { projectConfig } from '../../lib/projects.js'
 import { appIdArg } from './app-id.js'
-import { API_KEY, API_KEY_ARGS, MAC_CERTIFICATE, importCredential } from './credentials.js'
+import { API_KEY, API_KEY_ARGS, CERTIFICATE_ARGS, MAC_CERTIFICATE, developerIdArgs, importCredential } from './credentials.js'
 
 // What to build for the answers of the build dialog, as a target of the runner: "uno build" with
 // every answer as a flag, so it asks nothing. Each build has a row of its own, apart from the ones
@@ -150,7 +150,6 @@ export function createBuildWorkflow(dir, execute) {
     // them: the keystore of Android, or the provisioning profile of iOS, and the certificate it includes
     // when uno keeps none of its kind. The team key that creates the certificate is an argument of uno
     // credentials, not of uno build.
-    const CREDENTIALS_ONLY = ['issuer-id', 'app-id', 'file', 'key-id', 'mac-issuer-id']
     function buildTarget(asked) {
         const { platform, ...given } = asked
         const making = given.signing === 'create' || given.signing === 'import'
@@ -160,8 +159,7 @@ export function createBuildWorkflow(dir, execute) {
         const flags = Object.fromEntries(
             Object.entries(answers).filter(
                 ([name]) =>
-                    !(name in SECRETS) &&
-                    !CREDENTIALS_ONLY.includes(name) &&
+                    Object.hasOwn(BUILD_ARGS, name) &&
                     !(making && name === 'keystore'),
             ),
         )
@@ -172,7 +170,10 @@ export function createBuildWorkflow(dir, execute) {
         )
         const type = buildDetail({ platform, ...answers })
         let before = []
-        if (forMacStore(asked) && making) {
+        if (forDeveloperId(asked)) {
+            if (given.notarize && !['skip', 'profile'].includes(given.notarize))
+                flags['notary-issuer-id'] = given.notarize
+        } else if (forMacStore(asked) && making) {
             const issuer = given['mac-issuer-id'] ?? given.team
             before.push([...MAC_CERTIFICATE, '--action', 'ensure', '--issuer-id', issuer])
             flags.team = signingTeam(asked)
@@ -297,7 +298,47 @@ export function createBuildWorkflow(dir, execute) {
     // The questions of the build dialog: those of uno build, and after the .p12 and the keystore their
     // passwords, which only the TUI asks.
     const AFTER = {
-        signing: [['issuer-id', ISSUER_ARG]],
+        signing: [
+            ['issuer-id', ISSUER_ARG],
+            ...Object.entries(developerIdArgs(execute, (args) => forDeveloperId(args) && args.signing === 'create', prepared)),
+            ['p12', { ...CERTIFICATE_ARGS.file, when: importingDeveloperId }],
+            ['password', {
+                ...CERTIFICATE_ARGS.password,
+                when: importingDeveloperId,
+                ask: (args) => CERTIFICATE_ARGS.password.ask({ file: args.p12 }),
+                validate: (value, args) => CERTIFICATE_ARGS.password.validate(value, { file: args.p12 }),
+            }],
+            ['save-p12', {
+                badge: 'save',
+                description: 'Save this Developer ID Application certificate in uno?',
+                options: [{ value: 'save', label: 'Save and continue' }],
+                when: importingDeveloperId,
+                backTo: 'signing',
+                confirm: {
+                    text: 'Importing the Developer ID certificate',
+                    async run(_, answers) {
+                        const { args, env } = importCredential(MAC_CERTIFICATE, { ...answers, file: answers.p12 })
+                        const { data } = await execute([...args, '--kind', 'developer-id'], env)
+                        await prepared(data)
+                    },
+                },
+            }],
+        ],
+        'developer-id': [['notarize', {
+            badge: 'notarize',
+            description: 'Submit the signed DMG to Apple for notarization?',
+            default: 'skip',
+            when: forDeveloperId,
+            warning: (args) => notaryKeys(args).length ? undefined : {
+                parts: ['To notarize with uno, import the signing team’s ',
+                    { link: PLACES.appStoreConnectKey.label, to: PLACES.appStoreConnectKey }],
+            },
+            options: (args) => [
+                { value: 'skip', label: 'Skip notarization' },
+                ...notaryKeys(args),
+                { value: 'profile', label: 'Keychain profile', hint: '(notarytool)' },
+            ],
+        }]],
         team: [
             ['file', { ...API_KEY_ARGS.file, when: importingMacKey }],
             ['key-id', { ...API_KEY_ARGS['key-id'], when: importingMacKey }],
@@ -350,6 +391,7 @@ export function createBuildWorkflow(dir, execute) {
             return Boolean(id) && !keystore
         },
         options: (args) => {
+            if (forDeveloperId(args)) return developerSigningOptions()
             if (forMacStore(args)) return macSigningOptions()
             const options = toOptions(BUILD_ARGS.signing.options).filter(
                 (option) => !option.when || option.when(args),
@@ -407,6 +449,7 @@ export function createBuildWorkflow(dir, execute) {
                   }
                 : undefined,
         default: (args, given) => {
+            if (forDeveloperId(args)) return developerSigningOptions()[0].value
             if (forMacStore(args)) return macSigningOptions()[0].value
             const way = BUILD_ARGS.signing.default(args, given)
             if (args.platform === 'ios') {
@@ -480,8 +523,9 @@ export function createBuildWorkflow(dir, execute) {
         const id = projectConfig(dir)?.id
         appleSays = new Map()
         certificateStatus = new Map()
+        const hasCertificates = savedCertificates(platform).length > 0
         const certificates =
-            savedCertificates(platform).length > 0
+            hasCertificates
                 ? execute([
                       'credentials',
                       '--platform',
@@ -519,7 +563,10 @@ export function createBuildWorkflow(dir, execute) {
                       })
                       .catch(() => {})
                 : Promise.resolve()
-        asking = Promise.all([profiles, certificates])
+        const keys = platform === 'macos' && !hasCertificates && savedApiKeys().some((key) => !key.team)
+            ? execute([...API_KEY, '--action', 'list']).catch(() => {})
+            : Promise.resolve()
+        asking = Promise.all([profiles, certificates, keys])
     }
     const BUILD_PREPARE = {
         signing: {
@@ -641,11 +688,52 @@ export function createBuildWorkflow(dir, execute) {
     // debug APK is what uno run makes. On the command line it is debug unless --release.
     const RELEASE_ARG = { ...BUILD_ARGS.release, default: true, ask: false }
 
-    function unoMacTeams() {
-        const certificates = savedCertificates('macos').map((item) => ({
+    let preparedIdentity
+    async function prepared(certificate) {
+        preparedIdentity = { value: certificate.sha1, label: certificate.name, team: certificate.team }
+        // This may be the first certificate Apple can use to identify a previously unknown team.
+        if (savedApiKeys().some((key) => !key.team))
+            await execute([...API_KEY, '--action', 'list']).catch(() => {})
+    }
+
+    function importingDeveloperId(args) {
+        return forDeveloperId(args) && args.signing === 'import'
+    }
+
+    function directIdentities({ signing }) {
+        if (signing === 'create' || signing === 'import') return [preparedIdentity]
+        if (signing === 'managed') return developerIds('managed', macCertificates())
+        return developerIds('keychain')
+    }
+
+    function notaryKeys(args) {
+        const team = directIdentities(args).find((item) => item.value === args['developer-id'])?.team
+        return savedApiKeys().filter((key) => team && key.team === team).map((key) => ({
+            value: key.issuerId, label: 'uno team key', hint: `(${key.keyId} · ${team})`,
+        }))
+    }
+
+    function developerSigningOptions() {
+        const options = []
+        const managed = directIdentities({ signing: 'managed' })
+        if (managed.length)
+            options.push({ value: 'managed', label: 'uno credentials', hint: managed.length === 1 ? managed[0].team : undefined })
+        options.push({ value: 'create', label: 'Create Developer ID Application', hint: '(Apple portal)' })
+        options.push({ value: 'import', label: 'Import a .p12' })
+        const keychain = directIdentities({ signing: 'keychain' })
+        if (keychain.length)
+            options.push({ value: 'keychain', label: 'Keychain', hint: keychain.length === 1 ? keychain[0].team : '(on this Mac)' })
+        return options
+    }
+
+    function macCertificates() {
+        return savedCertificates('macos').map((item) => ({
             ...item, status: certificateStatus.get(item.id),
         }))
-        return storeTeams({ signing: 'managed', certificates, prepare: true })
+    }
+
+    function unoMacTeams() {
+        return storeTeams({ signing: 'managed', certificates: macCertificates(), prepare: true })
     }
 
     function macTeams(signing) {
@@ -657,7 +745,7 @@ export function createBuildWorkflow(dir, execute) {
         const teams = unoMacTeams()
         const options = []
         if (teams.some((team) => !team.create))
-            options.push({ value: 'managed', label: 'Uno credentials', hint: '(app and installer)' })
+            options.push({ value: 'managed', label: 'uno credentials', hint: '(app and installer)' })
         if (teams.some((team) => team.create))
             options.push({ value: 'create', label: 'Create Mac App Store certificates', hint: '(only missing certificates)' })
         if (!teams.length)
@@ -697,7 +785,20 @@ export function createBuildWorkflow(dir, execute) {
         Object.entries({
             ...BUILD_ARGS,
             distribution: DISTRIBUTION_ARG,
-            'developer-id': { ...BUILD_ARGS['developer-id'], options: developerIds },
+            'developer-id': {
+                ...BUILD_ARGS['developer-id'],
+                description: 'Which Developer ID Application identity should sign it?',
+                options: directIdentities,
+                ask: (args) => directIdentities(args).length !== 1,
+                default: (args) => directIdentities(args)[0]?.value,
+            },
+            'notary-profile': {
+                ...BUILD_ARGS['notary-profile'],
+                description: 'Which notarytool keychain profile?',
+                required: true,
+                when: (args) => forDeveloperId(args) && args.notarize === 'profile',
+            },
+            'notary-issuer-id': { ...BUILD_ARGS['notary-issuer-id'], ask: false },
             team: TEAM_ARG,
             release: RELEASE_ARG,
             format: FORMAT_ARG,

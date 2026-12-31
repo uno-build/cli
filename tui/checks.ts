@@ -15,12 +15,15 @@ import { createSelection } from './components/Selectable.ts'
 import { createWelcome } from './screens/Welcome.ts'
 import { palette, theme } from './lib/theme.js'
 import { canReveal } from './lib/reveal.js'
+import { developerIdArgs } from './lib/credentials.js'
 import { createView } from './app.ts'
 import { Command } from './lib/runner.js'
 import { session } from './lib/session.js'
 import { ARGS as RUN_ARGS } from '../commands/run/args.mjs'
 import { setImmediate } from 'node:timers/promises'
 import { demoProject, openProject, type LogLine } from './state/project.ts'
+import { Navigation } from './state/navigation.ts'
+import { createQuestions } from './state/questions.ts'
 import { terminalColors } from './theme.ts'
 
 test('Windows console depth supplements TERM and COLORTERM without overriding NO_COLOR', () => {
@@ -1705,7 +1708,7 @@ test('credentials group rows under one team and keep actions beside the selected
     assert.equal(app.screen().filter((line) => line.includes('Studio')).length, 1)
     assert.deepEqual(app.find('Distribution'), { x: 3, y: 15 })
     assert.deepEqual(app.find('Development'), { x: 3, y: 16 })
-    assert.deepEqual(app.find('Export'), { x: 92, y: 15 })
+    assert.deepEqual(app.find('Export'), { x: 100, y: 15 })
     assert.deepEqual(app.find('+ Create'), { x: 4, y: 20 })
     const id = app.find('CERTABC123')!
     assert.ok(app.cell(id.x, id.y).underline)
@@ -1874,6 +1877,114 @@ test('a rejected App Store Connect key preserves its file and asks for corrected
     app.press('enter')
     await complete({ file, issuerId: issuer })
     assert.ok(app.find('Its issuer id, which import asks: ' + issuer))
+})
+
+test('Developer ID navigation preserves the draft and only Save submits the certificate', async (t) => {
+    const project = demoProject(() => app.frame.redraw())
+    const questions = createQuestions(project, new Navigation())
+    t.after(() => {
+        questions.close()
+        project.close()
+    })
+    const team = 'ABCDE12345'
+    const cer = join(testHome, 'Developer ID.cer')
+    writeFileSync(cer, 'mock certificate')
+    const execute = t.mock.fn(async (args: string[]) => ({
+        data: {
+            team: args[args.indexOf('--team') + 1],
+            csr: join(testHome, 'request.certSigningRequest'),
+            portal: 'https://example.test',
+        },
+    }))
+    const args = developerIdArgs(execute, () => true, undefined)
+    const submit = t.mock.fn()
+    const form = { id: 'developer', title: 'Create', note: '', submit }
+    const app = createTestApp({ view: questions.draw })
+    function activate(id: string) {
+        assert.ok(app.focus('developer-' + id), id)
+        app.press('enter')
+    }
+    async function settle() {
+        await setImmediate()
+        app.frame.redraw()
+        app.settle()
+    }
+
+    questions.open({ ...form, args: { 'team-id': args['team-id'], cer: args.cer } })
+    await settle()
+    app.type(team)
+    app.press('enter')
+    await settle()
+    activate('cer-apple-back')
+    activate('team-id-team-next')
+    await settle()
+    assert.equal(execute.mock.callCount(), 0)
+    activate('cer-apple-next')
+    await settle()
+    assert.equal(execute.mock.callCount(), 0)
+    assert.equal(app.focus('developer-cer-upload-next'), false)
+    assert.equal(app.focus('developer-cer-upload-show'), false)
+    execute.mock.mockImplementationOnce(async () => {
+        throw new Error('Could not write signing request')
+    })
+    activate('cer-upload-generate')
+    await settle()
+    assert.equal(app.focus('developer-cer-upload-next'), false)
+    assert.equal(app.focus('developer-cer-upload-show'), false)
+    activate('cer-upload-generate')
+    await settle()
+    assert.equal(execute.mock.callCount(), 2)
+    assert.equal(app.focus('developer-cer-upload-generate'), false)
+    assert.equal(app.focus('developer-cer-upload-show'), canReveal())
+    assert.equal(execute.mock.calls.at(-1)?.arguments[0].at(-1), team)
+    activate('cer-upload-next')
+    app.press('escape')
+    assert.equal(questions.active, false)
+    assert.equal(submit.mock.callCount(), 0)
+
+    const teams = {
+        ...args['developer-team'],
+        when: () => true,
+        options: () => [
+            { value: team, label: team },
+            { value: 'OTHER98765', label: 'OTHER98765' },
+            { value: 'other', label: 'Enter another Team ID' },
+        ],
+    }
+    questions.open({ ...form, args: { ...args, 'developer-team': teams } })
+    await settle()
+    app.press('down')
+    app.press('down')
+    activate('developer-team-team-next')
+    await settle()
+    assert.equal(app.focus('developer-team-id-team-open'), canReveal())
+    activate('team-id-team-back')
+    await settle()
+    assert.ok(app.focus('developer-developer-team-team-list'))
+    app.press('up')
+    activate('developer-team-team-next')
+    await settle()
+    activate('cer-apple-next')
+    await settle()
+    assert.equal(execute.mock.callCount(), 2)
+    activate('cer-upload-generate')
+    await settle()
+    assert.equal(execute.mock.calls.at(-1)?.arguments[0].at(-1), 'OTHER98765')
+    activate('cer-upload-next')
+    assert.equal(app.focus('developer-cer-import-next'), false)
+    app.input('\x1b[200~"' + cer + '"\x1b[201~')
+    activate('cer-import-back')
+    activate('cer-upload-back')
+    activate('cer-apple-next')
+    await settle()
+    assert.equal(app.focus('developer-cer-upload-generate'), false)
+    activate('cer-upload-next')
+    assert.equal(execute.mock.callCount(), 3)
+    activate('cer-import-next')
+    await setImmediate()
+    assert.deepEqual(execute.mock.calls.at(-1)?.arguments[0].slice(-2), ['--cer', cer])
+    assert.equal(submit.mock.callCount(), 1)
+    assert.equal(questions.active, false)
 })
 
 test('certificates select an Apple team and display revocation and offline warnings', async (t) => {

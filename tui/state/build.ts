@@ -15,8 +15,8 @@ export function createBuildDialog(project: Project, nav: Navigation, started: ()
         open() {
             const { builder, dir, execute } = project
             if (!builder || !dir || !execute || builder.active.length || questions.active) return
-            const workflow = createBuildWorkflow(dir, (args: string[]) =>
-                execute(args, args[0] === 'app-id' || args.includes('import') ? questions.signal : questions.lifetime),
+            const workflow = createBuildWorkflow(dir, (args: string[], env?: Record<string, string>) =>
+                execute(args, args.includes('list') ? questions.lifetime : questions.signal, env),
             )
             let checkedApple = false
             questions.open({
@@ -40,7 +40,7 @@ export function createBuildDialog(project: Project, nav: Navigation, started: ()
                     const signing = workflow.prepare.signing
                     const signal = questions.signal
                     return {
-                        text: mac ? 'Checking Mac App Store certificates' : signing.text,
+                        text: mac ? 'Checking macOS certificates' : signing.text,
                         async run() {
                             await signing.run()
                             if (!signal.aborted) checkedApple = true

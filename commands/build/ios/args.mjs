@@ -52,7 +52,7 @@ function teamsFor(all, distribution) {
     const development = !distribution || distribution === 'app-development'
     if (!all.length || (distribution === 'enterprise' && all[0].lastSelected)) {
         fail(
-            'Uno could not verify the signing teams in Xcode. Check your Apple account in Xcode → Settings → Accounts, then try again.',
+            'uno could not verify the signing teams in Xcode. Check your Apple account in Xcode → Settings → Accounts, then try again.',
         )
     }
     if (development) return all

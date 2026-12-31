@@ -6,10 +6,18 @@ import {
     profileCertificateOptions,
 } from '../../commands/credentials/args.mjs'
 import { certificatePassword } from '../../commands/credentials/ios/certificate.mjs'
-import { p12Opens } from '../../lib/apple.js'
-import { savedCertificates } from '../../lib/credentials.js'
+import { CERTIFICATES_URL, DEVELOPER_ACCOUNT_URL, p12Opens } from '../../lib/apple.js'
+import { openBrowser } from '../../lib/browser.js'
+import {
+    certificateFor,
+    temporaryDeveloperRequest,
+    savedApiKeys,
+    savedCertificates,
+} from '../../lib/credentials.js'
 import { projectConfig, recentProjects } from '../../lib/projects.js'
 import { downloadsFolder, tildePath } from './paths.js'
+import { PLACES } from './places.js'
+import { canReveal, reveal } from './reveal.js'
 import { appIdArg } from './app-id.js'
 
 export const KEYSTORE = ['credentials', '--platform', 'android', '--type', 'keystore']
@@ -67,20 +75,133 @@ export const CERTIFICATE_ARGS = {
 
 // The questions of creating a certificate: its kind, distribution by default, and the team whose key
 // has Apple make it, asked only when uno keeps the keys of more than one. keys: apiKeyOptions().
-export const createCertificateArgs = (keys) => ({
+export const createCertificateArgs = (keys, execute) => ({
     kind: {
         ...CREDENTIALS_ARGS.kind,
         when: undefined,
-        default: 'distribution',
+        options: CREDENTIALS_ARGS.kind.options.filter(({ value }) =>
+            value === 'developer-id' || (keys.length && value !== 'auto')),
+        default: keys.length ? 'distribution' : 'developer-id',
+        warning: keys.length ? undefined : {
+            parts: ['To create a certificate for the App Store or development, import an ',
+                { link: PLACES.appStoreConnectKey.label, to: PLACES.appStoreConnectKey }],
+        },
     },
     'issuer-id': {
         badge: 'team',
         description: 'With the key of which team?',
         options: keys,
-        default: keys[0].value,
+        default: keys[0]?.value,
         ask: keys.length > 1,
+        when: (args) => args.kind !== 'developer-id',
     },
+    ...developerIdArgs(execute, (args) => args.kind === 'developer-id'),
 })
+
+function developerTeams() {
+    const teams = new Set([
+        ...savedApiKeys().map((key) => key.team),
+        ...savedCertificates('apple').map((item) => item.team),
+    ])
+    return [...teams].filter((team) => /^[A-Z0-9]{10}$/.test(team)).map((value) => ({ value, label: value }))
+}
+
+// Build and Build Credentials use the same CLI commands. Only the CLI reads the key.
+// Keep one request while moving between pages, even if Apple has already issued the .cer.
+export function developerIdArgs(execute, creating, saved) {
+    let known
+    const teams = () => known ??= developerTeams()
+    function portal(url) {
+        return { portal: url, openPortal: canReveal() ? () => openBrowser(url) : undefined }
+    }
+
+    function wizard(back, cancel, answers, signal) {
+        const team = answers['team-id'] || answers['developer-team']
+        const command = [...MAC_CERTIFICATE, '--action', 'create', '--kind', 'developer-id', '--team', team]
+        let page = 1
+        let request
+        let csr
+        let generating = false
+        function discard() {
+            request?.clear()
+            request = undefined
+        }
+        signal.addEventListener('abort', discard, { once: true })
+
+        return {
+            team,
+            confirm: {
+                text: 'Checking and saving certificate',
+                async run(file) {
+                    const { data } = await execute([...command, '--cer', file], request.env)
+                    discard()
+                    await saved?.(data)
+                },
+            },
+            ...portal(CERTIFICATES_URL),
+            get showRequest() {
+                return csr && canReveal() ? () => reveal(csr) : undefined
+            },
+            get page() {
+                return page
+            },
+            get csr() {
+                return csr
+            },
+            async generate() {
+                if (page !== 2 || csr || generating) return
+                signal.throwIfAborted()
+                const session = temporaryDeveloperRequest(team)
+                generating = true
+                try {
+                    const { data } = await execute(command, session.env)
+                    signal.throwIfAborted()
+                    request = session
+                    csr = data.csr
+                } catch (error) {
+                    session.clear()
+                    throw error
+                } finally {
+                    generating = false
+                }
+            },
+            next() {
+                if (page === 1 || (page === 2 && csr)) page++
+            },
+            back() {
+                if (page > 1) page--
+                else back()
+            },
+            cancel,
+        }
+    }
+
+    return {
+        'developer-team': {
+            badge: 'team',
+            description: 'Choose a team',
+            wizard: (back, cancel) => ({ back, cancel }),
+            options: () => [...teams(), { value: 'other', label: 'Enter another Team ID' }],
+            when: (args) => creating(args) && teams().length > 0,
+        },
+        'team-id': {
+            ...CREDENTIALS_ARGS.team,
+            description: 'Team ID',
+            wizard: (back, cancel) => ({ back, cancel, ...portal(DEVELOPER_ACCOUNT_URL) }),
+            when: (args) => creating(args) && (!args['developer-team'] || args['developer-team'] === 'other'),
+        },
+        cer: {
+            ...CREDENTIALS_ARGS.cer,
+            description: 'Choose the .cer file from your Downloads folder',
+            placeholder: 'Drop the .cer here or paste its path',
+            wizard,
+            pickFrom: downloadsFolder,
+            required: true,
+            when: creating,
+            backTo: saved ? 'signing' : undefined,
+        },
+    }
+}
 
 // The distributions a project has no profile of, among those the TUI offers (see
 // CREDENTIALS_ARGS.distribution): + Create and + Import show only while there is one, as a project
@@ -315,6 +436,14 @@ export const CERTIFICATE_KINDS = {
     'developer-id': 'Developer ID',
 }
 
+// Show the same platforms that can select this identity for signing in Uno.
+export function certificatePlatforms(certificate) {
+    const platforms = []
+    if (certificateFor(certificate, 'ios')) platforms.push('iOS')
+    if (certificateFor(certificate, 'macos')) platforms.push('macOS')
+    return platforms.join(', ') || '–'
+}
+
 export function profileProjects(profiles, dir) {
     // The profiles by project, as projectRows takes them.
     const projects = new Map()
@@ -364,7 +493,7 @@ export function importCredential(base, answers, project) {
     const env = {}
     if (answers.password) {
         if (base === KEYSTORE) env.UNO_KEYSTORE_PASSWORD = answers.password
-        if (base === CERTIFICATE) env.UNO_CERTIFICATE_PASSWORD = answers.password
+        if (base === CERTIFICATE || base === MAC_CERTIFICATE) env.UNO_CERTIFICATE_PASSWORD = answers.password
     }
     return { args, env }
 }

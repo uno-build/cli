@@ -52,13 +52,13 @@ export function dialog(
     opts: {
         id: string
         title: string
-        note: string
-        hints: Hint[]
+        note?: string
+        hints?: Hint[]
         height: number
         cancel: () => void
         keys?: (key: Key) => boolean
     },
-    body: (area: Rect) => void,
+    body: (area: Rect, note: Rect, footer: Rect) => void,
 ) {
     const rect = center(
         frame.rect,
@@ -88,22 +88,20 @@ export function dialog(
                 const area = inset(part.rect, [padding, 2])
                 const [header, , content, , footer] = split(area, 'rows', [1, gap, -1, gap, 1])
                 label(frame, header, opts.title, theme.text.primary, bg, true)
-                label(
-                    frame,
-                    row(
-                        header,
-                        0,
-                        Math.max(widthOf(opts.title) + 2, header.columns - widthOf(opts.note)),
-                    ),
-                    opts.note,
-                    theme.text.tertiary,
-                    bg,
-                )
-                body(content)
+                const note = row(header, 0, widthOf(opts.title) + 2)
+                if (opts.note)
+                    label(
+                        frame,
+                        row(note, 0, Math.max(0, note.columns - widthOf(opts.note))),
+                        opts.note,
+                        theme.text.tertiary,
+                        bg,
+                    )
+                body(content, note, footer)
                 const muted = style(theme.text.tertiary, bg)
                 const shortcut = style(theme.text.secondary, bg)
                 let x = footer.x
-                for (const [key, action] of opts.hints) {
+                for (const [key, action] of opts.hints ?? []) {
                     if (x > footer.x) x = text(frame, x, footer.y, ' · ', muted, footer)
                     x = text(frame, x, footer.y, key, shortcut, footer)
                     x = text(frame, x, footer.y, ' ' + action, muted, footer)
@@ -276,55 +274,7 @@ export function question(
                 )
             const id = opts.id + '-' + opts.badge
             if (items) {
-                const padding = 2
-                const activeBg = palette.brand[950]
-                Listbox.Root(
-                    frame,
-                    {
-                        id,
-                        label: opts.description,
-                        autoFocus: true,
-                        items: items.map((item) => ({
-                            value: item.value,
-                            label: item.label + (item.hint ? ' ' + item.hint : ''),
-                        })),
-                        spacing: { padding },
-                        wheelAsArrows: true,
-                        defaultHighlighted: opts.draft ?? initial,
-                        onHighlight: opts.onEdit,
-                        onValueChange: opts.onAnswer,
-                        style: style(theme.text.secondary, bg),
-                        theme: { highlight: style(theme.text.primary, activeBg, true) },
-                        glyphs: { check: '' },
-                    },
-                    (root) => {
-                        OptionHover.Root(
-                            frame,
-                            {
-                                id: id + '-hover',
-                                highlight(row) {
-                                    const item = items[root.state.offset + row]
-                                    if (item) root.api.highlight(item.value)
-                                },
-                            },
-                            (hover) => OptionHover.Body(hover, field),
-                        )
-                        Listbox.Content(root, field)
-                        const index = items.findIndex((item) => item.value === root.api.current())
-                        const y = index - root.state.offset
-                        if (y < 0 || y >= field.rows) return
-                        // Listbox's root style overrides the highlight's foreground and weight.
-                        label(frame, row(field, y, 0, 1), '›', theme.brand.text, activeBg)
-                        label(
-                            frame,
-                            row(field, y, padding, field.columns - 2 * padding),
-                            items[index].label,
-                            theme.text.primary,
-                            activeBg,
-                            true,
-                        )
-                    },
-                )
+                choices(frame, field, id, opts, items)
             } else {
                 Input.Root(
                     frame,
@@ -382,6 +332,65 @@ export function question(
                     },
                 )
             }
+        },
+    )
+}
+
+export function choices(
+    frame: Frame,
+    field: Rect,
+    id: string,
+    opts: Parameters<typeof question>[1],
+    items: Choice[],
+) {
+    const bg = theme.bg.raised
+    const padding = 2
+    const activeBg = palette.brand[950]
+    Listbox.Root(
+        frame,
+        {
+            id,
+            label: opts.description,
+            autoFocus: true,
+            items: items.map((item) => ({
+                value: item.value,
+                label: item.label + (item.hint ? ' ' + item.hint : ''),
+            })),
+            spacing: { padding },
+            wheelAsArrows: true,
+            defaultHighlighted: opts.draft ?? opts.initial,
+            onHighlight: opts.onEdit,
+            onValueChange: opts.onAnswer,
+            style: style(theme.text.secondary, bg),
+            theme: { highlight: style(theme.text.primary, activeBg, true) },
+            glyphs: { check: '' },
+        },
+        (root) => {
+            OptionHover.Root(
+                frame,
+                {
+                    id: id + '-hover',
+                    highlight(row) {
+                        const item = items[root.state.offset + row]
+                        if (item) root.api.highlight(item.value)
+                    },
+                },
+                (hover) => OptionHover.Body(hover, field),
+            )
+            Listbox.Content(root, field)
+            const index = items.findIndex((item) => item.value === root.api.current())
+            const y = index - root.state.offset
+            if (y < 0 || y >= field.rows) return
+            // Listbox's root style overrides the highlight's foreground and weight.
+            label(frame, row(field, y, 0, 1), '›', theme.brand.text, activeBg)
+            label(
+                frame,
+                row(field, y, padding, field.columns - 2 * padding),
+                items[index].label,
+                theme.text.primary,
+                activeBg,
+                true,
+            )
         },
     )
 }

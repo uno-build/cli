@@ -47,14 +47,14 @@ export function createUpdate(
         if (!update) return
         const { current, latest } = update
         paint(frame, rect, style(palette.black, theme.highlight))
-        const full = 'Uno CLI ' + latest + ' is available (current ' + current + ')'
+        const full = 'uno CLI ' + latest + ' is available (current ' + current + ')'
         const caption = status === 'failed' ? 'Retry' : 'Update'
         const canInstall = status === 'available' || status === 'failed'
         const message = {
             available:
-                widthOf(full) <= rect.columns - 17 ? full : 'Uno CLI ' + current + ' → ' + latest,
-            installing: 'Updating Uno CLI to ' + latest + symbols.pending,
-            installed: 'Uno CLI updated to ' + installed + '. Reopen uno to finish.',
+                widthOf(full) <= rect.columns - 17 ? full : 'uno CLI ' + current + ' → ' + latest,
+            installing: 'Updating uno CLI to ' + latest + symbols.pending,
+            installed: 'uno CLI updated to ' + installed + '. Reopen uno to finish.',
             failed: 'Update failed.',
             manual: 'Update manually to ' + latest + ". This isn't npm's global install.",
         }[status]

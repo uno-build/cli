@@ -8,6 +8,7 @@ import {
     CERTIFICATE_KINDS,
     DISTRIBUTION_LABELS,
     TEAM_KEYS_PAGE,
+    certificatePlatforms,
     keysPage,
 } from '../lib/credentials.js'
 import { dateText } from '../lib/events.js'
@@ -41,6 +42,7 @@ const columns: Record<Section, [string, number][]> = {
     ],
     certificates: [
         ['Kind', 12],
+        ['Platform', 10],
         ['Expires', 10],
         ['Certificate id', 14],
         ['SHA-1', 40],
@@ -122,6 +124,7 @@ function cells(section: Section, item: Credential): Cell[] {
             const kinds: Record<string, string> = CERTIFICATE_KINDS
             return [
                 { text: kinds[item.kind ?? ''] ?? item.name ?? '–' },
+                { text: certificatePlatforms(item) },
                 date(item.expires),
                 appleId('certificate', item.appleId, item.status),
                 { text: item.sha1 ?? '–' },
@@ -161,7 +164,7 @@ function layout(section: Section, width: number, rows: Entry[]) {
             fields[0].size = Math.max(fields[0].size, widthOf(item?.email ?? ''))
     const available = width - 17
     let gap = 3
-    const total = () => fields.reduce((sum, field) => sum + field.size + gap, 0)
+    const total = (spacing = gap) => fields.reduce((sum, field) => sum + field.size + spacing, 0)
     if (section === 'profiles') {
         if (total() > available) fields[5].size = 14
         for (const index of [2, 3, 1]) {
@@ -175,7 +178,19 @@ function layout(section: Section, width: number, rows: Entry[]) {
     // On small terminals a key's identity matters more than when it was added.
     if (section === 'serviceAccountKeys' && available < 48) fields.pop()
     if (section === 'apiKeys' && available < 46) fields.pop()
-    if (section === 'certificates' && available < 46) fields.pop()
+    if (section === 'certificates') {
+        // Keep the platform and Apple status. A fingerprint needs at least eight characters.
+        const [, , , id, fingerprint] = fields
+        if (total(1) - fingerprint.size + 8 > available) {
+            fields.pop()
+            if (total(1) > available) {
+                id.title = 'Cert id'
+                id.size = 10
+                if (total(1) > available) fields.splice(2, 1)
+            }
+        }
+        while (gap > 1 && total() > available) gap--
+    }
     const flexible =
         section === 'serviceAccountKeys'
             ? fields[0]

@@ -4,7 +4,7 @@ import { fail } from '../../../lib/output.js'
 
 export async function createDmg(app, title) {
     const { default: appDmg } = await import('@jmole/appdmg').catch(() =>
-        fail('The macOS disk image builder is missing. Reinstall Uno with optional dependencies enabled.', {
+        fail('The macOS disk image builder is missing. Reinstall uno with optional dependencies enabled.', {
             code: 'missing_dependency',
         }),
     )

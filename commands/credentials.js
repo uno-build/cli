@@ -69,6 +69,7 @@ import {
 } from './credentials/ios/certificate.mjs'
 import { createProfile, exportProfile, importProfile, listProfiles, removeProfile } from './credentials/ios/profile.mjs'
 import { exportApiKey, importApiKey, listApiKeys, removeApiKey } from './credentials/ios/api-key.mjs'
+import { developerIdRequest } from './credentials/developer-id.mjs'
 import { ensureStoreCertificates } from './credentials/macos.mjs'
 
 // The questions live in credentials/args.mjs, which the TUI asks too.
@@ -113,9 +114,10 @@ async function main() {
             case 'ensure':
                 return ensureStoreCertificates(args['issuer-id'])
             case 'create':
+                if (args.kind === 'developer-id') return developerIdRequest(args.team, args.cer)
                 return createCertificate(args.kind, args['issuer-id'])
             case 'import':
-                return importCertificate(args.file, args.platform)
+                return importCertificate(args.file, args.platform, args.kind)
             case 'list':
                 return listCertificates(args.platform)
             case 'export':

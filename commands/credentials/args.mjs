@@ -18,6 +18,7 @@ const onPlatform = (...platforms) => (args) => !args.platform || platforms.inclu
 const onApple = onPlatform('apple', 'ios', 'macos')
 const importing = (type) => (args) => args.type === type && args.action === 'import'
 const creating = (type) => (args) => args.type === type && args.action === 'create'
+const developerRequest = (args) => creating('certificate')(args) && args.kind === 'developer-id'
 // The types of the account, not of a project, which take neither --project nor --all.
 const ofAccount = (args) => ['certificate', 'api-key', 'service-account-key'].includes(args.type)
 
@@ -162,8 +163,29 @@ export const ARGS = defineArgs({
             },
             { value: 'development', label: 'Development', hint: '(signs for the devices of the team)', when: onPlatform('apple', 'ios') },
             { value: 'mac-installer', label: 'Mac Installer Distribution', hint: '(signs the .pkg)', when: onPlatform('apple', 'macos') },
+            { value: 'developer-id', label: 'Developer ID Application', hint: '(direct downloads, via the Apple portal)', when: onPlatform('apple', 'macos') },
+            { value: 'auto', label: 'Detect from .p12', when: (args) => !args.action || args.action === 'import' },
         ],
-        when: creating('certificate'),
+        default: (args) => args.action === 'import' ? 'auto' : undefined,
+        when: (args) => creating('certificate')(args) || importing('certificate')(args),
+    },
+    team: {
+        badge: 'team',
+        description: 'Apple Developer Team ID for the Developer ID Application request',
+        placeholder: 'ABCDE12345',
+        required: true,
+        validate: (value) => /^[A-Z0-9]{10}$/.test(value) || 'Enter the 10-character Apple Team ID.',
+        when: developerRequest,
+    },
+    cer: {
+        badge: 'certificate',
+        description: 'The .cer downloaded from Apple. Omitting it replaces the signing request and its private key.',
+        placeholder: 'Choose or drop the downloaded .cer here',
+        path: true,
+        default: '',
+        validate: (file) => !file || (/\.cer$/i.test(file) && statSync(resolve(file), { throwIfNoEntry: false })?.isFile()) ||
+            'Choose an existing .cer file.',
+        when: developerRequest,
     },
     // The distribution of the profile to create. Enterprise is left out: it takes a team of the Enterprise Program.
     distribution: {
@@ -219,7 +241,7 @@ export const ARGS = defineArgs({
             if (!doing('create', 'ensure')(args) || apiKeyOptions().some((option) => option.value === value)) return true
             return `uno keeps no App Store Connect API key of the team ${value}: --type api-key --action list gives the ones it keeps.`
         },
-        when: (args) => importing('api-key')(args) || creating('certificate')(args) || args.action === 'ensure',
+        when: (args) => importing('api-key')(args) || (creating('certificate')(args) && !developerRequest(args)) || args.action === 'ensure',
     },
     // The certificate that the profile to create includes, by its id, as list gives it. It takes the one there is of its
     // kind by default (see profileCertificateOptions); without any it fails with no_certificate, and with more than one

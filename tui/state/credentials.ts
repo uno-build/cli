@@ -239,6 +239,10 @@ export function createCredentials(project: Project, nav: Navigation) {
             args = spec.args
             env = { ...spec.env }
         } else if (section === 'certificates') {
+            if (answers.kind === 'developer-id') {
+                message = { text: 'Saved Developer ID Application certificate' }
+                return reload(section, true)
+            }
             args.push('--kind', answers.kind, '--issuer-id', answers['issuer-id'])
         } else if (owner?.id) {
             if (section === 'profiles')
@@ -298,7 +302,8 @@ export function createCredentials(project: Project, nav: Navigation) {
 
     function ask(section: Section, action: Action, entry: Entry, retry?: Answers) {
         const { owner, item } = entry
-        const confirmId = (args: string[]) => project.execute!(args, questions.signal)
+        const confirmId = (args: string[], env?: Record<string, string>) =>
+            project.execute!(args, questions.signal, env)
         const title = action[0].toUpperCase() + action.slice(1) + ' ' + sections[section].name
         const note = owner?.name ?? item?.email ?? item?.keyId ?? item?.name ?? ''
         const prompt = (args: Form['args']) =>
@@ -340,12 +345,7 @@ export function createCredentials(project: Project, nav: Navigation) {
         }
         if (section === 'keystores') return void run(section, action, entry, {})
         if (section === 'certificates') {
-            const keys = apiKeyOptions()
-            if (keys.length) return prompt(createCertificateArgs(keys))
-            message = {
-                text: 'To create a certificate you need an',
-                place: PLACES.appStoreConnectKey,
-            }
+            return prompt(createCertificateArgs(apiKeyOptions(), confirmId))
         } else if (section === 'profiles') {
             const options = creatableDistributions(owner)
             if (options.length) return prompt(createProfileArgs(options, owner?.path, confirmId))

@@ -410,6 +410,8 @@ const RESULTS = {
     credentials: (data, _cwd, args) => {
         const type = CREDENTIALS[flagOf(args, "type")] ?? CREDENTIALS.keystore
         const action = flagOf(args, "action")
+        if (data.csr)
+            return { lines: [line("success", `${symbols.success} Developer ID Application request ready for team ${data.team}`)] }
         if (action === "ensure")
             return { lines: [line("success", `${symbols.success} Mac App Store certificates ready for team ${data.team}`)] }
         if (action === "list") {

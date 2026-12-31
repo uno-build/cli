@@ -10,17 +10,39 @@ function managedIdentities(certificates) {
         .map(({ id, sha1, name, team, kind }) => ({ id, hash: sha1, name, team, kind }))
 }
 
-export function developerIds() {
-    const ids = new Map()
-    for (const { hash, name } of [...keychainIdentities(), ...managedIdentities(savedCertificates('macos'))]) {
-        if (identityKind(name) === 'developer-id')
-            ids.set(hash, { value: hash, label: name, hint: hash.slice(0, 8) })
+export function developerIds(signing, certificates) {
+    const managed = signing === 'managed'
+    const identities = managed ? managedIdentities(certificates ?? savedCertificates('macos')) : keychainIdentities()
+    const choices = new Map()
+    for (const { id, hash, name, team } of identities) {
+        if (identityKind(name) !== 'developer-id') continue
+        const owner = teamId(name)
+        if (!/^[A-Z0-9]{10}$/.test(owner) || (managed && team !== owner)) continue
+        choices.set(hash, { value: hash, label: name, hint: hash.slice(0, 8), team: owner, id })
     }
-    if (!ids.size)
-        fail('Direct downloads require Developer ID Application. Create it in Xcode or the Apple Developer portal, or import its .p12 in Build Credentials → Apple. For App Store Connect, choose Mac App Store.', {
-            code: 'signing_failed',
+    return [...choices.values()]
+}
+
+function matchesDeveloperId(item, value) {
+    return item.value === value.toUpperCase() || item.label === value || item.id === value
+}
+
+export function defaultDeveloperSigning(value) {
+    return value && developerIds('managed').some((item) => matchesDeveloperId(item, value)) ? 'managed' : 'keychain'
+}
+
+// Pin the fingerprint before compiling. Never fall through to a different source or team.
+export function developerIdentity(signing, value, certificates) {
+    const options = developerIds(signing, certificates)
+    const exact = options.filter((item) => matchesDeveloperId(item, value))
+    const found = exact.length || signing === 'managed' ? exact : options.filter((item) => item.label.includes(value))
+    if (found.length !== 1)
+        fail(found.length ? 'More than one Developer ID Application certificate matches. Choose its SHA-1.'
+            : `No matching Developer ID Application certificate in ${signing === 'managed' ? 'uno' : 'Keychain'}.`, {
+            code: found.length ? 'invalid_arg' : 'missing_credentials',
+            hint: 'Use uno credentials macos certificate create developer-id --team <team> or import a .p12.',
         })
-    return [...ids.values()]
+    return found[0]
 }
 
 // Apple names installer identities either after the holder and team, or just the team ID.
@@ -80,7 +102,7 @@ export function storeTeams({ signing, certificates, prepare = false }) {
         return teams
     }
     if (!teams.length)
-        fail(`No team has both Apple Distribution and Mac Installer Distribution in ${managed ? 'Uno' : 'Keychain'}.`, {
+        fail(`No team has both Apple Distribution and Mac Installer Distribution in ${managed ? 'uno' : 'Keychain'}.`, {
             code: 'missing_credentials',
             hint: managed
                 ? 'Run uno credentials macos certificate ensure or import both .p12 files.'

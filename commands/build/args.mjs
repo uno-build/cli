@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 import { defineArgs } from '../../lib/args.js'
 import { checkBuildNumber } from '../../lib/build-number.js'
 import { CONFIG_ARG, signingArgs } from './ios/args.mjs'
-import { defaultStoreSigning, storeTeams } from './macos/sign.mjs'
+import { defaultDeveloperSigning, defaultStoreSigning, storeTeams } from './macos/sign.mjs'
 
 // A device build of iOS: one not for the simulator, since the TUI never asks the target, which is a
 // device then.
@@ -15,7 +15,7 @@ const { signing: _, ...IOS_REST } = IOS_SIGNING
 // Whether an argument is of the platform; true before the platform is known, so that a flag is
 // checked against every option it may have.
 const onPlatform = (platform) => (args) => !args.platform || args.platform === platform
-const forDeveloperId = (args) => args.platform === 'macos' && args.distribution === 'developer-id'
+export const forDeveloperId = (args = {}) => args.platform === 'macos' && args.distribution === 'developer-id'
 export const forMacStore = (args = {}) => args.platform === 'macos' && args.distribution === 'app-store'
 export const IOS_DEVICE_DISTRIBUTIONS = [
     { value: 'app-store', label: 'App Store', hint: '(TestFlight and the store)' },
@@ -88,20 +88,6 @@ export const ARGS = defineArgs({
         },
         when: (args) => forIosDevice(args) || args.platform === 'macos',
     },
-    'developer-id': {
-        badge: 'identity',
-        description: 'Which Developer ID Application identity should sign it?',
-        required: true,
-        validate: (value) => value !== '-' || 'Omit --developer-id for local signing.',
-        when: forDeveloperId,
-    },
-    'notary-profile': {
-        badge: 'notary',
-        description: 'Which notarytool keychain profile? Leave empty to skip notarization.',
-        warning: 'Entering a profile submits the DMG to Apple for notarization.',
-        default: '',
-        when: forDeveloperId,
-    },
     // A release build of Android instead of the debug one, signed as --signing says.
     release: {
         badge: 'variant',
@@ -134,22 +120,46 @@ export const ARGS = defineArgs({
                 .filter((option) => option.value !== 'unsigned')
                 .map((option) => ({
                     ...option,
-                    when: (args) => forMacStore(args)
+                    when: (args) => forMacStore(args) || forDeveloperId(args)
                         ? ['managed', 'keychain'].includes(option.value)
                         : onPlatform('ios')(args) && (!option.when || option.when(args)),
                 })),
             ...ANDROID_SIGNING.map((option) => ({ ...option, when: onPlatform('android') })),
             {
                 ...IOS_SIGNING.signing.options.find((option) => option.value === 'unsigned'),
-                when: (args) => !forMacStore(args),
+                when: (args) => !forMacStore(args) && !forDeveloperId(args),
             },
         ],
         default: (args, given = {}) => {
             if (forMacStore(args)) return defaultStoreSigning(given.team)
+            if (forDeveloperId(args)) return defaultDeveloperSigning(given['developer-id'])
             if (args.platform === 'android') return given.keystore ? 'keystore' : given.unsigned ? 'unsigned' : 'project'
             return IOS_SIGNING.signing.default(args, given)
         },
-        when: (args) => forMacStore(args) || IOS_SIGNING.signing.when(args) || forAndroidRelease(args),
+        when: (args) => forMacStore(args) || forDeveloperId(args) || IOS_SIGNING.signing.when(args) || forAndroidRelease(args),
+    },
+    'developer-id': {
+        badge: 'identity',
+        description: 'Developer ID Application name or SHA-1. To create one, run uno credentials macos certificate create developer-id --team <id>.',
+        required: true,
+        validate: (value) => value !== '-' || 'Omit --developer-id for local signing.',
+        when: forDeveloperId,
+    },
+    'notary-profile': {
+        badge: 'notary',
+        description: 'Submit the DMG to Apple with this notarytool keychain profile.',
+        warning: 'Entering a profile submits the DMG to Apple for notarization.',
+        default: '',
+        when: forDeveloperId,
+    },
+    'notary-issuer-id': {
+        badge: 'issuer',
+        description: 'Submit the DMG to Apple using the uno team key for this App Store Connect issuer ID.',
+        default: '',
+        validate: (value, args) => !value || (args['notary-profile']
+            ? 'Choose either --notary-profile or --notary-issuer-id.'
+            : /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) || 'Invalid notary issuer ID.'),
+        when: forDeveloperId,
     },
     ...IOS_REST,
     team: {

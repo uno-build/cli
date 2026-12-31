@@ -26,7 +26,8 @@ const { ARGS } = await import('../commands/build/args.mjs')
 const { appIcon, buildApp } = await import('../commands/build/macos/app.mjs')
 const { storePairs } = await import('../commands/build/macos/sign.mjs')
 const { ARGS: CREDENTIALS } = await import('../commands/credentials/args.mjs')
-const { createCertificateArgs } = await import('../tui/lib/credentials.js')
+const { certificatePlatforms, certificateTeams, createCertificateArgs } =
+    await import('../tui/lib/credentials.js')
 const { builtFile, createBuildWorkflow, historyBuild } = await import('../tui/lib/build.js')
 
 function resolve(...flags) {
@@ -34,7 +35,7 @@ function resolve(...flags) {
     return resolveArgs(ARGS, parseFlags(ARGS, { argv, command: 'build' }))
 }
 
-test('macOS prefers its own icon, then the iOS app icon, then the Uno template', () => {
+test('macOS prefers its own icon, then the iOS app icon, then the uno template', () => {
     const root = join(home, 'icons')
     const ios = join(root, 'platforms/ios/Assets.xcassets/AppIcon.appiconset')
     const mac = join(root, 'platforms/macos')
@@ -67,13 +68,33 @@ test('macOS asks for distribution before credentials and keeps iOS choices separ
     assert.equal(local.next, null)
     assert.equal(buildTarget(local.all).type, 'Local')
     const direct = { ...mac, distribution: 'developer-id' }
-    assert.equal(walk(args, direct).next, 'developer-id')
-    const signed = { ...direct, 'developer-id': 'Studio' }
-    assert.equal(walk(args, signed).next, 'notary-profile')
-    const skip = walk(args, { ...signed, 'notary-profile': '' })
+    assert.equal(walk(args, direct).next, 'signing')
+    const signed = { ...direct, signing: 'keychain', 'developer-id': 'Studio' }
+    assert.equal(walk(args, signed).next, 'notarize')
+    const skip = walk(args, { ...signed, notarize: 'skip' })
     assert.equal(skip.next, null)
     assert.ok(!buildTarget(skip.all).args.includes('--notary-profile'))
-    assert.ok(buildTarget({ ...skip.all, 'notary-profile': 'release' }).args.includes('--notary-profile'))
+    const profile = { ...signed, notarize: 'profile' }
+    assert.equal(walk(args, profile).next, 'notary-profile')
+    assert.ok(buildTarget(walk(args, { ...profile, 'notary-profile': 'release' }).all).args.includes('--notary-profile'))
+})
+
+test('Apple credentials list shared and platform-specific certificates once per team', () => {
+    const team = 'TEAM123456'
+    const certificates = [
+        { kind: 'distribution', name: 'Apple Distribution: Studio (TEAM123456)' },
+        { kind: 'distribution', name: 'iPhone Distribution: Studio (TEAM123456)' },
+        { kind: 'development', name: 'Apple Development: Jo (TEAM123456)' },
+        { kind: 'mac-application', name: 'Mac App Distribution: Studio (TEAM123456)' },
+        { kind: 'mac-installer', name: 'Mac Installer Distribution: Studio (TEAM123456)' },
+        { kind: 'developer-id', name: 'Developer ID Application: Studio (TEAM123456)' },
+    ].map((item) => ({ ...item, team }))
+    const groups = certificateTeams(certificates)
+    assert.equal(groups.length, 1)
+    assert.deepEqual(groups[0].certificates.map(certificatePlatforms), [
+        'iOS, macOS', 'iOS', 'iOS', 'macOS', 'macOS', 'macOS',
+    ])
+    assert.equal(certificatePlatforms({ kind: 'distribution' }), 'iOS')
 })
 
 test('macOS App Store matches Keychain identities by team and asks for a final app ID', { skip: process.platform === 'win32' }, async (t) => {
@@ -103,7 +124,7 @@ if [ "$#" = 2 ]; then echo '4) ${'D'.repeat(40)} "3rd Party Mac Developer Instal
     assert.equal(resolve('macos', 'app-store').signing, 'keychain')
     assert.throws(() => resolve('macos', 'app-store', '--signing', 'managed'), { code: 'missing_credentials' })
     assert.throws(() => resolve('macos', 'app-store', '--signing', 'unsigned'), { code: 'invalid_arg' })
-    assert.deepEqual(optionsOf(args['developer-id'], {}).map((item) => item.value), ['C'.repeat(40)])
+    assert.deepEqual(optionsOf(args['developer-id'], { signing: 'keychain' }).map((item) => item.value), ['C'.repeat(40)])
     assert.equal(resolve('macos', 'app-store').team, 'TEAM123456')
     assert.throws(() => resolve('macos', 'app-store', '--team', 'TEAM654321'), { code: 'invalid_arg' })
     const selected = walk(args, keychain).all
@@ -135,12 +156,14 @@ if [ "$#" = 2 ]; then echo '4) ${'D'.repeat(40)} "3rd Party Mac Developer Instal
     assert.throws(() => resolve('macos', 'app-store'), { code: 'missing_credentials' })
 })
 
-test('only the Mac App Store can prepare an installer and Developer ID is import-only', () => {
+test('only the Mac App Store can prepare an installer and Developer ID uses the portal', () => {
     const { kind } = createCertificateArgs([{ value: 'key' }])
-    assert.deepEqual(optionsOf(kind, {}).map((item) => item.value), ['distribution', 'development', 'mac-installer'])
+    assert.deepEqual(optionsOf(kind, {}).map((item) => item.value), ['distribution', 'development', 'mac-installer', 'developer-id'])
     const credentials = (...argv) => resolveArgs(CREDENTIALS, parseFlags(CREDENTIALS, { argv, command: 'credentials' }))
     assert.throws(() => credentials('macos', 'certificate', 'ensure'), { code: 'no_api_key' })
+    assert.equal(credentials('macos', 'certificate', 'create', 'developer-id', '--team', 'TEAM123456').cer, '')
     for (const flags of [
+        ['ios', 'certificate', 'create', 'developer-id'],
         ['ios', 'certificate', 'ensure'],
         ['macos', 'api-key', 'ensure'],
         ['macos', 'profile', 'list'],
@@ -220,7 +243,7 @@ if [ "$#" = 2 ]; then echo '2) ${'F'.repeat(40)} "3rd Party Mac Developer Instal
     assert.equal(ready.team, 'ABCDE12345')
     assert.ok(!('password' in ready.created[0]))
     assert.deepEqual(run(prepare).created, [])
-    assert.deepEqual(optionsOf(args.signing, store).map((item) => item.label), ['Uno credentials', 'Keychain'])
+    assert.deepEqual(optionsOf(args.signing, store).map((item) => item.label), ['uno credentials', 'Keychain'])
     assert.equal(args.signing.warning(store), undefined)
     const managed = { ...store, signing: 'managed' }
     const [team] = optionsOf(args.team, managed)
